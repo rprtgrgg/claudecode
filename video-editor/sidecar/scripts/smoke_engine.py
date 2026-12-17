@@ -1,0 +1,84 @@
+"""Smoke test for a built engine: auto-edit and render synthetic test footage, no network.
+
+Used by the Windows installer workflow to catch a broken Nuitka build before packaging.
+
+    python scripts/smoke_engine.py --engine path/to/engine.exe --ffmpeg path/to/ffmpeg.exe \
+        --ffprobe path/to/ffprobe.exe --assets ../assets
+
+Exit 0 = auto-edit produced clips and the render wrote a playable MP4.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+
+def run(cmd: list[str], env: dict) -> dict:
+    print("+", " ".join(cmd), flush=True)
+    p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=900)
+    result = None
+    for line in p.stdout.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "result":
+            result = ev.get("data")
+        elif ev.get("type") in ("log", "error"):
+            print("  ", ev.get("level", ev["type"]), ev.get("message"), flush=True)
+    if p.returncode != 0:
+        print(p.stdout[-3000:], p.stderr[-3000:], sep="\n")
+        sys.exit(f"engine exited with {p.returncode}")
+    return result or {}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--engine", required=True)
+    ap.add_argument("--ffmpeg", required=True)
+    ap.add_argument("--ffprobe", required=True)
+    ap.add_argument("--assets", required=True)
+    a = ap.parse_args()
+    env = {**os.environ, "AIVE_FFMPEG": a.ffmpeg, "AIVE_FFPROBE": a.ffprobe,
+           "AIVE_ASSETS": os.path.abspath(a.assets), "AIVE_WHISPER_OFFLINE": "1"}
+    env.pop("ANTHROPIC_API_KEY", None)  # offline picker only
+
+    with tempfile.TemporaryDirectory() as tmp:
+        clip = os.path.join(tmp, "test-footage.mp4")
+        shots = ["red", "lime", "blue", "yellow"]
+        cmd = [a.ffmpeg, "-loglevel", "error", "-y"]
+        for c in shots:
+            cmd += ["-f", "lavfi", "-i", f"color=c={c}:s=320x180:r=30:d=3"]
+        cmd += ["-f", "lavfi", "-i", "sine=f=330:r=48000:d=12",
+                "-filter_complex", "".join(f"[{i}:v]" for i in range(len(shots))) + f"concat=n={len(shots)}:v=1:a=0[v]",
+                "-map", "[v]", "-map", f"{len(shots)}:a", "-c:v", "mpeg4", "-c:a", "aac", "-shortest", clip]
+        subprocess.run(cmd, check=True)
+
+        proj = os.path.join(tmp, "project.json")
+        with open(proj, "w", encoding="utf-8") as f:
+            json.dump({"id": "smoke", "name": "Smoke test", "clips": [],
+                       "settings": {"targetDuration": 8, "width": 320, "height": 180, "useClaude": False},
+                       "sources": [{"id": "test-src", "path": clip, "name": "test-footage.mp4"}]}, f)
+        run([a.engine, "doctor"], env)
+        run([a.engine, "autoedit", "--project", proj], env)
+        with open(proj, encoding="utf-8") as f:
+            clips = json.load(f).get("clips", [])
+        print(f"auto-edit: {len(clips)} clips", flush=True)
+        if not clips:
+            sys.exit("auto-edit produced no clips")
+        out = os.path.join(tmp, "out.mp4")
+        run([a.engine, "render", "--project", proj, "--out", out], env)
+        size = os.path.getsize(out) if os.path.exists(out) else 0
+        print(f"render: {size} bytes", flush=True)
+        if size < 1000:
+            sys.exit("render wrote no video")
+    print("Engine smoke test passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
