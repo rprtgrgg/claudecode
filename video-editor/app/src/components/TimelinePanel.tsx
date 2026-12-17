@@ -3,6 +3,7 @@ import type { TimelineAction, TimelineRow } from "@xzdarcy/timeline-engine";
 import "@xzdarcy/react-timeline-editor/dist/react-timeline-editor.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { beatsOnTimeline, canResize, layout, totalDuration } from "../lib/timeline";
+import { TRANSITIONS } from "../lib/styles";
 import type { Project } from "../lib/types";
 
 interface Props {
@@ -80,6 +81,9 @@ export function TimelinePanel({ project, time, selectedId, onSelect, onSeek, onR
     if (!clip) return null;
     return (
       <div className={`tl-clip${action.id === selectedId ? " selected" : ""}`} title={clip.reason}>
+        {clip.transition && clip.transition.type !== "cut" && (
+          <span className="tl-transition" title={`${TRANSITIONS.find((t) => t.id === clip.transition!.type)?.label} · ${clip.transition.duration.toFixed(2)} s`} />
+        )}
         <span className="tl-clip-src">{sources[clip.sourceId]?.name}</span>
         <span className="tl-clip-label">{clip.label}</span>
       </div>

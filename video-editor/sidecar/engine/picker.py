@@ -25,7 +25,7 @@ Choose the segments for the draft and put them in the order they should play.
 - Prefer complete thoughts; skip false starts, repeated takes (keep the best one), filler, and
   off-topic chatter.
 - Segments without speech can be used as b-roll to give the edit breathing room.
-- Follow the user's style brief when one is given.
+- Follow the style preset and the user's style brief when given.
 Give a short reason for each choice. Only use ids from the list."""
 
 OUTPUT_SCHEMA = {
@@ -51,7 +51,7 @@ OUTPUT_SCHEMA = {
 }
 
 
-def _prompt(candidates: list[dict], target: float, style: str) -> str:
+def _prompt(candidates: list[dict], target: float, brief: str, style: dict | None = None, pacing: tuple[float, float] | None = None) -> str:
     rows = [
         {
             "id": c["id"],
@@ -67,15 +67,26 @@ def _prompt(candidates: list[dict], target: float, style: str) -> str:
         for c in candidates
     ]
     total = sum(c["duration"] for c in candidates)
-    brief = style.strip() or "No specific style: make a tight, engaging edit."
-    return (
-        f"Target duration: {target:.0f} seconds (available footage after silence removal: {total:.0f} s).\n"
-        f"Style brief from the user: {brief}\n\n"
-        f"Candidate segments (JSON):\n{json.dumps(rows, ensure_ascii=False)}"
-    )
+    lines = [f"Target duration: {target:.0f} seconds (available footage after silence removal: {total:.0f} s)."]
+    if style and style.get("name"):
+        lines.append(f"Style preset: {style['name']}. {style.get('brief', '')}".strip())
+        if style.get("order") == "hook":
+            lines.append("Open with the single most gripping segment, even if it comes from later in the footage.")
+        elif style.get("order") == "chronological":
+            lines.append("Keep segments in the order they were filmed unless the story clearly needs otherwise.")
+        if style.get("maxPerShot", 99) <= 1:
+            lines.append("Use at most one segment from any one shot; variety matters.")
+    if pacing:
+        lines.append(f"Pacing: segments are {pacing[0]:g}-{pacing[1]:g} s long; use as many as the target needs.")
+    lines.append(f"Style brief from the user: {brief.strip() or 'none'}")
+    lines.append("If the user's brief and the preset disagree, follow the user.")
+    return "\n".join(lines) + f"\n\nCandidate segments (JSON):\n{json.dumps(rows, ensure_ascii=False)}"
 
 
-def pick_with_claude(candidates: list[dict], target: float, style: str, model: str | None = None) -> dict:
+def pick_with_claude(
+    candidates: list[dict], target: float, brief: str, model: str | None = None,
+    style: dict | None = None, pacing: tuple[float, float] | None = None,
+) -> dict:
     import anthropic
 
     client = anthropic.Anthropic()  # ANTHROPIC_API_KEY is passed in by the desktop shell
@@ -86,7 +97,7 @@ def pick_with_claude(candidates: list[dict], target: float, style: str, model: s
         fallbacks="default",  # if a request is declined, the API retries on a fallback model
         system=SYSTEM_PROMPT,
         output_config={"effort": "medium", "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}},
-        messages=[{"role": "user", "content": _prompt(candidates, target, style)}],
+        messages=[{"role": "user", "content": _prompt(candidates, target, brief, style, pacing)}],
     )
     if response.stop_reason == "refusal":
         raise RuntimeError("Claude declined this request.")
@@ -123,28 +134,48 @@ def _validate(data: dict, candidates: list[dict], target: float, picker: str, mo
     }
 
 
-def pick_heuristic(candidates: list[dict], target: float) -> dict:
-    """Offline fallback: favour speech-dense, lively segments, then play them in source order."""
+def pick_heuristic(candidates: list[dict], target: float, style: dict | None = None) -> dict:
+    """Offline fallback, steered by the style's weights:
+    speech  - talk-dense segments with many words per second
+    energy  - loud, lively segments
+    visual  - segments without talk (b-roll, scenery)
+    `maxPerShot` limits picks from one shot (variety); `order` is "chronological" or
+    "hook" (strongest segment first, the rest in filmed order)."""
+    w = {"speech": 1.0, "energy": 0.5, "visual": 0.2, "maxPerShot": 99, "order": "chronological", **(style or {})}
+    loud_max = max((c["loudness"] for c in candidates), default=0.0) or 1.0
+
     def score(c: dict) -> float:
-        words = len(c["text"].split())
-        return c["speechRatio"] * 2 + c["loudness"] + min(words / max(c["duration"], 0.1), 4) * 0.25
+        wps = len(c["text"].split()) / max(c["duration"], 0.1)
+        speech = (c["speechRatio"] + min(wps / 3.0, 1.0)) / 2
+        return w["speech"] * speech + w["energy"] * c["loudness"] / loud_max + w["visual"] * (1 - c["speechRatio"])
 
     ranked = sorted(candidates, key=score, reverse=True)
-    picked, total = [], 0.0
+    picked, total, per_shot = [], 0.0, {}
     for c in ranked:
         if total >= target:
             break
         if picked and total + c["duration"] > target * 1.1:
             continue
+        shot = (c["sourceId"], c["shot"])
+        if per_shot.get(shot, 0) >= w["maxPerShot"]:
+            continue
+        per_shot[shot] = per_shot.get(shot, 0) + 1
         picked.append(c)
         total += c["duration"]
     order = {c["sourceId"]: i for i, c in enumerate(candidates)}  # import order of sources
+    hook = picked[0] if (w["order"] == "hook" and picked) else None
     picked.sort(key=lambda c: (order[c["sourceId"]], c["start"]))
+    if hook:
+        picked.remove(hook)
+        picked.insert(0, hook)
+    name = (style or {}).get("name")
     return _validate(
         {
             "title": "Draft edit",
-            "notes": "Made offline with the built-in picker. Add a Claude API key in Settings for smarter picks.",
-            "clips": [{"id": c["id"], "reason": "High speech density and energy"} for c in picked],
+            "notes": ("Made offline with the built-in picker"
+                      + (f", tuned for the {name} style" if name else "")
+                      + ". Add a Claude API key in Settings for smarter picks."),
+            "clips": [{"id": c["id"], "reason": "Strongest opening moment" if c is hook else _reason(c, w)} for c in picked],
         },
         candidates,
         target,
@@ -152,14 +183,25 @@ def pick_heuristic(candidates: list[dict], target: float) -> dict:
     )
 
 
-def pick(candidates: list[dict], target: float, style: str, use_claude: bool, model: str | None = None) -> dict:
+def _reason(c: dict, w: dict) -> str:
+    if c["speechRatio"] < 0.2:
+        return "Visual moment without talk (b-roll)"
+    if w["energy"] > w["speech"]:
+        return "Lively, high-energy moment"
+    return "Clear, speech-dense moment"
+
+
+def pick(
+    candidates: list[dict], target: float, brief: str, use_claude: bool, model: str | None = None,
+    style: dict | None = None, pacing: tuple[float, float] | None = None,
+) -> dict:
     if not candidates:
         raise RuntimeError("Nothing to pick from: every file was silent or too short.")
     if use_claude and os.environ.get("ANTHROPIC_API_KEY"):
         try:
-            return pick_with_claude(candidates, target, style, model)
+            return pick_with_claude(candidates, target, brief, model, style, pacing)
         except Exception as exc:  # network, auth, refusal, bad JSON: fall back, but say so
             events.warn(f"Claude picker unavailable ({type(exc).__name__}: {str(exc)[:200]}); used the offline picker.")
     elif use_claude:
         events.warn("No Claude API key set; used the offline picker.")
-    return pick_heuristic(candidates, target)
+    return pick_heuristic(candidates, target, style)

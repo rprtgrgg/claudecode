@@ -3,7 +3,9 @@
 // Optional demo media: put files in public/demo/ (git-ignored) named in DEMO_FILES.
 
 import type { Bridge, EngineRun } from "./bridge";
-import type { AppSettings, Clip, EngineEvent, Manifest, Project } from "./types";
+import stylesFile from "../../../assets/styles.json";
+import { setAllTransitions } from "./styles";
+import type { AppSettings, Clip, EngineEvent, Manifest, Project, StylePreset } from "./types";
 
 const DEMO_FILES = ["interview.mp4", "broll.mp4"];
 
@@ -18,9 +20,12 @@ const manifest: Manifest = {
     { id: "mono", name: "Mono", description: "Contrasty black and white", path: "" },
   ],
   music: [
-    { id: "placeholder-upbeat", name: "Placeholder: Upbeat (120 BPM)", path: "/demo/placeholder-upbeat.m4a", bpm: 120, duration: 32, loop: true, license: "placeholder" },
-    { id: "placeholder-chill", name: "Placeholder: Chill (90 BPM)", path: "/demo/placeholder-chill.m4a", bpm: 90, duration: 32, loop: true, license: "placeholder" },
+    { id: "placeholder-upbeat", name: "Placeholder: Upbeat (120 BPM)", path: "/demo/placeholder-upbeat.m4a", bpm: 120, duration: 32, loop: true, moods: ["upbeat", "energetic"], license: "placeholder" },
+    { id: "placeholder-chill", name: "Placeholder: Chill (90 BPM)", path: "/demo/placeholder-chill.m4a", bpm: 90, duration: 32, loop: true, moods: ["chill", "calm", "story"], license: "placeholder" },
+    { id: "placeholder-cinematic", name: "Placeholder: Cinematic (72 BPM)", path: "/demo/placeholder-cinematic.m4a", bpm: 72, duration: 26.7, loop: true, moods: ["cinematic", "dramatic"], license: "placeholder" },
+    { id: "placeholder-bright", name: "Placeholder: Bright (104 BPM)", path: "/demo/placeholder-bright.m4a", bpm: 104, duration: 36.9, loop: true, moods: ["travel", "bright", "happy"], license: "placeholder" },
   ],
+  styles: stylesFile.styles as StylePreset[], // the real presets, so the demo can't drift
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -52,13 +57,14 @@ function fakeDraft(project: Project): Project {
       reason: i === 0 ? "Strong hook that states the payoff" : i === 5 ? "B-roll gives the edit a breather" : "Complete thought that moves the story on",
     };
   });
-  const beats = Array.from({ length: 64 }, (_, k) => k * 0.5);
   const musicTrack = manifest.music.find((m) => m.id === project.settings.musicId);
+  const bpm = musicTrack?.bpm ?? 120;
+  const beats = Array.from({ length: 128 }, (_, k) => (k * 60) / bpm);
   return {
     ...project,
     sources,
-    clips,
-    music: musicTrack ? { id: musicTrack.id, name: musicTrack.name, path: musicTrack.path, offset: 0, bpm: 120, beats, duration: 32, loop: true } : null,
+    clips: setAllTransitions(clips, project.settings.transition),
+    music: musicTrack ? { id: musicTrack.id, name: musicTrack.name, path: musicTrack.path, offset: 0, bpm, beats, duration: musicTrack.duration, loop: true } : null,
     draft: { picker: "heuristic", model: null, title: "Draft edit (demo)", notes: "Browser demo: this draft is made up. Run the desktop app to analyse real footage.", createdAt: new Date().toISOString() },
     analysis: Object.fromEntries(sources.map((s) => [s.id, { scenes: [], keep: [], transcript: [] }])),
   };
@@ -75,7 +81,11 @@ export function mockBridge(): Bridge {
         const cmd = args[0];
         if (cmd === "assets") return manifest as T;
         if (cmd === "doctor") return { engine: "mock", ffmpeg: { version: "browser mock", shippable: true }, videoEncoder: "n/a", claudeKey: !!settings.anthropicApiKey } as T;
-        if (cmd === "beats") return { bpm: 120, beats: Array.from({ length: 64 }, (_, k) => k * 0.5), duration: 32 } as T;
+        if (cmd === "beats") {
+          const track = manifest.music.find((m) => m.path === args[args.indexOf("--music") + 1]);
+          const bpm = track?.bpm ?? 120;
+          return { bpm, beats: Array.from({ length: 128 }, (_, k) => (k * 60) / bpm), duration: track?.duration ?? 32 } as T;
+        }
         const stages = cmd === "render" ? [["export", "Exporting"]] : [["audio", "Removing dead air"], ["scenes", "Finding shots"], ["speech", "Transcribing"], ["pick", "Choosing the best parts"], ["music", "Finding the beat"]];
         for (let i = 0; i < stages.length; i++) {
           for (let k = 0; k <= 4; k++) {

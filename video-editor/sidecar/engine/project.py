@@ -7,7 +7,8 @@ optional music bed. Times are seconds in the clip's source file.
   "version": 1, "id": "...", "name": "...",
   "sources": [{"id", "path", "name", "duration", "width", "height", "fps", "hasAudio", "hasVideo"}],
   "settings": {... see DEFAULT_SETTINGS ...},
-  "clips": [{"id", "sourceId", "in", "out", "label", "reason"}],
+  "clips": [{"id", "sourceId", "in", "out", "label", "reason", "transition"?: {"type", "duration"}}],
+           (a clip's transition is the one INTO it from the previous clip; none = hard cut)
   "music": {"id", "path", "name", "offset", "bpm", "beats"} | null,
   "draft": {"picker", "model", "title", "notes", "createdAt"} | null,
   "analysis": {"<sourceId>": {"scenes": [..cut times..], "keep": [[s, e]], "transcript": [...]}}
@@ -37,6 +38,13 @@ DEFAULT_SETTINGS = {
     "whisperModel": "base",
     "language": None,
     "sceneThreshold": 27.0,
+    # Style and pacing (a style preset fills these in; see styles.py).
+    "stylePreset": None,
+    "minClip": 1.0,
+    "maxClip": 12.0,
+    "beatEvery": 1,  # cut every N beats when beatSync is on (4 = once a bar)
+    "transition": {"type": "cut", "duration": 0.0},  # default transition between clips
+    "fadeEnds": False,  # fade in from / out to black at the start and end
 }
 
 

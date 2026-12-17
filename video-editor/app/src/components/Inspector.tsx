@@ -1,4 +1,5 @@
-import type { Clip, Manifest, Project, Settings } from "../lib/types";
+import { BEAT_GRID, TRANSITIONS, isCut } from "../lib/styles";
+import type { Clip, Manifest, Project, Settings, Transition, TransitionType } from "../lib/types";
 
 const FORMATS = [
   { label: "Landscape 1080p (16:9)", w: 1920, h: 1080 },
@@ -13,11 +14,37 @@ interface Props {
   selected: Clip | null;
   busy: boolean;
   onSettings: (patch: Partial<Settings>) => void;
+  onStyle: (id: string | null) => void;
+  onClipTransition: (id: string, t: Transition) => void;
   onAutoEdit: () => void;
 }
 
-export function Inspector({ project, manifest, selected, busy, onSettings, onAutoEdit }: Props) {
+function TransitionPicker({ value, onChange }: { value: Transition | undefined; onChange: (t: Transition) => void }) {
+  const t = value ?? { type: "cut" as TransitionType, duration: 0 };
+  return (
+    <>
+      <select aria-label="Transition" value={isCut(t) ? "cut" : t.type}
+        onChange={(e) => {
+          const type = e.target.value as TransitionType;
+          onChange({ type, duration: type === "cut" ? 0 : t.duration > 0 ? t.duration : 0.5 });
+        }}>
+        {TRANSITIONS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+      </select>
+      {!isCut(t) && (
+        <label className="field inline">
+          <span>Length <b>{t.duration.toFixed(2)} s</b></span>
+          <input type="range" min={0.1} max={2} step={0.05} value={t.duration}
+            onChange={(e) => onChange({ ...t, duration: Number(e.target.value) })} />
+        </label>
+      )}
+    </>
+  );
+}
+
+export function Inspector({ project, manifest, selected, busy, onSettings, onStyle, onClipTransition, onAutoEdit }: Props) {
   const s = project.settings;
+  const style = manifest?.styles.find((x) => x.id === s.stylePreset) ?? null;
+  const selectedIndex = selected ? project.clips.findIndex((c) => c.id === selected.id) : -1;
   const format = FORMATS.findIndex((f) => f.w === s.width && f.h === s.height);
   const lut = manifest?.luts.find((l) => l.id === s.colorPreset);
   const transcript = selected
@@ -26,6 +53,27 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onAut
 
   return (
     <aside className="inspector">
+      <section>
+        <h3>Style</h3>
+        <div className="style-grid" role="radiogroup" aria-label="Video style">
+          {manifest?.styles.map((x) => (
+            <button key={x.id} role="radio" aria-checked={x.id === s.stylePreset}
+              className={`style-card${x.id === s.stylePreset ? " active" : ""}`} onClick={() => onStyle(x.id)}>
+              <b>{x.name}</b>
+              <span>{x.tagline}</span>
+            </button>
+          ))}
+          <button role="radio" aria-checked={!s.stylePreset} className={`style-card${!s.stylePreset ? " active" : ""}`} onClick={() => onStyle(null)}>
+            <b>Custom</b>
+            <span>Your own settings</span>
+          </button>
+        </div>
+        <p className="hint">
+          {style ? style.description : "No preset: the auto-edit uses exactly the settings below."}
+          {" "}Everything a style sets is below and can be changed.
+        </p>
+      </section>
+
       <section>
         <h3>Auto-edit</h3>
         <label className="field">
@@ -49,6 +97,42 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onAut
           {project.clips.length ? "Re-run auto-edit" : "Auto-edit"}
         </button>
         {project.clips.length > 0 && <p className="hint">Re-running replaces the timeline. Analysis is cached, so it is quick.</p>}
+      </section>
+
+      <section>
+        <h3>Pacing</h3>
+        <label className="field">
+          <span>Shortest clip <b>{s.minClip.toFixed(1)} s</b></span>
+          <input type="range" min={0.5} max={10} step={0.1} value={s.minClip}
+            onChange={(e) => { const v = Number(e.target.value); onSettings({ minClip: v, maxClip: Math.max(s.maxClip, v * 2) }); }} />
+        </label>
+        <label className="field">
+          <span>Longest clip <b>{s.maxClip.toFixed(1)} s</b></span>
+          <input type="range" min={1} max={30} step={0.5} value={s.maxClip}
+            onChange={(e) => { const v = Number(e.target.value); onSettings({ maxClip: v, minClip: Math.min(s.minClip, v / 2) }); }} />
+        </label>
+        <label className="field">
+          <span>Cut on the music's beat</span>
+          <select value={s.beatSync ? s.beatEvery : 0}
+            onChange={(e) => { const v = Number(e.target.value); onSettings(v ? { beatSync: true, beatEvery: v } : { beatSync: false }); }}>
+            <option value={0}>Off</option>
+            {BEAT_GRID.map((g) => <option key={g.every} value={g.every}>{g.label}</option>)}
+          </select>
+        </label>
+        <p className="hint">Pacing applies the next time you run the auto-edit.</p>
+      </section>
+
+      <section>
+        <h3>Transitions</h3>
+        <div className="field">
+          <span>Between clips</span>
+          <TransitionPicker value={s.transition} onChange={(t) => onSettings({ transition: t })} />
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={s.fadeEnds} onChange={(e) => onSettings({ fadeEnds: e.target.checked })} />
+          Fade in and out at the start and end
+        </label>
+        <p className="hint">Changing this updates every cut. Select a clip to change just its transition.</p>
       </section>
 
       <section>
@@ -80,10 +164,6 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onAut
         <label className="check">
           <input type="checkbox" checked={s.ducking} onChange={(e) => onSettings({ ducking: e.target.checked })} />
           Lower music under speech (ducking)
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={s.beatSync} onChange={(e) => onSettings({ beatSync: e.target.checked })} />
-          Cut on the beat (applies on auto-edit)
         </label>
       </section>
 
@@ -118,6 +198,12 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onAut
           <h3>Selected clip</h3>
           <p className="mono small">{selected.in.toFixed(2)} s → {selected.out.toFixed(2)} s ({(selected.out - selected.in).toFixed(2)} s)</p>
           {selected.reason && <p><span className="muted">Why: </span>{selected.reason}</p>}
+          {selectedIndex > 0 && (
+            <div className="field">
+              <span>Transition into this clip</span>
+              <TransitionPicker value={selected.transition} onChange={(t) => onClipTransition(selected.id, t)} />
+            </div>
+          )}
           {transcript.length > 0 && <blockquote>{transcript.map((t) => t.text).join(" ")}</blockquote>}
         </section>
       )}

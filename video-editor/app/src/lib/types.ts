@@ -19,6 +19,14 @@ export interface Clip {
   out: number;
   label: string;
   reason: string;
+  transition?: Transition; // into this clip from the previous one; absent = hard cut
+}
+
+export type TransitionType = "cut" | "dissolve" | "fadeblack" | "fadewhite" | "slideleft" | "wipeleft" | "smoothleft";
+
+export interface Transition {
+  type: TransitionType;
+  duration: number; // seconds, centred on the cut
 }
 
 export interface Settings {
@@ -38,6 +46,13 @@ export interface Settings {
   whisperModel: string;
   language: string | null;
   sceneThreshold: number;
+  // Style and pacing (a style preset fills these in; the user can change any of them).
+  stylePreset: string | null;
+  minClip: number;
+  maxClip: number;
+  beatEvery: number; // cut every N beats when beatSync is on (4 = once a bar)
+  transition: Transition; // default for every cut
+  fadeEnds: boolean; // fade in from / out to black
 }
 
 export interface Music {
@@ -91,12 +106,25 @@ export interface MusicTrack {
   bpm: number;
   duration: number;
   loop?: boolean;
+  moods?: string[];
   license: string;
+}
+
+/** A style preset from assets/styles.json. */
+export interface StylePreset {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  musicMood: string;
+  settings: Partial<Settings>;
+  picking: { brief: string; speech: number; energy: number; visual: number; maxPerShot: number; order: "chronological" | "hook" };
 }
 
 export interface Manifest {
   luts: LutPreset[];
   music: MusicTrack[];
+  styles: StylePreset[];
 }
 
 export type EngineEvent =
@@ -128,6 +156,12 @@ export const DEFAULT_SETTINGS: Settings = {
   whisperModel: "base",
   language: null,
   sceneThreshold: 27,
+  stylePreset: null,
+  minClip: 1,
+  maxClip: 12,
+  beatEvery: 1,
+  transition: { type: "cut", duration: 0 },
+  fadeEnds: false,
 };
 
 export function emptyProject(id: string): Project {

@@ -1,0 +1,168 @@
+{
+  "_readme": "Style presets. 'settings' is merged into the project's settings when a user picks the style (they can change any of it afterwards). 'musicMood' picks the first music track tagged with that mood. 'picking' guides which clips the auto-edit chooses: 'brief' goes to Claude; the weights, 'maxPerShot' and 'order' drive the offline picker. Transition types: cut, dissolve, fadeblack, fadewhite, slideleft, wipeleft, smoothleft.",
+  "version": 1,
+  "styles": [
+    {
+      "id": "cinematic",
+      "name": "Cinematic",
+      "tagline": "Slow, moody, visual",
+      "description": "Longer shots, cuts on the bar, soft dissolves and a filmic teal-and-orange grade. Favours striking visuals over talk.",
+      "musicMood": "cinematic",
+      "settings": {
+        "colorPreset": "teal-orange",
+        "musicVolume": 0.5,
+        "ducking": true,
+        "beatSync": true,
+        "beatEvery": 4,
+        "minClip": 2.5,
+        "maxClip": 7,
+        "silenceMargin": 0.4,
+        "transition": { "type": "dissolve", "duration": 0.8 },
+        "fadeEnds": true
+      },
+      "picking": {
+        "brief": "Cinematic mood piece. Prefer visually striking, steady shots and b-roll; let shots breathe. Use only the strongest, most evocative lines of speech, sparingly. Open on an establishing image and end on a quiet, resolved moment.",
+        "speech": 0.4,
+        "energy": 0.3,
+        "visual": 1.0,
+        "maxPerShot": 1,
+        "order": "chronological"
+      }
+    },
+    {
+      "id": "storytelling",
+      "name": "Storytelling",
+      "tagline": "Clear story, complete thoughts",
+      "description": "Speech leads. Keeps complete sentences in story order with a natural look, gentle dissolves and quiet music under the voice.",
+      "musicMood": "story",
+      "settings": {
+        "colorPreset": "natural",
+        "musicVolume": 0.25,
+        "ducking": true,
+        "beatSync": false,
+        "beatEvery": 1,
+        "minClip": 2,
+        "maxClip": 15,
+        "silenceMargin": 0.3,
+        "transition": { "type": "dissolve", "duration": 0.35 },
+        "fadeEnds": true
+      },
+      "picking": {
+        "brief": "Storytelling edit. Build a clear narrative arc: set-up, turning point, resolution. Keep complete thoughts and the speaker's best takes, in an order that makes the story easy to follow. Use b-roll only to bridge ideas.",
+        "speech": 1.0,
+        "energy": 0.2,
+        "visual": 0.1,
+        "maxPerShot": 4,
+        "order": "chronological"
+      }
+    },
+    {
+      "id": "upbeat",
+      "name": "Upbeat",
+      "tagline": "Fast, punchy, on the beat",
+      "description": "Short clips cut on every beat, bold colour, energetic music and hard cuts. Opens with the strongest moment.",
+      "musicMood": "upbeat",
+      "settings": {
+        "colorPreset": "punchy",
+        "musicVolume": 0.55,
+        "ducking": true,
+        "beatSync": true,
+        "beatEvery": 1,
+        "minClip": 0.8,
+        "maxClip": 3,
+        "silenceMargin": 0.1,
+        "transition": { "type": "cut", "duration": 0 },
+        "fadeEnds": false
+      },
+      "picking": {
+        "brief": "High-energy social edit. Hook in the first two seconds with the most exciting moment. Keep it fast: short, lively clips, big reactions, movement, laughs. Cut anything slow.",
+        "speech": 0.5,
+        "energy": 1.0,
+        "visual": 0.5,
+        "maxPerShot": 2,
+        "order": "hook"
+      }
+    },
+    {
+      "id": "travel",
+      "name": "Travel",
+      "tagline": "Bright montage of places",
+      "description": "A warm, bright montage that moves from place to place, with slide transitions cut every two beats and feel-good music.",
+      "musicMood": "travel",
+      "settings": {
+        "colorPreset": "warm",
+        "musicVolume": 0.6,
+        "ducking": true,
+        "beatSync": true,
+        "beatEvery": 2,
+        "minClip": 1.5,
+        "maxClip": 4,
+        "silenceMargin": 0.2,
+        "transition": { "type": "slideleft", "duration": 0.35 },
+        "fadeEnds": true
+      },
+      "picking": {
+        "brief": "Travel montage. Show as many different places and moments as possible, one good shot of each. Favour scenery, movement and people enjoying themselves. Keep speech only for short reactions or a line that sets the scene. Follow the trip in order.",
+        "speech": 0.3,
+        "energy": 0.5,
+        "visual": 1.0,
+        "maxPerShot": 1,
+        "order": "chronological"
+      }
+    },
+    {
+      "id": "vlog",
+      "name": "Vlog",
+      "tagline": "Talking to camera, jump cuts",
+      "description": "Tight jump cuts that remove every pause, a natural look and light background music. Keeps the personality in.",
+      "musicMood": "chill",
+      "settings": {
+        "colorPreset": "natural",
+        "musicVolume": 0.2,
+        "ducking": true,
+        "beatSync": false,
+        "beatEvery": 1,
+        "minClip": 1,
+        "maxClip": 10,
+        "silenceMargin": 0.12,
+        "transition": { "type": "cut", "duration": 0 },
+        "fadeEnds": false
+      },
+      "picking": {
+        "brief": "Personal vlog. Keep the speaker's personality, jokes and honest moments; cut false starts, repeats and rambling. Chronological, conversational, with b-roll as quick cutaways.",
+        "speech": 1.0,
+        "energy": 0.5,
+        "visual": 0.2,
+        "maxPerShot": 6,
+        "order": "chronological"
+      }
+    },
+    {
+      "id": "tutorial",
+      "name": "Tutorial",
+      "tagline": "Clear steps, no fluff",
+      "description": "Every step kept in order and complete, clean cuts, natural colour and very quiet music so the explanation is easy to follow.",
+      "musicMood": "chill",
+      "settings": {
+        "colorPreset": "natural",
+        "musicVolume": 0.12,
+        "ducking": true,
+        "beatSync": false,
+        "beatEvery": 1,
+        "minClip": 2,
+        "maxClip": 20,
+        "silenceMargin": 0.25,
+        "transition": { "type": "cut", "duration": 0 },
+        "fadeEnds": false
+      },
+      "picking": {
+        "brief": "Tutorial or explainer. Keep every instructional step, in the original order, with each explanation complete. Remove tangents, repeated attempts (keep the clean one) and filler. Do not reorder steps.",
+        "speech": 1.0,
+        "energy": 0.1,
+        "visual": 0.2,
+        "maxPerShot": 8,
+        "order": "chronological"
+      }
+    }
+  ]
+}

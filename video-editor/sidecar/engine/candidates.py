@@ -2,6 +2,7 @@
 
 A candidate is a stretch of footage that survived dead-air removal, does not cross a shot
 cut, and is short enough to be a single edit (long stretches are split at sentence ends).
+The style's pacing sets the bounds: an upbeat edit wants 1-3 s pieces, a tutorial 2-20 s.
 """
 
 from __future__ import annotations
@@ -21,13 +22,20 @@ def _split_at(ranges: list[tuple[float, float]], cuts: list[float]) -> list[tupl
     return out
 
 
-def _split_long(piece: tuple[float, float], sentence_ends: list[float]) -> list[tuple[float, float]]:
+def _split_long(
+    piece: tuple[float, float], sentence_ends: list[float], min_len: float = MIN_LEN, max_len: float = MAX_LEN
+) -> list[tuple[float, float]]:
     start, end = piece
     out = []
-    while end - start > MAX_LEN:
-        # Prefer the last sentence end that leaves a piece between MIN_LEN and MAX_LEN.
-        options = [t for t in sentence_ends if start + MIN_LEN * 2 <= t <= start + MAX_LEN]
-        cut = options[-1] if options else start + MAX_LEN * 0.75
+    while end - start > max_len:
+        # Prefer the last sentence end that leaves a piece between min_len and max_len,
+        # and never leave a remainder shorter than min_len.
+        options = [t for t in sentence_ends if start + min_len <= t <= start + max_len and end - t >= min_len]
+        if options:
+            cut = options[-1]
+        else:
+            n = int(np.ceil((end - start) / max_len))  # even pieces, all within bounds
+            cut = start + (end - start) / n
         out.append((start, cut))
         start = cut
     out.append((start, end))
@@ -45,15 +53,19 @@ def build(
     transcript: list[dict],
     levels: np.ndarray | None,
     levels_fps: float,
+    min_len: float = MIN_LEN,
+    max_len: float = MAX_LEN,
 ) -> list[dict]:
+    min_len = max(0.3, float(min_len))
+    max_len = max(min_len * 2, float(max_len))  # so even splits never fall below min_len
     sentence_ends = [s["end"] for s in transcript]
     pieces: list[tuple[float, float]] = []
     for p in _split_at(keep, cuts):
-        pieces.extend(_split_long(p, sentence_ends))
+        pieces.extend(_split_long(p, sentence_ends, min_len, max_len))
 
     shot_starts = [0.0, *cuts]
     result = []
-    for i, (start, end) in enumerate(p for p in pieces if p[1] - p[0] >= MIN_LEN):
+    for i, (start, end) in enumerate(p for p in pieces if p[1] - p[0] >= min_len):
         dur = end - start
         segs = [s for s in transcript if _overlap(start, end, s["start"], s["end"]) > 0.5 * max(0.01, s["end"] - s["start"])]
         speech = sum(_overlap(start, end, s["start"], s["end"]) for s in transcript)

@@ -6,7 +6,8 @@ import { Preview } from "./components/Preview";
 import { TimelinePanel } from "./components/TimelinePanel";
 import { engine, getBridge, type Bridge } from "./lib/bridge";
 import { moveClip, removeClip, resizeClip, splitAt, totalDuration } from "./lib/timeline";
-import { emptyProject, type EngineEvent, type Manifest, type Music, type Project, type Settings } from "./lib/types";
+import { setAllTransitions, setTransition, styleSettings } from "./lib/styles";
+import { emptyProject, type EngineEvent, type Manifest, type Music, type Project, type Settings, type Transition } from "./lib/types";
 
 const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|webm|avi|mts|m2ts|3gp)$/i;
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -141,21 +142,41 @@ export default function App() {
     }
   };
 
-  const changeSettings = async (patch: Partial<Settings>) => {
-    edit((p) => ({ ...p, settings: { ...p.settings, ...patch } }));
-    // Switching music after a draft: fetch its beats so the bed updates without re-drafting.
-    if ("musicId" in patch && project.clips.length) {
+  const changeSettings = async (patch: Partial<Settings>, quiet = false) => {
+    // Switching music after a draft: fetch the new track's beats first, so the settings,
+    // the music bed and any transition change land as ONE undo step.
+    let music: Music | null | undefined; // undefined = leave the music bed as it is
+    const musicChanged = "musicId" in patch && patch.musicId !== (project.music?.id ?? null) && project.clips.length > 0;
+    if (musicChanged) {
       const track = manifest?.music.find((m) => m.id === patch.musicId);
-      if (!track) {
-        edit((p) => ({ ...p, music: null }));
-        return;
+      music = null;
+      if (track) {
+        const info = await engine<{ bpm: number; beats: number[]; duration: number }>(["beats", "--music", track.path]).catch(() => null);
+        if (info) music = { id: track.id, name: track.name, path: track.path, offset: info.beats[0] ?? 0, bpm: info.bpm, beats: info.beats, duration: info.duration, loop: track.loop };
       }
-      const info = await engine<{ bpm: number; beats: number[]; duration: number }>(["beats", "--music", track.path]).catch(() => null);
-      if (info) {
-        const music: Music = { id: track.id, name: track.name, path: track.path, offset: info.beats[0] ?? 0, bpm: info.bpm, beats: info.beats, duration: info.duration, loop: track.loop };
-        edit((p) => ({ ...p, music }));
-        if (project.settings.beatSync) notify("info", "Re-run auto-edit to snap the cuts to the new track's beat.");
-      }
+    }
+    edit((p) => ({
+      ...p,
+      settings: { ...p.settings, ...patch },
+      clips: patch.transition ? setAllTransitions(p.clips, patch.transition) : p.clips,
+      ...(music !== undefined ? { music } : {}),
+    }));
+    if (musicChanged && music && project.settings.beatSync && !quiet) {
+      notify("info", "Re-run auto-edit to snap the cuts to the new track's beat.");
+    }
+  };
+
+  const pickStyle = (id: string | null) => {
+    if (!manifest) return;
+    const style = manifest.styles.find((x) => x.id === id);
+    if (!style) {
+      void changeSettings({ stylePreset: null });
+      return;
+    }
+    if (style.id === project.settings.stylePreset) return;
+    void changeSettings(styleSettings(manifest, style), true);
+    if (project.clips.length) {
+      notify("info", `${style.name}: look, music and transitions updated. Re-run auto-edit to re-pace and re-pick clips for this style.`);
     }
   };
 
@@ -192,6 +213,7 @@ export default function App() {
   const onResize = (id: string, dir: "left" | "right", start: number, end: number) =>
     editClips((c) => resizeClip(c, sources, id, dir, start, end));
   const onMove = (id: string, start: number, end: number) => editClips((c) => moveClip(c, id, start, end));
+  const onClipTransition = (id: string, t: Transition) => editClips((c) => setTransition(c, id, t));
   const split = () => editClips((c) => splitAt(c, time, () => `clip-${uid()}`));
   const del = () => {
     if (!selectedId) return;
@@ -245,7 +267,7 @@ export default function App() {
             <button onClick={del} disabled={!selectedId} title="Delete selected clip (Delete)">Delete</button>
           </div>
         </section>
-        <Inspector project={project} manifest={manifest} selected={selected} busy={!!job} onSettings={changeSettings} onAutoEdit={autoEdit} />
+        <Inspector project={project} manifest={manifest} selected={selected} busy={!!job} onSettings={changeSettings} onStyle={pickStyle} onClipTransition={onClipTransition} onAutoEdit={autoEdit} />
       </main>
 
       <footer className="timeline-area">

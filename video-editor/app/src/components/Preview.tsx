@@ -1,6 +1,31 @@
 import { useEffect, useRef } from "react";
-import { clipAt, layout, totalDuration } from "../lib/timeline";
+import { isCut } from "../lib/styles";
+import { clipAt, layout, totalDuration, type Placed } from "../lib/timeline";
 import type { Project } from "../lib/types";
+
+/** Live stand-in for transitions and end fades: a black or white veil over the video.
+ *  Export renders the real transition (cross-dissolve, slide, ...) with FFmpeg. */
+export function transitionVeil(placed: Placed[], t: number, fadeEnds: boolean): { color: string; opacity: number } {
+  const total = placed.length ? placed[placed.length - 1].end : 0;
+  for (let k = 1; k < placed.length; k++) {
+    const tr = placed[k].clip.transition;
+    if (isCut(tr)) continue;
+    const half = Math.min(tr!.duration / 2, 0.45 * (placed[k - 1].end - placed[k - 1].start), 0.45 * (placed[k].end - placed[k].start));
+    const d = Math.abs(t - placed[k].start);
+    if (half > 0 && d < half) {
+      const depth = 1 - d / half; // 1 at the cut, 0 at the edges
+      if (tr!.type === "fadeblack") return { color: "#000", opacity: depth };
+      if (tr!.type === "fadewhite") return { color: "#fff", opacity: depth };
+      return { color: "#000", opacity: depth * 0.45 };
+    }
+  }
+  if (fadeEnds && total > 0) {
+    const f = Math.min(0.6, total / 4);
+    if (t < f) return { color: "#000", opacity: 1 - t / f };
+    if (t > total - f) return { color: "#000", opacity: Math.min(1, (t - (total - f)) / f) };
+  }
+  return { color: "#000", opacity: 0 };
+}
 
 // CSS stand-ins for the LUTs so the preview is live. Export applies the exact .cube LUT.
 const PREVIEW_FILTER: Record<string, string> = {
@@ -121,6 +146,7 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
   }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const aspect = `${settings.width} / ${settings.height}`;
+  const veil = transitionVeil(layout(project.clips), time, settings.fadeEnds);
   return (
     <div className="preview">
       <div className="preview-frame" style={{ aspectRatio: aspect }}>
@@ -132,6 +158,9 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
             playsInline
             preload="auto"
           />
+        ) : null}
+        {project.clips.length ? (
+          <div className="preview-veil" style={{ background: veil.color, opacity: veil.opacity }} />
         ) : (
           <div className="preview-empty">
             <p>Your edit will play here.</p>
@@ -143,7 +172,9 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
       {project.clips.length > 0 && (
         <div className="preview-caption muted">
           {current ? `${sources[current.clip.sourceId]?.name ?? ""} · ${current.clip.label}` : ""}
-          {settings.colorPreset ? " · colour preview is approximate; export uses the exact preset" : ""}
+          {settings.colorPreset || project.clips.some((c) => !isCut(c.transition))
+            ? " · colour and transitions are previewed approximately; export renders them exactly"
+            : ""}
         </div>
       )}
     </div>

@@ -1,7 +1,9 @@
 """The auto-edit pipeline: analyse every source, pick the best parts, build the timeline.
 
 Analysis results are cached per source (keyed on file identity and the settings that
-affect them), so changing the target length or style brief and re-running is fast.
+affect them), so changing the target length, style or brief and re-running is fast.
+Dead-air ranges are recomputed every run from the cached loudness levels (cheap), so
+styles with different speech padding don't trigger a new transcription.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ import time
 
 import numpy as np
 
-from . import assets, beats, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, timeline, transcribe
+from . import assets, beats, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe
 
 LEVELS_FPS = 30.0
 
@@ -40,37 +42,30 @@ class Stages:
 
 def _analysis_key(path: str, settings: dict) -> str:
     st = os.stat(path)
-    relevant = {k: settings.get(k) for k in ("silenceThreshold", "silenceMargin", "whisperModel", "language", "sceneThreshold")}
-    raw = f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{json.dumps(relevant, sort_keys=True)}"
+    relevant = {k: settings.get(k) for k in ("whisperModel", "language", "sceneThreshold")}
+    raw = f"v2|{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{json.dumps(relevant, sort_keys=True)}"
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
-def analyse_source(src: dict, idx: int, settings: dict, cache: str, prev: dict | None, stages: Stages) -> tuple[dict, np.ndarray]:
+def analyse_source(
+    src: dict, idx: int, settings: dict, cache: str, prev: dict | None, stages: Stages
+) -> tuple[dict, np.ndarray, list[tuple[float, float]] | None]:
+    """Returns (analysis, loudness levels, dead-air keep ranges if computed here)."""
     name = src["name"]
     key = _analysis_key(src["path"], settings)
     levels_path = os.path.join(cache, f"levels-{key}.npy")
     if prev and prev.get("key") == key and os.path.exists(levels_path):
         stages.report("speech", 1.0, f"{name}: using cached analysis", idx)
-        return prev, np.load(levels_path)
+        return prev, np.load(levels_path), None
 
     # 1. Audio: decode once (16 kHz mono), measure loudness, find dead air.
     stages.report("audio", 0.0, f"{name}: reading audio", idx)
     samples = ffmpeg.decode_audio(src["path"], transcribe.SAMPLE_RATE) if src.get("hasAudio") else np.zeros(0, np.float32)
     levels = silence.frame_levels(samples, transcribe.SAMPLE_RATE, LEVELS_FPS)
     np.save(levels_path, levels)
-    external = os.environ.get("AIVE_AUTO_EDITOR")
-    if not src.get("hasAudio"):
-        keep = [(0.0, src["duration"])]  # nothing to judge silence by: keep it all
-    elif external:
-        events.log(f"{name}: using installed auto-editor at {external}")
-        keep = silence.run_external_auto_editor(external, src["path"], settings["silenceThreshold"], settings["silenceMargin"])
-    else:
-        keep = silence.keep_ranges(
-            levels, LEVELS_FPS, settings["silenceThreshold"], settings["silenceMargin"], total=src["duration"]
-        )
+    keep = dead_air(src, levels, settings)
     kept = sum(e - s for s, e in keep)
-    events.log(f"{name}: kept {kept:.1f} s of {src['duration']:.1f} s after removing dead air")
-    stages.report("audio", 1.0, f"{name}: dead air removed", idx)
+    stages.report("audio", 1.0, f"{name}: audio measured", idx)
 
     # 2. Shots.
     cuts: list[float] = []
@@ -100,10 +95,26 @@ def analyse_source(src: dict, idx: int, settings: dict, cache: str, prev: dict |
     return {
         "key": key,
         "scenes": cuts,
-        "keep": [list(r) for r in keep],
         "transcript": transcript,
         "language": language,
-    }, levels
+    }, levels, keep
+
+
+def dead_air(src: dict, levels: np.ndarray, settings: dict) -> list[tuple[float, float]]:
+    """What to keep after removing dead air, with the current threshold and padding."""
+    external = os.environ.get("AIVE_AUTO_EDITOR")
+    if not src.get("hasAudio"):
+        keep = [(0.0, src["duration"])]  # nothing to judge silence by: keep it all
+    elif external:
+        events.log(f"{src['name']}: using installed auto-editor at {external}")
+        keep = silence.run_external_auto_editor(external, src["path"], settings["silenceThreshold"], settings["silenceMargin"])
+    else:
+        keep = silence.keep_ranges(
+            levels, LEVELS_FPS, settings["silenceThreshold"], settings["silenceMargin"], total=src["duration"]
+        )
+    kept = sum(e - s for s, e in keep)
+    events.log(f"{src['name']}: kept {kept:.1f} s of {src['duration']:.1f} s after removing dead air")
+    return keep
 
 
 def autoedit(project_path: str) -> dict:
@@ -122,22 +133,32 @@ def autoedit(project_path: str) -> dict:
         src.update(ffmpeg.probe(src["path"]))
         src.setdefault("name", os.path.basename(src["path"]))
 
-    # Analyse and collect candidates.
+    # Analyse and collect candidates, sized by the style's pacing.
+    style = styles.picking(settings.get("stylePreset"))
+    if style["name"]:
+        events.log(f"Style: {style['name']}")
+    pacing = (float(settings.get("minClip", candidates.MIN_LEN)), float(settings.get("maxClip", candidates.MAX_LEN)))
     all_candidates: list[dict] = []
     analysis = project.get("analysis") or {}
     for i, src in enumerate(project["sources"]):
-        result, levels = analyse_source(src, i, settings, cache, analysis.get(src["id"]), stages)
+        result, levels, keep = analyse_source(src, i, settings, cache, analysis.get(src["id"]), stages)
+        if keep is None:  # cached analysis: dead air depends on this run's settings
+            keep = dead_air(src, levels, settings)
+        result = {**result, "keep": [list(r) for r in keep]}
         analysis[src["id"]] = result
         all_candidates += candidates.build(
-            src, [tuple(r) for r in result["keep"]], result["scenes"], result["transcript"], levels, LEVELS_FPS
+            src, keep, result["scenes"], result["transcript"], levels, LEVELS_FPS, *pacing
         )
     project["analysis"] = analysis
     events.log(f"{len(all_candidates)} candidate segments")
 
     # Pick.
     stages.report("pick", 0.1, "Choosing the best parts", per_source=False)
-    picked = picker.pick(all_candidates, float(settings["targetDuration"]), settings.get("style", ""), bool(settings.get("useClaude", True)))
-    clips = timeline.assemble(picked, all_candidates)
+    picked = picker.pick(
+        all_candidates, float(settings["targetDuration"]), settings.get("style", ""), bool(settings.get("useClaude", True)),
+        style=style if style["name"] else None, pacing=pacing,
+    )
+    clips = timeline.assemble(picked, all_candidates, settings.get("transition"))
     stages.report("pick", 1.0, f"Picked {len(clips)} clips", per_source=False)
 
     # Music and beat sync.
@@ -157,8 +178,10 @@ def autoedit(project_path: str) -> dict:
         }
         if settings.get("beatSync", True):
             sources = {s["id"]: s for s in project["sources"]}
-            clips = timeline.beat_sync(clips, sources, beat_list, offset)
-            events.log(f"Cuts snapped to the beat ({info['bpm']:.0f} BPM)")
+            every = int(settings.get("beatEvery", 1) or 1)
+            clips = timeline.beat_sync(clips, sources, beat_list, offset, every=every)
+            grid = {1: "every beat", 2: "every 2 beats", 4: "every bar"}.get(every, f"every {every} beats")
+            events.log(f"Cuts snapped to the beat, {grid} ({info['bpm']:.0f} BPM)")
     stages.report("music", 1.0, "Done", per_source=False)
 
     project["clips"] = clips

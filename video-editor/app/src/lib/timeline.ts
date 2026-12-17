@@ -99,7 +99,8 @@ export function splitAt(clips: Clip[], t: number, newId: () => string): Clip[] {
   for (const c of clips) {
     if (c.id === placed.clip.id) {
       out.push({ ...c, out: cut });
-      out.push({ ...c, id: newId(), in: cut });
+      const { transition: _keepOnFirstHalf, ...rest } = c; // the split itself is a straight cut
+      out.push({ ...rest, id: newId(), in: cut });
     } else {
       out.push(c);
     }

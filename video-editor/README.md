@@ -28,13 +28,43 @@ timeline before export.
 ## What works in v0.1
 
 - Import by drag and drop or file picker (media is never copied or uploaded).
+- **Style presets** (Cinematic, Storytelling, Upbeat, Travel, Vlog, Tutorial) drive the auto-edit:
+  see below.
 - **Auto-edit** builds a draft from a target length, an optional style brief and the settings.
   Analysis is cached per file, so a second run with new settings is fast.
 - Timeline: select, trim either edge, drag to reorder (one magnetic video track), split at the
   playhead (S), delete, undo/redo, beat markers from the music. Autosaves.
 - Preview plays the cut with an approximation of the colour preset and the music.
-- Export renders the timeline with FFmpeg: 1080p/vertical/square presets, LUT, music with
-  ducking and fades, H.264 + AAC MP4.
+- Transitions (dissolve, dip to black/white, slide, wipe) for every cut or per clip.
+- Export renders the timeline with FFmpeg: 1080p/vertical/square presets, LUT, transitions,
+  music with ducking and fades, H.264 + AAC MP4.
+
+## Style presets
+
+Defined in `assets/styles.json` (edit it to tune or add styles; no code changes needed). Picking a
+style fills in ordinary settings the user can then change. Its `picking` block also steers which
+clips the auto-edit chooses.
+
+| Style | Pacing (clip length) | Cuts | Picks | Look | Music | Transition |
+|---|---|---|---|---|---|---|
+| Cinematic | 2.5–7 s | on the bar | visuals, one per shot | Teal & Orange | cinematic | 0.8 s dissolve, fade ends |
+| Storytelling | 2–15 s | free | complete thoughts, in order | Natural | calm, low | 0.35 s dissolve |
+| Upbeat | 0.8–3 s | every beat | energy, best moment first | Punchy | upbeat, loud | hard cuts |
+| Travel | 1.5–4 s | every 2 beats | scenery, one per shot | Warm | bright | 0.35 s slide |
+| Vlog | 1–10 s | free | personality, tight jump cuts | Natural | chill, low | hard cuts |
+| Tutorial | 2–20 s | free | every step, never reordered | Natural | very quiet | hard cuts |
+
+How each part is driven:
+- **Pacing:** candidate segments are split to the style's min/max length, preferring sentence ends.
+- **Clip picking:** Claude gets the style's brief plus its pacing. The user's own brief wins if the
+  two disagree. The offline picker uses the style's weights (speech, energy, visuals), a per-shot
+  limit for variety, and the ordering (filmed order, or best moment first).
+- **Beat grid:** cuts snap to every beat, every 2 beats, or every bar.
+- **Colour, music and transitions:** set from the style. Music is chosen by mood tag.
+
+Transitions are centred on the cut and borrow a few frames of source beyond each edit point, so
+they never change the timeline's length or move a beat-synced cut. Where there are no spare frames
+they shrink, down to a hard cut. The in-app preview approximates them; export renders them exactly.
 
 Only transcript text and timings go to Claude, never video or audio. With no API key, or offline,
 a heuristic picker is used and the app says so.
@@ -71,7 +101,7 @@ Whisper models download from Hugging Face on first use into the app's data folde
 ### Tests
 
 ```bash
-cd sidecar && .venv/bin/python -m pytest          # engine: 16 tests incl. real FFmpeg renders
+cd sidecar && .venv/bin/python -m pytest          # engine: 27 tests incl. real FFmpeg renders
 cd app && npm test                                 # timeline editing logic
 sidecar/.venv/bin/python scripts/license_check.py  # licence gate (see below)
 ```
@@ -118,7 +148,7 @@ What that meant in practice:
   from copyright licences — check it before selling.
 - Items listed for review (MPL-2.0 `certifi`/`tqdm`/`cssparser`, Unicode-3.0 ICU data, PSF Python)
   are allowed for use as unmodified components; their notices are in the generated file.
-- LUTs and music are made by `scripts/make_assets.py` and are ours. The two music tracks are
+- LUTs and music are made by `scripts/make_assets.py` and are ours. The four music tracks are
   synthesised placeholders to be replaced with licensed music before launch.
 
 ## Known gaps / next steps

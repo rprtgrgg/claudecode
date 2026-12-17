@@ -2,8 +2,14 @@
 
 Graph per clip:  seek+trim the source -> fit into the output frame -> constant fps,
 plus its audio (or silence) with 10 ms fades to avoid clicks at the cuts. Clips are
-concatenated, the colour preset is applied with lut3d, and the music bed is mixed in,
-ducked under speech with sidechaincompress. All of these filters are in LGPL FFmpeg.
+joined with hard cuts (concat) or transitions (xfade), the colour preset is applied with
+lut3d, and the music bed is mixed in, ducked under speech with sidechaincompress. All of
+these filters are in LGPL FFmpeg.
+
+Transitions are centred on the cut and use "handles": a few extra frames of source
+beyond each clip's in/out point. So a transition never changes the timeline's length or
+where a cut lands (beat sync stays exact). Where the source has no spare frames, the
+transition shrinks, down to a hard cut. Audio always cuts cleanly at the edit point.
 """
 
 from __future__ import annotations
@@ -11,9 +17,38 @@ from __future__ import annotations
 import os
 import tempfile
 
-from . import assets, events, ffmpeg
+import math
+
+from . import assets, events, ffmpeg, styles
 
 AUDIO_FMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+
+
+def plan_transitions(clips: list[dict], sources: dict[str, dict], fps: float) -> list[dict]:
+    """Per clip: handle before (hin), handle after (hout), and the xfade into it (or None).
+
+    A transition of duration D into clip k borrows up to D/2 of source after clip k-1's
+    out-point and D/2 before clip k's in-point, never more than 45% of either clip (so
+    neighbouring transitions can't overlap), snapped to whole frames."""
+    plan = [{"hin": 0.0, "hout": 0.0, "xfade": None} for _ in clips]
+    frame = 1.0 / fps
+    for k in range(1, len(clips)):
+        t = clips[k].get("transition") or {}
+        name = styles.TRANSITIONS.get(t.get("type", "cut"), (None, None))[1]
+        dur = float(t.get("duration") or 0)
+        prev, cur = clips[k - 1], clips[k]
+        sp, sc = sources[prev["sourceId"]], sources[cur["sourceId"]]
+        if not name or dur < 2 * frame or not sp.get("hasVideo", True) or not sc.get("hasVideo", True):
+            continue
+        cap = 0.45 * min(prev["out"] - prev["in"], cur["out"] - cur["in"])
+        room_after = max(0.0, (sp.get("duration") or prev["out"]) - prev["out"])
+        a = math.floor(min(dur / 2, cap, room_after) / frame) * frame
+        b = math.floor(min(dur / 2, cap, cur["in"]) / frame) * frame
+        if a + b < 2 * frame:
+            continue
+        plan[k - 1]["hout"], plan[k]["hin"] = round(a, 4), round(b, 4)
+        plan[k]["xfade"] = name
+    return plan
 
 
 def build_command(project: dict, out_path: str, quality: str = "high") -> tuple[list[str], str, float]:
@@ -27,39 +62,63 @@ def build_command(project: dict, out_path: str, quality: str = "high") -> tuple[
     if quality == "preview":
         width, height = max(2, width // 3 // 2 * 2), max(2, height // 3 // 2 * 2)
 
+    plan = plan_transitions(clips, sources, fps)
     inputs: list[str] = []
     graph: list[str] = []
-    pairs: list[str] = []
+    lengths: list[float] = []
     for k, clip in enumerate(clips):
         src = sources[clip["sourceId"]]
         dur = round(clip["out"] - clip["in"], 3)
-        inputs += ["-ss", f"{clip['in']:.3f}", "-t", f"{dur:.3f}", "-i", src["path"]]
+        hin, hout = plan[k]["hin"], plan[k]["hout"]
+        length = round(dur + hin + hout, 4)  # video length including transition handles
+        lengths.append(length)
+        inputs += ["-ss", f"{clip['in'] - hin:.4f}", "-t", f"{length:.4f}", "-i", src["path"]]
         if src.get("hasVideo", True):
             graph.append(
                 f"[{k}:v]setpts=PTS-STARTPTS,"
                 f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
                 f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,"
-                f"fps={fps},format=yuv420p,trim=duration={dur},setpts=PTS-STARTPTS[v{k}]"
+                f"fps={fps},format=yuv420p,trim=duration={length},setpts=PTS-STARTPTS[v{k}]"
             )
         else:
-            graph.append(f"color=c=black:s={width}x{height}:r={fps}:d={dur},format=yuv420p[v{k}]")
+            graph.append(f"color=c=black:s={width}x{height}:r={fps}:d={length},format=yuv420p[v{k}]")
         fade = f"afade=t=in:d=0.01,afade=t=out:st={max(0.0, dur - 0.01):.3f}:d=0.01"
         if src.get("hasAudio", True):
             graph.append(
-                f"[{k}:a]asetpts=PTS-STARTPTS,{AUDIO_FMT},atrim=duration={dur},"
-                f"apad=whole_dur={dur},{fade}[a{k}]"
+                f"[{k}:a]asetpts=PTS-STARTPTS,{AUDIO_FMT},atrim=start={hin:.4f}:duration={dur},"
+                f"asetpts=PTS-STARTPTS,apad=whole_dur={dur},{fade}[a{k}]"
             )
         else:
             graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur}[a{k}]")
-        pairs.append(f"[v{k}][a{k}]")
     total = round(sum(c["out"] - c["in"] for c in clips), 3)
-    graph.append(f"{''.join(pairs)}concat=n={len(clips)}:v=1:a=1[vcat][acat]")
+
+    # Video: join clip by clip with a hard cut or a centred transition.
+    acc, acc_len = "v0", lengths[0]
+    for k in range(1, len(clips)):
+        if plan[k]["xfade"]:
+            d = plan[k - 1]["hout"] + plan[k]["hin"]
+            graph.append(
+                f"[{acc}][v{k}]xfade=transition={plan[k]['xfade']}:duration={d:.4f}:offset={acc_len - d:.4f}[x{k}]"
+            )
+            acc_len += lengths[k] - d
+        else:
+            graph.append(f"[{acc}][v{k}]concat=n=2:v=1:a=0[x{k}]")
+            acc_len += lengths[k]
+        acc = f"x{k}"
+    graph.append(f"[{acc}]null[vcat]")
+    graph.append(f"{''.join(f'[a{k}]' for k in range(len(clips)))}concat=n={len(clips)}:v=0:a=1[acat0]")
+
+    ends = min(0.6, total / 4) if settings.get("fadeEnds") else 0.0
+    if ends > 0:
+        graph.append(f"[acat0]afade=t=in:d={ends:.3f},afade=t=out:st={total - ends:.3f}:d={ends:.3f}[acat]")
+    else:
+        graph.append("[acat0]anull[acat]")
 
     lut = assets.find("luts", settings.get("colorPreset"))
-    if lut and lut.get("path"):
-        graph.append(f"[vcat]lut3d=file={ffmpeg.escape_filter_path(lut['path'])}:interp=tetrahedral[vout]")
-    else:
-        graph.append("[vcat]null[vout]")
+    vf = [f"lut3d=file={ffmpeg.escape_filter_path(lut['path'])}:interp=tetrahedral"] if lut and lut.get("path") else []
+    if ends > 0:
+        vf += [f"fade=t=in:d={ends:.3f}", f"fade=t=out:st={total - ends:.3f}:d={ends:.3f}"]
+    graph.append(f"[vcat]{','.join(vf) or 'null'}[vout]")
 
     music = project.get("music")
     if music and music.get("path") and os.path.exists(music["path"]):
