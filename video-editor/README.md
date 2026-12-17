@@ -104,6 +104,8 @@ Whisper models download from Hugging Face on first use into the app's data folde
 cd sidecar && .venv/bin/python -m pytest          # engine: 27 tests incl. real FFmpeg renders
 cd app && npm test                                 # timeline editing logic
 sidecar/.venv/bin/python scripts/license_check.py  # licence gate (see below)
+# Live Claude check (needs ANTHROPIC_API_KEY; test data only, costs a few cents):
+cd sidecar && .venv/bin/python scripts/live_claude_check.py --autoedit
 ```
 
 Engine on the command line, handy for debugging:
