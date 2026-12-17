@@ -1,0 +1,73 @@
+"""Project file (project.json) shared by the engine and the UI.
+
+The timeline is one magnetic video track (clips play back to back, in order) plus an
+optional music bed. Times are seconds in the clip's source file.
+
+{
+  "version": 1, "id": "...", "name": "...",
+  "sources": [{"id", "path", "name", "duration", "width", "height", "fps", "hasAudio", "hasVideo"}],
+  "settings": {... see DEFAULT_SETTINGS ...},
+  "clips": [{"id", "sourceId", "in", "out", "label", "reason"}],
+  "music": {"id", "path", "name", "offset", "bpm", "beats"} | null,
+  "draft": {"picker", "model", "title", "notes", "createdAt"} | null,
+  "analysis": {"<sourceId>": {"scenes": [..cut times..], "keep": [[s, e]], "transcript": [...]}}
+}
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+
+DEFAULT_SETTINGS = {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "targetDuration": 60,
+    "style": "",
+    "colorPreset": "natural",
+    "musicId": None,
+    "musicVolume": 0.35,
+    "ducking": True,
+    "beatSync": True,
+    "silenceThreshold": 0.04,
+    "silenceMargin": 0.2,
+    "useClaude": True,
+    "whisperModel": "base",
+    "language": None,
+    "sceneThreshold": 27.0,
+}
+
+
+def load(path: str) -> dict:
+    with open(path, encoding="utf-8") as f:
+        project = json.load(f)
+    project.setdefault("version", 1)
+    project.setdefault("sources", [])
+    project.setdefault("clips", [])
+    project.setdefault("music", None)
+    project.setdefault("draft", None)
+    project.setdefault("analysis", {})
+    project["settings"] = {**DEFAULT_SETTINGS, **(project.get("settings") or {})}
+    return project
+
+
+def save(path: str, project: dict) -> None:
+    """Atomic write so a crash never leaves a half-written project."""
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(project, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def cache_dir(project_path: str) -> str:
+    d = os.path.join(os.path.dirname(os.path.abspath(project_path)), "cache")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def timeline_duration(project: dict) -> float:
+    return sum(max(0.0, c["out"] - c["in"]) for c in project.get("clips", []))

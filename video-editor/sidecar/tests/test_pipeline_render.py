@@ -1,0 +1,85 @@
+"""Integration: real FFmpeg, real PySceneDetect, real librosa. No network needed."""
+
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+from conftest import make_clip, needs_ffmpeg
+from engine import ffmpeg, pipeline, project as project_mod, render
+
+ASSETS = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "assets"))
+
+
+@pytest.fixture()
+def workspace(tmp_path, monkeypatch):
+    # Awkward characters on purpose: spaces, a quote and a colon (POSIX only) in paths
+    # that end up inside the FFmpeg filtergraph.
+    odd = "odd dir's" + ("" if os.name == "nt" else ":x")
+    assets = tmp_path / odd / "assets"
+    shutil.copytree(ASSETS, assets)
+    monkeypatch.setenv("AIVE_ASSETS", str(assets))
+    monkeypatch.setenv("AIVE_WHISPER_OFFLINE", "1")  # never download models in tests
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    media = tmp_path / odd
+    a = make_clip(str(media / "a clip.mp4"), 9.0, ["red", "green", "blue"], [(1.0, 2.5), (3.5, 5.5), (6.5, 8.5)])
+    b = make_clip(str(media / "b.mp4"), 4.0, ["gray"], [(0.5, 3.5)])
+    proj = {
+        "version": 1, "id": "t", "name": "t",
+        "sources": [{"id": "s1", "path": a, "name": "a clip.mp4"}, {"id": "s2", "path": b, "name": "b.mp4"}],
+        "settings": {"targetDuration": 8, "colorPreset": "warm", "musicId": "placeholder-upbeat", "width": 640, "height": 360},
+        "clips": [],
+    }
+    path = tmp_path / "project.json"
+    path.write_text(json.dumps(proj))
+    return path
+
+
+def _duration(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", path],
+                         capture_output=True, text=True, check=True).stdout
+    return float(json.loads(out)["format"]["duration"])
+
+
+@needs_ffmpeg
+def test_autoedit_then_render(workspace, tmp_path):
+    proj = pipeline.autoedit(str(workspace))
+    a = proj["analysis"]["s1"]
+    assert [round(c) for c in a["scenes"]] == [3, 6]
+    assert len(a["keep"]) == 3
+    assert proj["draft"]["picker"] == "heuristic"
+    assert proj["clips"], "draft should not be empty"
+    assert proj["music"]["bpm"] == pytest.approx(120, abs=5)
+    total = project_mod.timeline_duration(proj)
+    assert total <= 8 * 1.1 + 0.4  # target + 10% + beat-sync nudges
+
+    # Re-running uses the cache and gives the same timeline.
+    again = pipeline.autoedit(str(workspace))
+    assert again["clips"] == proj["clips"]
+
+    out = tmp_path / "out dir" / "final.mp4"
+    out.parent.mkdir()
+    res = render.render(project_mod.load(str(workspace)), str(out), quality="preview")
+    assert os.path.getsize(out) > 0
+    assert _duration(str(out)) == pytest.approx(total, abs=0.15)
+    assert res["encoder"] == ffmpeg.pick_video_encoder()
+
+
+@needs_ffmpeg
+def test_render_without_music_or_lut(workspace, tmp_path):
+    proj = project_mod.load(str(workspace))
+    proj["sources"][0].update(ffmpeg.probe(proj["sources"][0]["path"]))
+    proj["clips"] = [{"id": "c", "sourceId": "s1", "in": 1.0, "out": 2.0, "label": "", "reason": ""}]
+    proj["settings"]["colorPreset"] = None
+    out = tmp_path / "plain.mp4"
+    render.render(proj, str(out), quality="preview")
+    assert _duration(str(out)) == pytest.approx(1.0, abs=0.1)
+
+
+def test_build_info_flags_gpl(monkeypatch):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    info = ffmpeg.build_info()
+    assert info.shippable == (not info.gpl and not info.nonfree)

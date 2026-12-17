@@ -1,0 +1,135 @@
+# AI Video Editor (working title) — v0.1
+
+A desktop app for Windows and macOS. Drop in videos and it builds a first cut: it finds scenes,
+transcribes speech, removes dead air, has Claude pick the best parts, applies a colour preset,
+adds music cut to the beat with ducking under speech, and opens the result on an editable
+timeline before export.
+
+```
+ React UI (timeline, preview, inspector)            app/src
+        │  Tauri commands / events
+ Tauri 2 native shell (Rust)                         app/src-tauri
+        │  spawns child processes, JSON lines on stdout
+ Python analysis engine ("sidecar")                  sidecar/engine
+        │  runs as separate executables
+ FFmpeg + ffprobe, LGPL build                        app/src-tauri/binaries (downloaded)
+```
+
+| Step | Tool | Where |
+|---|---|---|
+| Scene detection | PySceneDetect `ContentDetector` (BSD-3) | `sidecar/engine/scenes.py` |
+| Speech to text | faster-whisper (MIT), Whisper weights (MIT) | `transcribe.py` |
+| Dead-air cutting | auto-editor's loudness method, re-implemented (Unlicense) | `silence.py` |
+| Picking the best parts | Claude API (`claude-opus-5-5`), offline heuristic fallback | `picker.py` |
+| Colour presets | FFmpeg `lut3d` with our own `.cube` files | `render.py`, `assets/luts` |
+| Music, beat sync, ducking | librosa (ISC) beats; FFmpeg `sidechaincompress` | `beats.py`, `timeline.py`, `render.py` |
+| Timeline | @xzdarcy/react-timeline-editor (MIT) | `app/src/components/TimelinePanel.tsx` |
+
+## What works in v0.1
+
+- Import by drag and drop or file picker (media is never copied or uploaded).
+- **Auto-edit** builds a draft from a target length, an optional style brief and the settings.
+  Analysis is cached per file, so a second run with new settings is fast.
+- Timeline: select, trim either edge, drag to reorder (one magnetic video track), split at the
+  playhead (S), delete, undo/redo, beat markers from the music. Autosaves.
+- Preview plays the cut with an approximation of the colour preset and the music.
+- Export renders the timeline with FFmpeg: 1080p/vertical/square presets, LUT, music with
+  ducking and fades, H.264 + AAC MP4.
+
+Only transcript text and timings go to Claude, never video or audio. With no API key, or offline,
+a heuristic picker is used and the app says so.
+
+## Developer setup
+
+Needs Python 3.11+, Node 20+, Rust (stable) and the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/).
+
+```bash
+# 1. Engine
+cd sidecar
+python -m venv .venv
+.venv/bin/python scripts/install_deps.py --dev        # Windows: .venv\Scripts\python
+cd ..
+
+# 2. LGPL FFmpeg next to the app (Windows/Linux download; macOS builds from source)
+sidecar/.venv/bin/python scripts/fetch_ffmpeg.py
+#   macOS: scripts/build_ffmpeg_macos.sh
+#   quick local try with your system FFmpeg instead: scripts/fetch_ffmpeg.py --dev-system
+
+# 3. Presets and placeholder music (already committed; rerun to regenerate)
+sidecar/.venv/bin/python scripts/make_assets.py
+
+# 4. App
+cd app
+npm install
+npm run app:dev           # opens the desktop window
+npm run dev               # UI only in a browser, with a mock engine (no Rust/Python needed)
+```
+
+Add your Anthropic API key in the app under **Settings** (or set `ANTHROPIC_API_KEY`).
+Whisper models download from Hugging Face on first use into the app's data folder.
+
+### Tests
+
+```bash
+cd sidecar && .venv/bin/python -m pytest          # engine: 16 tests incl. real FFmpeg renders
+cd app && npm test                                 # timeline editing logic
+sidecar/.venv/bin/python scripts/license_check.py  # licence gate (see below)
+```
+
+Engine on the command line, handy for debugging:
+
+```bash
+cd sidecar
+.venv/bin/python -m engine doctor
+.venv/bin/python -m engine autoedit --project path/to/project.json
+.venv/bin/python -m engine render --project path/to/project.json --out out.mp4
+```
+
+### Release build (not yet run end to end)
+
+1. On each target OS: `sidecar/.venv/bin/python -m pip install nuitka` then
+   `sidecar/.venv/bin/python sidecar/scripts/build_engine.py` (writes `app/src-tauri/resources/engine/`).
+2. FFmpeg for that OS via step 2 above.
+3. `sidecar/.venv/bin/python scripts/license_check.py --write` (refreshes `LICENSES/THIRD_PARTY_NOTICES.md`; fails on anything forbidden).
+4. `cd app && npm run app:build`.
+5. Sign and notarise (macOS: sign the engine folder and FFmpeg binaries too; Windows: Authenticode).
+
+## Licensing decisions
+
+Rule: only MIT, BSD, ISC, Apache-2.0 or Unlicense code goes into the app; FFmpeg (LGPL) ships as
+separate, unmodified executables with its licence and a note on where to get the source;
+no GPL/AGPL code and no non-commercial models. `scripts/license_check.py` enforces this over the
+Python engine, npm packages, Rust crates and the FFmpeg build configuration.
+
+What that meant in practice:
+
+- **Clypra was not forked.** It is MIT, but it ships a GPL FFmpeg build (x264/x265) and is very
+  young; it was used only as a reference for the Tauri layout. All code here is new.
+- **auto-editor is not bundled.** Its code is Unlicense, but its released binaries statically link
+  a GPL FFmpeg (x264/x265). Its loudness-threshold method is re-implemented in `silence.py`. If a
+  user installs auto-editor themselves, Settings can point to it and the engine will use it.
+- **PyAV, soxr and soundfile are excluded.** PyAV wheels bundle GPL x264/x265, soxr is LGPL, and
+  soundfile bundles LGPL libsndfile. faster-whisper and librosa are installed without them; all
+  audio is decoded by the FFmpeg executable, and `sidecar/shims/` holds stand-ins that fail
+  clearly if one of those code paths is ever reached. `opencv-python-headless` is used instead of
+  `opencv-python` (which bundles Qt).
+- **H.264 encoding** uses hardware encoders (VideoToolbox, NVENC, QSV, AMF, Media Foundation) or
+  Cisco's OpenH264, never x264. Note: H.264/AAC patent licensing is a separate business question
+  from copyright licences — check it before selling.
+- Items listed for review (MPL-2.0 `certifi`/`tqdm`/`cssparser`, Unicode-3.0 ICU data, PSF Python)
+  are allowed for use as unmodified components; their notices are in the generated file.
+- LUTs and music are made by `scripts/make_assets.py` and are ours. The two music tracks are
+  synthesised placeholders to be replaced with licensed music before launch.
+
+## Known gaps / next steps
+
+- Release pipeline untested: Nuitka engine build, signed installers, notarisation.
+- Verified on Linux only. The native window was compiled but not opened here; the UI was tested
+  in a browser with the mock engine, and the engine with real FFmpeg renders.
+- Claude picking was tested with a mocked client, not a live call; Whisper with a real model was not
+  run (no Hugging Face access in the build environment).
+- API key is stored in plain JSON in the app config folder; move it to the OS keychain, or better,
+  route Claude calls through your own backend so you can meter usage and keep the key off users' machines.
+- Preview applies colour with CSS approximations; export uses the real LUT.
+- Linux needs GStreamer plugins for in-app video preview (WebKitGTK).
+- Product name and bundle identifier (`com.example.aivideoeditor`) are placeholders.
