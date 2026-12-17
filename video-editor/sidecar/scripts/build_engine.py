@@ -30,7 +30,8 @@ def main() -> int:
 
     entry = BUILD / "engine_main.py"
     BUILD.mkdir(exist_ok=True)
-    entry.write_text("import runpy\nrunpy.run_module('engine', run_name='__main__')\n")
+    # A plain import, not runpy: compiled modules have no bytecode for runpy to load.
+    entry.write_text("import sys\nfrom engine.__main__ import main\nsys.exit(main())\n")
 
     cmd = [
         sys.executable, "-m", "nuitka",
@@ -51,6 +52,8 @@ def main() -> int:
     ]
     if sys.platform == "win32":
         cmd.append("--windows-console-mode=disable")
+    # Extra flags, e.g. AIVE_NUITKA_ARGS="--lto=no" for faster test builds in CI.
+    cmd[-1:-1] = __import__("shlex").split(__import__("os").environ.get("AIVE_NUITKA_ARGS", ""))
     env = {**__import__("os").environ,
            "PYTHONPATH": f"{SIDECAR}{__import__('os').pathsep}{SIDECAR / 'shims'}"}
     print("+", " ".join(cmd), flush=True)

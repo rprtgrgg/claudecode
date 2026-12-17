@@ -22,7 +22,7 @@ concurrency:
 jobs:
   installer:
     runs-on: windows-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     defaults:
       run:
         shell: bash
@@ -58,8 +58,18 @@ jobs:
         run: .venv/Scripts/python -m pytest -q -x
         continue-on-error: true   # report only; FFmpeg on PATH differs on Windows runners
 
+      - name: Nuitka compile cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/nuitka-cache
+          key: nuitka-win-${{ hashFiles('video-editor/sidecar/requirements*.txt') }}-${{ github.sha }}
+          restore-keys: nuitka-win-${{ hashFiles('video-editor/sidecar/requirements*.txt') }}-
+
       - name: Build engine (Nuitka)
         working-directory: video-editor/sidecar
+        env:
+          NUITKA_CACHE_DIR: ${{ runner.temp }}/nuitka-cache
+          AIVE_NUITKA_ARGS: --lto=no
         run: .venv/Scripts/python scripts/build_engine.py
 
       - name: LGPL FFmpeg
