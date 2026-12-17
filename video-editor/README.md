@@ -117,7 +117,16 @@ cd sidecar
 .venv/bin/python -m engine render --project path/to/project.json --out out.mp4
 ```
 
-### Release build (not yet run end to end)
+### Windows test installer (GitHub Actions)
+
+`.github/workflows/video-editor-windows.yml` builds an unsigned NSIS installer on a Windows
+runner on every push to this branch that touches `video-editor/` (or by hand from the Actions
+tab). It builds the engine with Nuitka, fetches LGPL FFmpeg, runs
+`sidecar/scripts/smoke_engine.py` (offline auto-edit + render of synthetic test footage with the
+built `engine.exe`), then packages the app. Download it from the run's **Artifacts** section
+("AI-Video-Editor-Windows"). Unsigned, so SmartScreen warns on first run.
+
+### Release build (manual steps)
 
 1. On each target OS: `sidecar/.venv/bin/python -m pip install nuitka` then
    `sidecar/.venv/bin/python sidecar/scripts/build_engine.py` (writes `app/src-tauri/resources/engine/`).

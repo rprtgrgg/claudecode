@@ -51,7 +51,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv/Scripts/python scripts/install_deps.py --dev
-          .venv/Scripts/python -m pip install "nuitka==2.*" ordered-set zstandard
+          .venv/Scripts/python -m pip install "nuitka==4.4.4" ordered-set zstandard
 
       - name: Engine tests
         working-directory: video-editor/sidecar
