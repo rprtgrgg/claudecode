@@ -19,7 +19,7 @@ import tempfile
 
 import math
 
-from . import assets, events, ffmpeg, styles
+from . import assets, captions, events, ffmpeg, styles
 
 AUDIO_FMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
@@ -51,8 +51,42 @@ def plan_transitions(clips: list[dict], sources: dict[str, dict], fps: float) ->
     return plan
 
 
-def build_command(project: dict, out_path: str, quality: str = "high") -> tuple[list[str], str, float]:
-    """Return (ffmpeg args without the binary, filtergraph text, total duration)."""
+def _even(x: float) -> int:
+    return max(2, int(round(x / 2)) * 2)
+
+
+def zoom_filter(zoom: dict | None, src: dict, width: int, height: int, fps: float, length: float) -> str:
+    """Filters (after the clip is fitted into width x height) for a punch-in or push-in.
+
+    zoom["x"], zoom["y"] is the point to zoom towards as a fraction of the source frame;
+    it is mapped into the fitted, letterboxed output frame first."""
+    if not zoom or zoom.get("type") not in ("punch", "push") or float(zoom.get("scale") or 1) <= 1.001:
+        return ""
+    sw, sh = float(src.get("width") or width), float(src.get("height") or height)
+    fit = min(width / sw, height / sh)
+    fw, fh = sw * fit, sh * fit
+    ox = ((width - fw) / 2 + float(zoom.get("x", 0.5)) * fw) / width
+    oy = ((height - fh) / 2 + float(zoom.get("y", 0.5)) * fh) / height
+    scale = float(zoom["scale"])
+    if zoom["type"] == "punch":
+        zw, zh = _even(width * scale), _even(height * scale)
+        x = int(round(min(max(ox * zw - width / 2, 0), zw - width)))
+        y = int(round(min(max(oy * zh - height / 2, 0), zh - height)))
+        return f",scale={zw}:{zh},crop={width}:{height}:{x}:{y},setsar=1"
+    # Push-in: zoompan, on a 2x frame so the slow movement doesn't step pixel by pixel.
+    frames = max(1, int(round(length * fps)))
+    amount = scale - 1
+    return (
+        f",scale={width * 2}:{height * 2}"
+        f",zoompan=z='1+{amount:.4f}*on/{frames}':x='(iw-iw/zoom)*{ox:.4f}':y='(ih-ih/zoom)*{oy:.4f}'"
+        f":d=1:s={width}x{height}:fps={fps},setsar=1"
+    )
+
+
+def build_command(project: dict, out_path: str, quality: str = "high", workdir: str | None = None) -> tuple[list[str], str, float]:
+    """Return (ffmpeg args without the binary, filtergraph text, total duration).
+
+    With a `workdir`, files the graph needs (captions) are written there."""
     settings = project["settings"]
     sources = {s["id"]: s for s in project["sources"]}
     clips = [c for c in project["clips"] if c["out"] - c["in"] > 0.04]
@@ -78,7 +112,8 @@ def build_command(project: dict, out_path: str, quality: str = "high") -> tuple[
                 f"[{k}:v]setpts=PTS-STARTPTS,"
                 f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
                 f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,"
-                f"fps={fps},format=yuv420p,trim=duration={length},setpts=PTS-STARTPTS[v{k}]"
+                f"fps={fps}{zoom_filter(clip.get('zoom'), src, width, height, fps, length)},"
+                f"format=yuv420p,trim=duration={length},setpts=PTS-STARTPTS[v{k}]"
             )
         else:
             graph.append(f"color=c=black:s={width}x{height}:r={fps}:d={length},format=yuv420p[v{k}]")
@@ -118,6 +153,12 @@ def build_command(project: dict, out_path: str, quality: str = "high") -> tuple[
     vf = [f"lut3d=file={ffmpeg.escape_filter_path(lut['path'])}:interp=tetrahedral"] if lut and lut.get("path") else []
     if ends > 0:
         vf += [f"fade=t=in:d={ends:.3f}", f"fade=t=out:st={total - ends:.3f}:d={ends:.3f}"]
+    if settings.get("captions", True) and workdir:
+        made = captions.prepare(project, width, height, (width, height), workdir)
+        if made:
+            vf.append(f"subtitles=filename={ffmpeg.escape_filter_path(made[0])}:fontsdir={ffmpeg.escape_filter_path(made[1])}")
+        elif captions.timeline_words(project):
+            events.warn("Captions were skipped: no bold system font was found.")
     graph.append(f"[vcat]{','.join(vf) or 'null'}[vout]")
 
     music = project.get("music")
@@ -153,13 +194,13 @@ def build_command(project: dict, out_path: str, quality: str = "high") -> tuple[
 
 
 def render(project: dict, out_path: str, quality: str = "high") -> dict:
-    args, graph_text, total = build_command(project, out_path, quality)
     encoder = ffmpeg.pick_video_encoder()
     info = ffmpeg.build_info()
     if not info.shippable:
         events.warn("This FFmpeg is a GPL/nonfree build: fine for development, but release bundles must use an LGPL build.")
-    events.log(f"Encoding {total:.1f} s with {encoder}")
     with tempfile.TemporaryDirectory() as tmp:
+        args, graph_text, total = build_command(project, out_path, quality, workdir=tmp)
+        events.log(f"Encoding {total:.1f} s with {encoder}")
         script = os.path.join(tmp, "graph.txt")
         with open(script, "w", encoding="utf-8") as f:
             f.write(graph_text)

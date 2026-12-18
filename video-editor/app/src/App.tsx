@@ -7,7 +7,7 @@ import { TimelinePanel } from "./components/TimelinePanel";
 import { engine, getBridge, type Bridge } from "./lib/bridge";
 import { moveClip, removeClip, resizeClip, splitAt, totalDuration } from "./lib/timeline";
 import { setAllTransitions, setTransition, styleSettings } from "./lib/styles";
-import { emptyProject, type EngineEvent, type Manifest, type Music, type Project, type Settings, type Transition } from "./lib/types";
+import { emptyProject, type EngineEvent, type Manifest, type Music, type Project, type Settings, type Transition, type Zoom } from "./lib/types";
 
 const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|webm|avi|mts|m2ts|3gp)$/i;
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -214,6 +214,12 @@ export default function App() {
     editClips((c) => resizeClip(c, sources, id, dir, start, end));
   const onMove = (id: string, start: number, end: number) => editClips((c) => moveClip(c, id, start, end));
   const onClipTransition = (id: string, t: Transition) => editClips((c) => setTransition(c, id, t));
+  const onClipZoom = (id: string, z: Zoom | null) =>
+    editClips((cs) => cs.map((c) => {
+      if (c.id !== id) return c;
+      const { zoom: _old, ...rest } = c; // eslint-disable-line @typescript-eslint/no-unused-vars
+      return z ? { ...rest, zoom: z } : rest;
+    }));
   const split = () => editClips((c) => splitAt(c, time, () => `clip-${uid()}`));
   const del = () => {
     if (!selectedId) return;
@@ -267,7 +273,7 @@ export default function App() {
             <button onClick={del} disabled={!selectedId} title="Delete selected clip (Delete)">Delete</button>
           </div>
         </section>
-        <Inspector project={project} manifest={manifest} selected={selected} busy={!!job} onSettings={changeSettings} onStyle={pickStyle} onClipTransition={onClipTransition} onAutoEdit={autoEdit} />
+        <Inspector project={project} manifest={manifest} selected={selected} busy={!!job} onSettings={changeSettings} onStyle={pickStyle} onClipTransition={onClipTransition} onClipZoom={onClipZoom} onAutoEdit={autoEdit} />
       </main>
 
       <footer className="timeline-area">

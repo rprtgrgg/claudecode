@@ -1,5 +1,5 @@
 import { BEAT_GRID, TRANSITIONS, isCut } from "../lib/styles";
-import type { Clip, Manifest, Project, Settings, Transition, TransitionType } from "../lib/types";
+import type { Clip, Manifest, Project, Settings, TightenMode, Transition, TransitionType, Zoom, ZoomLevel } from "../lib/types";
 
 const FORMATS = [
   { label: "Landscape 1080p (16:9)", w: 1920, h: 1080 },
@@ -16,8 +16,14 @@ interface Props {
   onSettings: (patch: Partial<Settings>) => void;
   onStyle: (id: string | null) => void;
   onClipTransition: (id: string, t: Transition) => void;
+  onClipZoom: (id: string, z: Zoom | null) => void;
   onAutoEdit: () => void;
 }
+
+const ZOOM_SCALE: Record<string, { punch: number; push: number }> = {
+  subtle: { punch: 1.12, push: 1.06 },
+  punchy: { punch: 1.22, push: 1.12 },
+};
 
 function TransitionPicker({ value, onChange }: { value: Transition | undefined; onChange: (t: Transition) => void }) {
   const t = value ?? { type: "cut" as TransitionType, duration: 0 };
@@ -41,7 +47,7 @@ function TransitionPicker({ value, onChange }: { value: Transition | undefined; 
   );
 }
 
-export function Inspector({ project, manifest, selected, busy, onSettings, onStyle, onClipTransition, onAutoEdit }: Props) {
+export function Inspector({ project, manifest, selected, busy, onSettings, onStyle, onClipTransition, onClipZoom, onAutoEdit }: Props) {
   const s = project.settings;
   const style = manifest?.styles.find((x) => x.id === s.stylePreset) ?? null;
   const selectedIndex = selected ? project.clips.findIndex((c) => c.id === selected.id) : -1;
@@ -120,6 +126,31 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
           </select>
         </label>
         <p className="hint">Pacing applies the next time you run the auto-edit.</p>
+      </section>
+
+      <section>
+        <h3>Polish</h3>
+        <label className="check">
+          <input type="checkbox" checked={s.captions ?? true} onChange={(e) => onSettings({ captions: e.target.checked })} />
+          Captions (word by word, from the speech)
+        </label>
+        <label className="field">
+          <span>Zooms and punch-ins</span>
+          <select value={s.zoom ?? "subtle"} onChange={(e) => onSettings({ zoom: e.target.value as ZoomLevel })}>
+            <option value="off">Off</option>
+            <option value="subtle">Subtle</option>
+            <option value="punchy">Punchy</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Cut pauses and "um"s inside speech</span>
+          <select value={s.tightenSpeech ?? "natural"} onChange={(e) => onSettings({ tightenSpeech: e.target.value as TightenMode })}>
+            <option value="off">Off</option>
+            <option value="natural">Natural</option>
+            <option value="tight">Tight (snappy)</option>
+          </select>
+        </label>
+        <p className="hint">Captions update straight away. Zooms and pause cutting apply the next time you run the auto-edit.</p>
       </section>
 
       <section>
@@ -204,6 +235,23 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
               <TransitionPicker value={selected.transition} onChange={(t) => onClipTransition(selected.id, t)} />
             </div>
           )}
+          <label className="field">
+            <span>Zoom on this clip</span>
+            <select value={selected.zoom?.type ?? "none"}
+              onChange={(e) => {
+                const type = e.target.value;
+                if (type === "none") return onClipZoom(selected.id, null);
+                const lv = ZOOM_SCALE[s.zoom === "punchy" ? "punchy" : "subtle"];
+                onClipZoom(selected.id, {
+                  type: type as Zoom["type"], scale: type === "punch" ? lv.punch : lv.push,
+                  x: selected.zoom?.x ?? 0.5, y: selected.zoom?.y ?? 0.5,
+                });
+              }}>
+              <option value="none">None</option>
+              <option value="punch">Punch-in (closer framing)</option>
+              <option value="push">Slow push-in</option>
+            </select>
+          </label>
           {transcript.length > 0 && <blockquote>{transcript.map((t) => t.text).join(" ")}</blockquote>}
         </section>
       )}

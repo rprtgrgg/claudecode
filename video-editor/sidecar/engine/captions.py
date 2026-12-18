@@ -1,0 +1,160 @@
+"""Word-by-word captions from the transcript, burned in at export with libass.
+
+The cues are built from the *timeline* (clips in order) and each source's transcript, so
+they follow every trim, split and reorder. Words are grouped into short lines (2-3 words
+on vertical/square video, up to 5 on landscape) and the word being spoken is highlighted.
+The preview builds the same cues in app/src/lib/captions.ts: keep the rules in step.
+
+The font is a bold system font found at export time (Arial Bold on Windows and macOS), so
+nothing is bundled or redistributed.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+
+SENTENCE_END = (".", "?", "!")
+MAX_GAP = 0.6       # a longer silence starts a new line
+LINGER = 0.4        # keep a line up this long after its last word
+HIGHLIGHT = "&H0000D7FF&"  # ASS colours are &HAABBGGRR: this is gold (#FFD700)
+
+
+def layout_limits(width: int, height: int) -> tuple[int, int]:
+    """(max words, max characters) per caption line for this frame shape."""
+    return (3, 16) if width <= height * 1.1 else (5, 30)
+
+
+def timeline_words(project: dict) -> list[dict]:
+    """Every spoken word on the timeline, in timeline seconds."""
+    analysis = project.get("analysis") or {}
+    out: list[dict] = []
+    t0 = 0.0
+    for clip in project.get("clips", []):
+        dur = clip["out"] - clip["in"]
+        if dur <= 0:
+            continue
+        for seg in (analysis.get(clip["sourceId"]) or {}).get("transcript") or []:
+            if seg["end"] < clip["in"] or seg["start"] > clip["out"]:
+                continue
+            for w in seg.get("words") or []:
+                mid = (w["start"] + w["end"]) / 2
+                text = (w.get("word") or "").strip()
+                if text and clip["in"] <= mid < clip["out"]:
+                    out.append({
+                        "word": text,
+                        "start": round(t0 + max(0.0, w["start"] - clip["in"]), 3),
+                        "end": round(t0 + min(dur, w["end"] - clip["in"]), 3),
+                    })
+        t0 += dur
+    return out
+
+
+def cues(words: list[dict], width: int, height: int) -> list[dict]:
+    """Group words into caption lines: [{"start", "end", "words": [...]}]."""
+    max_words, max_chars = layout_limits(width, height)
+    lines: list[list[dict]] = []
+    for w in words:
+        cur = lines[-1] if lines else None
+        if cur:
+            last = cur[-1]
+            chars = sum(len(x["word"]) + 1 for x in cur) + len(w["word"])
+            if (len(cur) >= max_words or chars > max_chars or w["start"] - last["end"] > MAX_GAP
+                    or last["word"].endswith(SENTENCE_END)):
+                cur = None
+        if cur is None:
+            lines.append([w])
+        else:
+            cur.append(w)
+    out = []
+    for i, line in enumerate(lines):
+        end = line[-1]["end"] + LINGER
+        if i + 1 < len(lines):
+            end = min(end, lines[i + 1][0]["start"])
+        out.append({"start": line[0]["start"], "end": round(max(end, line[-1]["end"]), 3), "words": line})
+    return out
+
+
+def _ts(t: float) -> str:
+    cs = int(round(max(0.0, t) * 100))
+    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+
+def _esc(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", " ")
+
+
+def to_ass(cue_list: list[dict], width: int, height: int, font: str) -> str:
+    """An ASS subtitle script: one event per word, with that word highlighted."""
+    vertical = width <= height * 1.1
+    size = round((width * 0.09) if vertical else (height * 0.085))
+    outline = max(2, round(size * 0.09))
+    margin_v = round(height * (0.22 if vertical else 0.10))
+    margin_h = round(width * 0.06)
+    head = (
+        "[Script Info]\nScriptType: v4.00+\n"
+        f"PlayResX: {width}\nPlayResY: {height}\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n"
+        "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
+        "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, "
+        "Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        f"Style: Caption,{font},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,"
+        f"{outline},{max(1, outline // 2)},2,{margin_h},{margin_h},{margin_v},1\n\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+    events = []
+    for cue in cue_list:
+        ws = cue["words"]
+        for i, w in enumerate(ws):
+            start = cue["start"] if i == 0 else w["start"]
+            end = ws[i + 1]["start"] if i + 1 < len(ws) else cue["end"]
+            if end - start < 0.01:
+                continue
+            text = " ".join(
+                f"{{\\c{HIGHLIGHT}\\fscx108\\fscy108}}{_esc(x['word'])}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}"
+                if j == i else _esc(x["word"])
+                for j, x in enumerate(ws)
+            )
+            events.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Caption,,0,0,0,,{text}")
+    return head + "\n".join(events) + "\n"
+
+
+# Bold system fonts: (file, family name libass will match).
+_FONT_CANDIDATES = {
+    "win32": [("arialbd.ttf", "Arial"), ("segoeuib.ttf", "Segoe UI"), ("verdanab.ttf", "Verdana")],
+    "darwin": [("/System/Library/Fonts/Supplemental/Arial Bold.ttf", "Arial"),
+               ("/Library/Fonts/Arial Bold.ttf", "Arial"),
+               ("/System/Library/Fonts/Supplemental/Verdana Bold.ttf", "Verdana")],
+    "linux": [("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "Liberation Sans"),
+              ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "DejaVu Sans"),
+              ("/usr/share/fonts/opentype/inter/Inter-Bold.otf", "Inter")],
+}
+
+
+def find_font() -> tuple[str, str] | None:
+    """(font file, family) of a bold system font, or None."""
+    windir = os.environ.get("WINDIR") or os.environ.get("SystemRoot") or "C:\\Windows"
+    for file, family in _FONT_CANDIDATES.get(sys.platform if sys.platform in _FONT_CANDIDATES else "linux", []):
+        path = os.path.join(windir, "Fonts", file) if sys.platform == "win32" else file
+        if os.path.exists(path):
+            return path, family
+    return None
+
+
+def prepare(project: dict, width: int, height: int, play_res: tuple[int, int], workdir: str) -> tuple[str, str] | None:
+    """Write the ASS file and a one-font folder into workdir. Returns (ass path, fonts dir)
+    or None when there is nothing to caption or no usable font."""
+    words = timeline_words(project)
+    if not words:
+        return None
+    font = find_font()
+    if font is None:
+        return None
+    fonts_dir = os.path.join(workdir, "fonts")
+    os.makedirs(fonts_dir, exist_ok=True)
+    shutil.copy(font[0], os.path.join(fonts_dir, os.path.basename(font[0])))
+    pw, ph = play_res
+    ass = os.path.join(workdir, "captions.ass")
+    with open(ass, "w", encoding="utf-8") as f:
+        f.write(to_ass(cues(words, pw, ph), pw, ph, font[1]))
+    return ass, fonts_dir

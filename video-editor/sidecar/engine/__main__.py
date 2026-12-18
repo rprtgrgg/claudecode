@@ -32,6 +32,8 @@ def cmd_doctor(_args) -> dict:
         report["ffmpeg"] = {"error": str(exc)}
     report["claudeKey"] = bool(os.environ.get("ANTHROPIC_API_KEY"))
     report["autoEditor"] = os.environ.get("AIVE_AUTO_EDITOR") or None
+    from . import zoom
+    report["faceFinder"] = zoom.face_detector() is not None
     excluded = {}
     for mod in ("soxr", "soundfile", "av"):
         try:

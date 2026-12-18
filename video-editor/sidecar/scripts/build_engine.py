@@ -47,6 +47,8 @@ def main() -> int:
         "--include-package=librosa.util.example_data",
         "--include-package-data=faster_whisper",
         "--include-package-data=scenedetect",
+        # Face finder for zooms (OpenCV 5 wheels no longer include it).
+        "--include-data-dir=engine/data=engine/data",
         # Speech recognition runs on the CPU; never ship NVIDIA CUDA libraries
         # (ctranslate2's Windows wheel bundles cudnn64_9.dll and loads it at import).
         "--noinclude-dlls=*cudnn*", "--noinclude-dlls=*cublas*", "--noinclude-dlls=*cudart*",

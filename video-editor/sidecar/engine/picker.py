@@ -151,17 +151,20 @@ def pick_heuristic(candidates: list[dict], target: float, style: dict | None = N
 
     ranked = sorted(candidates, key=score, reverse=True)
     picked, total, per_shot = [], 0.0, {}
-    for c in ranked:
-        if total >= target:
-            break
-        if picked and total + c["duration"] > target * 1.1:
-            continue
-        shot = (c["sourceId"], c["shot"])
-        if per_shot.get(shot, 0) >= w["maxPerShot"]:
-            continue
-        per_shot[shot] = per_shot.get(shot, 0) + 1
-        picked.append(c)
-        total += c["duration"]
+    # First pass: variety (at most maxPerShot from any one shot). Second pass: if the
+    # footage has too few shots for that (one long take to camera), fill up to the target.
+    for limit in (w["maxPerShot"], float("inf")):
+        for c in ranked:
+            if total >= target:
+                break
+            if c in picked or (picked and total + c["duration"] > target * 1.1):
+                continue
+            shot = (c["sourceId"], c["shot"])
+            if per_shot.get(shot, 0) >= limit:
+                continue
+            per_shot[shot] = per_shot.get(shot, 0) + 1
+            picked.append(c)
+            total += c["duration"]
     order = {c["sourceId"]: i for i, c in enumerate(candidates)}  # import order of sources
     hook = picked[0] if (w["order"] == "hook" and picked) else None
     picked.sort(key=lambda c: (order[c["sourceId"]], c["start"]))

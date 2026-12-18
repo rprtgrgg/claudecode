@@ -98,12 +98,24 @@ def test_heuristic_follows_style_weights_variety_and_hook():
     assert {c["id"] for c in talk["clips"]} == {"c0", "c1"}
     visual = picker.pick_heuristic(cands, 4.0, styles.picking("travel"))
     assert {c["id"] for c in visual["clips"]} == {"c2", "c3"}
-    one_per_shot = picker.pick_heuristic(cands, 10.0, styles.picking("cinematic"))
+    # Variety first: with enough different shots, at most one clip per shot...
+    one_per_shot = picker.pick_heuristic(cands, 8.0, styles.picking("cinematic"))
     shots = [next(c["shot"] for c in cands if c["id"] == x["id"]) for x in one_per_shot["clips"]]
-    assert len(shots) == len(set(shots))
+    assert len(shots) == len(set(shots)) == 4
+    # ...but when the shots run out, fill up to the target rather than stopping short.
+    full = picker.pick_heuristic(cands, 10.0, styles.picking("cinematic"))
+    assert len(full["clips"]) == 5
     hook = picker.pick_heuristic(cands, 6.0, styles.picking("upbeat"))
     assert hook["clips"][0]["id"] == "c4"  # loudest moment first, even though it was filmed last
     assert "Upbeat" in hook["notes"]
+
+
+def test_single_take_footage_still_reaches_the_target():
+    # One continuous shot of a test presenter talking: every candidate is in shot 0.
+    cands = [_cand(i, 0, 0.9, 0.5, "talk " * 6) for i in range(10)]
+    for style in ("upbeat", "cinematic", "travel"):
+        out = picker.pick_heuristic(cands, 12.0, styles.picking(style))
+        assert len(out["clips"]) == 6, style
 
 
 def test_claude_prompt_carries_the_style():

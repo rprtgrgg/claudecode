@@ -1,7 +1,26 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { captionAt, cues, timelineWords } from "../lib/captions";
 import { isCut } from "../lib/styles";
 import { clipAt, layout, totalDuration, type Placed } from "../lib/timeline";
-import type { Project } from "../lib/types";
+import type { Project, Source } from "../lib/types";
+
+/** CSS for a clip's punch-in / push-in at timeline time t. Same framing maths as the
+ *  export (sidecar/engine/render.py zoom_filter): the focus point is mapped into the
+ *  letterboxed frame, then the visible window is placed like FFmpeg's crop / zoompan. */
+export function zoomTransform(p: Placed | null, src: Source | undefined, frameW: number, frameH: number, t: number): string {
+  const z = p?.clip.zoom;
+  if (!p || !z || z.scale <= 1.001) return "none";
+  const sw = src?.width || frameW, sh = src?.height || frameH;
+  const fit = Math.min(frameW / sw, frameH / sh);
+  const ox = ((frameW - sw * fit) / 2 + z.x * sw * fit) / frameW;
+  const oy = ((frameH - sh * fit) / 2 + z.y * sh * fit) / frameH;
+  const dur = Math.max(0.001, p.end - p.start);
+  const s = z.type === "push" ? 1 + (z.scale - 1) * Math.min(1, Math.max(0, (t - p.start) / dur)) : z.scale;
+  const clamp = (v: number) => Math.min(Math.max(v, 0), s - 1);
+  const xn = z.type === "push" ? ox * (s - 1) : clamp(ox * s - 0.5);
+  const yn = z.type === "push" ? oy * (s - 1) : clamp(oy * s - 0.5);
+  return `translate(${-xn * 100}%, ${-yn * 100}%) scale(${s})`;
+}
 
 /** Live stand-in for transitions and end fades: a black or white veil over the video.
  *  Export renders the real transition (cross-dissolve, slide, ...) with FFmpeg. */
@@ -147,6 +166,13 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
 
   const aspect = `${settings.width} / ${settings.height}`;
   const veil = transitionVeil(layout(project.clips), time, settings.fadeEnds);
+  const captionList = useMemo(
+    () => (settings.captions ? cues(timelineWords(project), settings.width, settings.height) : []),
+    [project.clips, project.analysis, settings.captions, settings.width, settings.height], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const caption = captionAt(captionList, time);
+  const vertical = settings.width <= settings.height * 1.1;
+  const transform = zoomTransform(current, current ? sources[current.clip.sourceId] : undefined, settings.width, settings.height, time);
   return (
     <div className="preview">
       <div className="preview-frame" style={{ aspectRatio: aspect }}>
@@ -154,11 +180,18 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
           <video
             ref={videoRef}
             className="preview-video"
-            style={{ filter: PREVIEW_FILTER[settings.colorPreset ?? ""] ?? "none" }}
+            style={{ filter: PREVIEW_FILTER[settings.colorPreset ?? ""] ?? "none", transform, transformOrigin: "0 0" }}
             playsInline
             preload="auto"
           />
         ) : null}
+        {caption && (
+          <div className={`preview-captions${vertical ? " vertical" : ""}`}>
+            {caption.cue.words.map((w, i) => (
+              <span key={i} className={i === caption.active ? "on" : undefined}>{w.word} </span>
+            ))}
+          </div>
+        )}
         {project.clips.length ? (
           <div className="preview-veil" style={{ background: veil.color, opacity: veil.opacity }} />
         ) : (

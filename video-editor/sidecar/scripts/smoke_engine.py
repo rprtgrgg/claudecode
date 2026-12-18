@@ -86,7 +86,9 @@ def main() -> int:
                        "settings": {"targetDuration": 8, "width": 320, "height": 180, "useClaude": False,
                                     "whisperModel": "tiny", "musicId": music_id, "colorPreset": "warm"},
                        "sources": [{"id": "test-src", "path": clip, "name": "test-footage.mp4"}]}, f)
-        run([a.engine, "doctor"], env)
+        doctor = run([a.engine, "doctor"], env) or {}
+        if not doctor.get("faceFinder"):
+            sys.exit("the face finder (used to aim zooms) did not load in the built engine")
         run([a.engine, "autoedit", "--project", proj], env)
         with open(proj, encoding="utf-8") as f:
             saved = json.load(f)
@@ -114,6 +116,8 @@ def main() -> int:
         print(f"render: {size} bytes", flush=True)
         if size < 1000:
             sys.exit("render wrote no video")
+        if any("caption" in w.lower() for w in WARNINGS):
+            sys.exit("captions could not be burned in")
     print("Engine smoke test passed.")
     return 0
 

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import tighten
+
 MIN_LEN = 1.0
 MAX_LEN = 12.0
 
@@ -55,6 +57,7 @@ def build(
     levels_fps: float,
     min_len: float = MIN_LEN,
     max_len: float = MAX_LEN,
+    tighten_mode: str = "off",
 ) -> list[dict]:
     min_len = max(0.3, float(min_len))
     max_len = max(min_len * 2, float(max_len))  # so even splits never fall below min_len
@@ -73,13 +76,19 @@ def build(
         if levels is not None and levels.size:
             a, b = int(start * levels_fps), max(int(start * levels_fps) + 1, int(end * levels_fps))
             loud = float(np.mean(levels[a:b])) if a < levels.size else 0.0
+        # Tighter speech: the pieces of source actually played (pauses/fillers cut out).
+        parts = [(start, end)]
+        if dur > 0 and speech / dur > 0.3:
+            parts = tighten.parts(start, end, tighten.words_in(transcript, start, end), tighten_mode)
+        played = sum(b - a for a, b in parts)
         result.append({
             "id": f"{source['id']}-{i:03d}",
             "sourceId": source["id"],
             "sourceName": source.get("name", ""),
             "start": round(start, 3),
             "end": round(end, 3),
-            "duration": round(dur, 3),
+            "duration": round(played, 3),
+            "parts": [[a, b] for a, b in parts],
             "shot": int(np.searchsorted(shot_starts, start, side="right")),
             "text": " ".join(s["text"] for s in segs).strip(),
             "speechRatio": round(min(1.0, speech / dur), 3) if dur > 0 else 0.0,

@@ -20,7 +20,21 @@ export interface Clip {
   label: string;
   reason: string;
   transition?: Transition; // into this clip from the previous one; absent = hard cut
+  zoom?: Zoom; // punch-in or slow push-in; absent = none
+  group?: number; // clips cut from one picked moment (tightened speech) share a group
 }
+
+export type ZoomType = "punch" | "push";
+
+export interface Zoom {
+  type: ZoomType;
+  scale: number; // punch: fixed scale; push: scale reached at the end of the clip
+  x: number; // point to zoom towards, as a fraction of the source frame
+  y: number;
+}
+
+export type ZoomLevel = "off" | "subtle" | "punchy";
+export type TightenMode = "off" | "natural" | "tight";
 
 export type TransitionType = "cut" | "dissolve" | "fadeblack" | "fadewhite" | "slideleft" | "wipeleft" | "smoothleft";
 
@@ -53,6 +67,10 @@ export interface Settings {
   beatEvery: number; // cut every N beats when beatSync is on (4 = once a bar)
   transition: Transition; // default for every cut
   fadeEnds: boolean; // fade in from / out to black
+  // Polish
+  tightenSpeech: TightenMode; // cut pauses and filler words inside speech (auto-edit)
+  zoom: ZoomLevel; // punch-ins on jump cuts and slow push-ins (auto-edit)
+  captions: boolean; // word-by-word captions from the transcript
 }
 
 export interface Music {
@@ -66,10 +84,17 @@ export interface Music {
   loop?: boolean;
 }
 
+export interface Word {
+  word: string;
+  start: number;
+  end: number;
+}
+
 export interface TranscriptSegment {
   start: number;
   end: number;
   text: string;
+  words?: Word[];
 }
 
 export interface Draft {
@@ -162,6 +187,9 @@ export const DEFAULT_SETTINGS: Settings = {
   beatEvery: 1,
   transition: { type: "cut", duration: 0 },
   fadeEnds: false,
+  tightenSpeech: "natural",
+  zoom: "subtle",
+  captions: true,
 };
 
 export function emptyProject(id: string): Project {

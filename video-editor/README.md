@@ -38,6 +38,15 @@ timeline before export.
 - Transitions (dissolve, dip to black/white, slide, wipe) for every cut or per clip.
 - Export renders the timeline with FFmpeg: 1080p/vertical/square presets, LUT, transitions,
   music with ducking and fades, H.264 + AAC MP4.
+- **Polish** (Inspector, all offline, no Claude needed):
+  - **Captions:** word-by-word captions from the transcript, the spoken word highlighted, burned in
+    on export (FFmpeg/libass) and shown in the preview. Uses a bold font already on the computer
+    (Arial/Segoe UI on Windows), so no font is bundled.
+  - **Zooms:** punch-ins on jump cuts (alternating, so a talking head doesn't jump) and slow push-ins
+    on new shots, aimed at the biggest face (OpenCV YuNet) or the centre. Off/subtle/punchy, and per
+    clip in the clip panel.
+  - **Tighten speech:** Whisper word timings find "um"s, repeated words and long pauses inside a
+    take; they are cut out between words (natural or tight), so the clip plays as several parts.
 
 ## Style presets
 
@@ -159,6 +168,9 @@ What that meant in practice:
   from copyright licences — check it before selling.
 - Items listed for review (MPL-2.0 `certifi`/`tqdm`/`cssparser`, Unicode-3.0 ICU data, PSF Python)
   are allowed for use as unmodified components; their notices are in the generated file.
+- **Face finder for zooms:** OpenCV 5 dropped the Haar cascades, so the engine carries the YuNet
+  model (`sidecar/engine/data/`, MIT, licence file alongside) from opencv_zoo.
+- **Caption fonts are not bundled** (free UI fonts are mostly OFL); the OS's own bold font is used.
 - LUTs and music are made by `scripts/make_assets.py` and are ours. The four music tracks are
   synthesised placeholders to be replaced with licensed music before launch.
 

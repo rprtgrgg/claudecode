@@ -8,23 +8,29 @@ MIN_CLIP = 0.6
 
 
 def assemble(picked: dict, candidates: list[dict], transition: dict | None = None) -> list[dict]:
-    """Clips in the picked order. Every clip after the first gets `transition` (into it)."""
+    """Clips in the picked order. Every picked moment after the first gets `transition`
+    (into it). A moment tightened into several `parts` becomes that many clips joined by
+    hard jump cuts; they share a `group` so beat sync treats them as one edit."""
     by_id = {c["id"]: c for c in candidates}
     use = transition if transition and transition.get("type", "cut") != "cut" and transition.get("duration", 0) > 0 else None
     clips = []
     for i, item in enumerate(picked["clips"]):
         c = by_id[item["id"]]
         label = c["text"][:60] or f"{c['sourceName']} {c['start']:.1f}s"
-        clips.append({
-            "id": f"clip-{i + 1:03d}",
-            "sourceId": c["sourceId"],
-            "in": c["start"],
-            "out": c["end"],
-            "label": label,
-            "reason": item.get("reason", ""),
-        })
-        if use and i > 0:
-            clips[-1]["transition"] = {"type": use["type"], "duration": float(use["duration"])}
+        parts = c.get("parts") or [[c["start"], c["end"]]]
+        for j, (a, b) in enumerate(parts):
+            clip = {
+                "id": f"clip-{len(clips) + 1:03d}",
+                "sourceId": c["sourceId"],
+                "in": a,
+                "out": b,
+                "label": label if j == 0 else f"{label[:48]} (cont.)",
+                "reason": item.get("reason", "") if j == 0 else "Tightened: pause or filler cut",
+                "group": i + 1,
+            }
+            if use and i > 0 and j == 0:
+                clip["transition"] = {"type": use["type"], "duration": float(use["duration"])}
+            clips.append(clip)
     return clips
 
 
@@ -54,9 +60,15 @@ def beat_sync(
         tolerance = max(0.35, min(0.45 * spacing, 1.0))
     t = 0.0
     out = []
-    for clip in clips:
+    for k, clip in enumerate(clips):
         clip = dict(clip)
         end_t = t + (clip["out"] - clip["in"])
+        # Jump cuts inside one tightened moment stay where the speech needs them.
+        nxt = clips[k + 1] if k + 1 < len(clips) else None
+        if nxt is not None and clip.get("group") is not None and nxt.get("group") == clip.get("group"):
+            t = end_t
+            out.append(clip)
+            continue
         b = beats_mod.nearest_beat(timeline_beats, end_t)
         if b is not None and abs(b - end_t) <= tolerance:
             new_out = clip["out"] + (b - end_t)

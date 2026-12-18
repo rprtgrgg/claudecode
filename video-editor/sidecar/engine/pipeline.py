@@ -15,7 +15,7 @@ import time
 
 import numpy as np
 
-from . import assets, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe
+from . import assets, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe, zoom
 
 LEVELS_FPS = 30.0
 
@@ -23,7 +23,7 @@ LEVELS_FPS = 30.0
 class Stages:
     """Maps each stage's own 0..1 progress onto one overall bar."""
 
-    WEIGHTS = [("probe", 0.03), ("audio", 0.07), ("scenes", 0.25), ("speech", 0.45), ("pick", 0.15), ("music", 0.05)]
+    WEIGHTS = [("probe", 0.03), ("audio", 0.07), ("scenes", 0.25), ("speech", 0.45), ("pick", 0.13), ("music", 0.04), ("polish", 0.03)]
 
     def __init__(self, n_sources: int):
         self.n = max(1, n_sources)
@@ -147,7 +147,8 @@ def autoedit(project_path: str) -> dict:
         result = {**result, "keep": [list(r) for r in keep]}
         analysis[src["id"]] = result
         all_candidates += candidates.build(
-            src, keep, result["scenes"], result["transcript"], levels, LEVELS_FPS, *pacing
+            src, keep, result["scenes"], result["transcript"], levels, LEVELS_FPS, *pacing,
+            tighten_mode=settings.get("tightenSpeech", "natural"),
         )
     project["analysis"] = analysis
     events.log(f"{len(all_candidates)} candidate segments")
@@ -188,6 +189,19 @@ def autoedit(project_path: str) -> dict:
             grid = {1: "every beat", 2: "every 2 beats", 4: "every bar"}.get(every, f"every {every} beats")
             events.log(f"Cuts snapped to the beat, {grid} ({info['bpm']:.0f} BPM)")
     stages.report("music", 1.0, "Done", per_source=False)
+
+    # Zooms: punch-ins on jump cuts and slow push-ins, aimed at faces where found.
+    level = settings.get("zoom", "subtle")
+    if level in zoom.LEVELS:
+        stages.report("polish", 0.2, "Adding zooms", per_source=False)
+        clips = zoom.plan(clips, {s["id"]: s for s in project["sources"]}, level)
+        z = sum(1 for c in clips if c.get("zoom"))
+        if z:
+            events.log(f"Added {z} zooms ({level})")
+    jump = sum(1 for a, b in zip(clips, clips[1:]) if a.get("group") is not None and a.get("group") == b.get("group"))
+    if jump:
+        events.log(f"Tightened speech: {jump} pauses or fillers cut")
+    stages.report("polish", 1.0, "Done", per_source=False)
 
     project["clips"] = clips
     project["draft"] = {
