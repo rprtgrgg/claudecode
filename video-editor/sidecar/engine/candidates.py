@@ -76,10 +76,15 @@ def build(
         if levels is not None and levels.size:
             a, b = int(start * levels_fps), max(int(start * levels_fps) + 1, int(end * levels_fps))
             loud = float(np.mean(levels[a:b])) if a < levels.size else 0.0
+        # The words actually inside this piece (a sentence split in two gives each half its own
+        # words); older cached transcripts without word timings fall back to whole segments.
+        in_words = tighten.words_in(transcript, start, end)
+        text = " ".join(w["word"].strip() for w in in_words) if in_words else " ".join(s["text"] for s in segs)
+        text = " ".join(text.split())
         # Tighter speech: the pieces of source actually played (pauses/fillers cut out).
         parts = [(start, end)]
         if dur > 0 and speech / dur > 0.3:
-            parts = tighten.parts(start, end, tighten.words_in(transcript, start, end), tighten_mode)
+            parts = tighten.parts(start, end, in_words, tighten_mode)
         played = sum(b - a for a, b in parts)
         result.append({
             "id": f"{source['id']}-{i:03d}",
@@ -90,7 +95,7 @@ def build(
             "duration": round(played, 3),
             "parts": [[a, b] for a, b in parts],
             "shot": int(np.searchsorted(shot_starts, start, side="right")),
-            "text": " ".join(s["text"] for s in segs).strip(),
+            "text": text,
             "speechRatio": round(min(1.0, speech / dur), 3) if dur > 0 else 0.0,
             "loudness": round(loud, 3),
         })

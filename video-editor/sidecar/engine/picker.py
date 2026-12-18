@@ -2,7 +2,8 @@
 
 Claude reads only text and numbers (transcript snippets, timings, shot numbers, loudness):
 no video or audio leaves the user's machine. Without an API key, or if the call fails, a
-simple offline heuristic produces the draft instead so the app always works.
+built-in offline picker (which also reads the transcript, see story.py) makes the draft, so
+the app gives a good edit with no key and no internet.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 import json
 import os
 
-from . import events
+from . import events, story
 
 DEFAULT_MODEL = "claude-opus-5-5"
 
@@ -135,50 +136,120 @@ def _validate(data: dict, candidates: list[dict], target: float, picker: str, mo
 
 
 def pick_heuristic(candidates: list[dict], target: float, style: dict | None = None) -> dict:
-    """Offline fallback, steered by the style's weights:
-    speech  - talk-dense segments with many words per second
+    """Offline picker: no API key, no internet. Steered by the style's weights:
+    speech  - talk-dense segments, cleaner lines (whole sentences, few fillers) score higher
     energy  - loud, lively segments
     visual  - segments without talk (b-roll, scenery)
-    `maxPerShot` limits picks from one shot (variety); `order` is "chronological" or
-    "hook" (strongest segment first, the rest in filmed order)."""
-    w = {"speech": 1.0, "energy": 0.5, "visual": 0.2, "maxPerShot": 99, "order": "chronological", **(style or {})}
+    It also reads the transcript (story.py): keeps only the best take of a repeated line, drops
+    false starts and throat-clearing, picks sentences that span two segments as one unit, ends
+    on a sign-off when there is one, and opens on the strongest line for "hook" styles (and as a
+    teaser for styles with `coldOpen`). `maxPerShot` limits picks from one shot (variety);
+    `order` is "chronological" or "hook"."""
+    w = {"speech": 1.0, "energy": 0.5, "visual": 0.2, "maxPerShot": 99, "order": "chronological",
+         "coldOpen": False, **(style or {})}
     loud_max = max((c["loudness"] for c in candidates), default=0.0) or 1.0
+
+    # Sentences that run across pieces are one unit; takes are compared unit by unit.
+    all_units = story.units(candidates)
+    view = {id(u): story.merged(u) for u in all_units}
+    dropped, best_takes = story.repeated_takes([view[id(u)] for u in all_units])
+    units = [u for u in all_units
+             if view[id(u)]["id"] not in dropped
+             and not (story.is_speech(view[id(u)]) and story.quality(view[id(u)]) < 0.15)]
+    if not units:
+        units = all_units
 
     def score(c: dict) -> float:
         wps = len(c["text"].split()) / max(c["duration"], 0.1)
         speech = (c["speechRatio"] + min(wps / 3.0, 1.0)) / 2
-        return w["speech"] * speech + w["energy"] * c["loudness"] / loud_max + w["visual"] * (1 - c["speechRatio"])
+        s = w["speech"] * speech + w["energy"] * c["loudness"] / loud_max + w["visual"] * (1 - c["speechRatio"])
+        if story.is_speech(c):
+            s += w["speech"] * (story.quality(c) - 0.5)
+            if story.is_closer(c):
+                s += 0.3 * w["speech"]
+        return s
 
-    ranked = sorted(candidates, key=score, reverse=True)
-    picked, total, per_shot = [], 0.0, {}
+    def unit_score(u: list[dict]) -> float:
+        return score(view[id(u)])
+
+    ranked = sorted(units, key=unit_score, reverse=True)
+    picked: list[list[dict]] = []
+    total, per_shot = 0.0, {}
     # First pass: variety (at most maxPerShot from any one shot). Second pass: if the
     # footage has too few shots for that (one long take to camera), fill up to the target.
     for limit in (w["maxPerShot"], float("inf")):
-        for c in ranked:
+        for u in ranked:
             if total >= target:
                 break
-            if c in picked or (picked and total + c["duration"] > target * 1.1):
+            dur = sum(c["duration"] for c in u)
+            if any(u is p for p in picked) or (picked and total + dur > target * 1.1):
                 continue
-            shot = (c["sourceId"], c["shot"])
-            if per_shot.get(shot, 0) >= limit:
+            shots = {(c["sourceId"], c["shot"]) for c in u}
+            if any(per_shot.get(s, 0) >= limit for s in shots):
                 continue
-            per_shot[shot] = per_shot.get(shot, 0) + 1
-            picked.append(c)
-            total += c["duration"]
+            for s in shots:
+                per_shot[s] = per_shot.get(s, 0) + 1
+            picked.append(u)
+            total += dur
+
     order = {c["sourceId"]: i for i, c in enumerate(candidates)}  # import order of sources
-    hook = picked[0] if (w["order"] == "hook" and picked) else None
-    picked.sort(key=lambda c: (order[c["sourceId"]], c["start"]))
-    if hook:
-        picked.remove(hook)
-        picked.insert(0, hook)
+    opener = None
+    if picked and w["order"] == "hook":
+        # Energy styles open on the liveliest moment, talk styles on the punchiest line.
+        talk = w["speech"] / max(w["speech"] + w["energy"], 1e-6)
+        opener = max(picked, key=lambda u: unit_score(u) + talk * story.hook_score(view[id(u)]))
+    elif picked and w["coldOpen"]:
+        best = max(picked, key=lambda u: story.hook_score(view[id(u)]))
+        if story.hook_score(view[id(best)]) >= 0.9:
+            opener = best
+    picked.sort(key=lambda u: (order[u[0]["sourceId"]], u[0]["start"]))
+    closer = next((u for u in reversed(picked) if story.is_closer(view[id(u)]) and u is not opener), None)
+    if closer and len(picked) > 1:
+        picked.remove(closer)
+        picked.append(closer)
+    if opener is not None and picked[0] is not opener:
+        # A question opens with its answer: take the unit straight after it along.
+        k = next(i for i, u in enumerate(picked) if u is opener)
+        lead = [opener]
+        nxt = picked[k + 1] if k + 1 < len(picked) else None
+        if (nxt is not None and nxt is not closer and view[id(opener)]["text"].rstrip().endswith("?")
+                and nxt[0]["sourceId"] == opener[-1]["sourceId"] and 0 <= nxt[0]["start"] - opener[-1]["end"] <= 1.0):
+            lead.append(nxt)
+        for u in lead:
+            picked.remove(u)
+        picked[0:0] = lead
+    else:
+        opener = opener if (opener is not None and picked[0] is opener) else None
+
+    def reason(c: dict, u: list[dict]) -> str:
+        if u is opener and c is u[0]:
+            return "Strong opening line" if story.is_speech(view[id(u)]) else "Strongest opening moment"
+        if u is closer and c is u[-1]:
+            return "Natural ending"
+        if u[0]["id"] in best_takes:
+            return "Best take of a repeated line"
+        if len(u) > 1:
+            return "Whole sentence kept together"
+        if story.is_speech(c) and story.ends_sentence(c["text"]) and w["speech"] >= w["energy"]:
+            return "Complete, clear line"
+        return _reason(c, w)
+
     name = (style or {}).get("name")
+    extras = []
+    left_out = len(all_units) - len(units)
+    if left_out:
+        extras.append(f"left out {left_out} repeated take{'s' if left_out != 1 else ''}, false start"
+                      f"{'s' if left_out != 1 else ''} or restart{'s' if left_out != 1 else ''}")
+    if opener is not None and story.is_speech(view[id(opener)]):
+        extras.append("opened on the strongest line")
     return _validate(
         {
             "title": "Draft edit",
-            "notes": ("Made offline with the built-in picker"
+            "notes": ("Made on this computer by the built-in editor"
                       + (f", tuned for the {name} style" if name else "")
-                      + ". Add a Claude API key in Settings for smarter picks."),
-            "clips": [{"id": c["id"], "reason": "Strongest opening moment" if c is hook else _reason(c, w)} for c in picked],
+                      + (": " + " and ".join(extras) if extras else "")
+                      + ". No Claude key needed; adding one is optional."),
+            "clips": [{"id": c["id"], "reason": reason(c, u)} for u in picked for c in u],
         },
         candidates,
         target,

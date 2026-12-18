@@ -149,7 +149,8 @@
         "energy": 0.5,
         "visual": 0.2,
         "maxPerShot": 6,
-        "order": "chronological"
+        "order": "chronological",
+        "coldOpen": true
       }
     },
     {

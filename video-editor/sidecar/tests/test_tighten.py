@@ -53,3 +53,14 @@ def test_no_tiny_pieces():
     words = W(("a", 0.0, 0.1), ("b", 0.9, 1.0), ("c", 1.05, 1.1), ("d", 2.0, 2.3))
     for a, b in tighten.parts(0.0, 2.4, words, "tight"):
         assert b - a >= tighten.MIN_PART - 1e-9
+
+
+def test_a_first_word_stretched_into_the_pause_is_still_kept():
+    # Whisper timed "Why" from inside the silence before it; the clip starts where it is spoken.
+    tr = [{"start": 29.9, "end": 32.6, "text": "Why do test plants die?", "words": [
+        {"start": 29.92, "end": 30.74, "word": " Why"}, {"start": 30.74, "end": 30.94, "word": " do"},
+        {"start": 30.94, "end": 31.6, "word": " test"}, {"start": 31.6, "end": 32.1, "word": " plants"},
+        {"start": 32.1, "end": 32.56, "word": " die?"}]}]
+    words = tighten.words_in(tr, 30.4, 32.8)
+    assert words[0]["word"] == " Why"
+    assert tighten.parts(30.4, 32.8, words, "tight")[0][0] == 30.4  # head not trimmed into "Why"

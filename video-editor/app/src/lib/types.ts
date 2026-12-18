@@ -143,7 +143,7 @@ export interface StylePreset {
   description: string;
   musicMood: string;
   settings: Partial<Settings>;
-  picking: { brief: string; speech: number; energy: number; visual: number; maxPerShot: number; order: "chronological" | "hook" };
+  picking: { brief: string; speech: number; energy: number; visual: number; maxPerShot: number; order: "chronological" | "hook"; coldOpen?: boolean };
 }
 
 export interface Manifest {

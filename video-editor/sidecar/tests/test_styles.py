@@ -90,7 +90,8 @@ def _cand(i, shot, speech, loud, text=""):
 
 def test_heuristic_follows_style_weights_variety_and_hook():
     cands = [
-        _cand(0, 0, 0.9, 0.2, "talk " * 8), _cand(1, 0, 0.9, 0.2, "talk " * 8),
+        _cand(0, 0, 0.9, 0.2, "Today the test presenter shows the garden tools we use."),
+        _cand(1, 0, 0.9, 0.2, "Next comes the watering can and a bag of test soil here."),
         _cand(2, 1, 0.0, 0.3), _cand(3, 2, 0.0, 0.25),
         _cand(4, 3, 0.8, 1.0, "wow " * 4),  # loud, talky
     ]
@@ -112,7 +113,9 @@ def test_heuristic_follows_style_weights_variety_and_hook():
 
 def test_single_take_footage_still_reaches_the_target():
     # One continuous shot of a test presenter talking: every candidate is in shot 0.
-    cands = [_cand(i, 0, 0.9, 0.5, "talk " * 6) for i in range(10)]
+    lines = ["Water the plant", "Trim the leaves", "Check the soil", "Turn the pot", "Add some feed",
+             "Open the window", "Move it to light", "Wipe the dust", "Label the pot", "Write the date"]
+    cands = [_cand(i, 0, 0.9, 0.5, f"Step {i}: {line} like this.") for i, line in enumerate(lines)]
     for style in ("upbeat", "cinematic", "travel"):
         out = picker.pick_heuristic(cands, 12.0, styles.picking(style))
         assert len(out["clips"]) == 6, style

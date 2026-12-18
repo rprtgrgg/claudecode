@@ -31,23 +31,31 @@ def timeline_words(project: dict) -> list[dict]:
     analysis = project.get("analysis") or {}
     out: list[dict] = []
     t0 = 0.0
+    previous: set[tuple] = set()  # words already shown by the clip before (no doubles)
     for clip in project.get("clips", []):
         dur = clip["out"] - clip["in"]
         if dur <= 0:
             continue
+        shown: set[tuple] = set()
         for seg in (analysis.get(clip["sourceId"]) or {}).get("transcript") or []:
             if seg["end"] < clip["in"] or seg["start"] > clip["out"]:
                 continue
             for w in seg.get("words") or []:
                 mid = (w["start"] + w["end"]) / 2
                 text = (w.get("word") or "").strip()
-                if text and clip["in"] <= mid < clip["out"]:
+                key = (clip["sourceId"], w["start"], w["end"])
+                # Middle inside, or at least 0.1 s inside (Whisper stretches a first word back
+                # into the pause before it).
+                inside = min(clip["out"], w["end"]) - max(clip["in"], w["start"])
+                if text and key not in previous and (clip["in"] <= mid < clip["out"] or inside >= 0.1):
+                    shown.add(key)
                     out.append({
                         "word": text,
                         "start": round(t0 + max(0.0, w["start"] - clip["in"]), 3),
                         "end": round(t0 + min(dur, w["end"] - clip["in"]), 3),
                     })
         t0 += dur
+        previous = shown
     return out
 
 

@@ -68,6 +68,11 @@ How each part is driven:
 - **Clip picking:** Claude gets the style's brief plus its pacing. The user's own brief wins if the
   two disagree. The offline picker uses the style's weights (speech, energy, visuals), a per-shot
   limit for variety, and the ordering (filmed order, or best moment first).
+- **Offline picker reads the transcript** (`story.py`, no key, no internet): it keeps only the best
+  take of a repeated line, drops false starts, "sorry, let me start again" and throat-clearing,
+  keeps a sentence that spans two pieces together, ends on a sign-off ("thanks for watching") and
+  opens on the strongest line (Upbeat; Vlog as a teaser via `coldOpen`, with a question's answer
+  kept next to it). Tutorial and the other filmed-order styles are never reordered otherwise.
 - **Beat grid:** cuts snap to every beat, every 2 beats, or every bar.
 - **Colour, music and transitions:** set from the style. Music is chosen by mood tag.
 

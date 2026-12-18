@@ -21,20 +21,27 @@ export function layoutLimits(width: number, height: number): { maxWords: number;
 export function timelineWords(project: Project): Word[] {
   const out: Word[] = [];
   let t0 = 0;
+  let previous = new Set<string>(); // words already shown by the clip before (no doubles)
   for (const clip of project.clips) {
     const dur = clip.out - clip.in;
     if (dur <= 0) continue;
+    const shown = new Set<string>();
     for (const seg of project.analysis?.[clip.sourceId]?.transcript ?? []) {
       if (seg.end < clip.in || seg.start > clip.out) continue;
       for (const w of seg.words ?? []) {
         const mid = (w.start + w.end) / 2;
         const text = (w.word ?? "").trim();
-        if (text && mid >= clip.in && mid < clip.out) {
+        const key = `${clip.sourceId}|${w.start}|${w.end}`;
+        // Middle inside, or at least 0.1 s inside (Whisper stretches a first word back into the pause).
+        const inside = Math.min(clip.out, w.end) - Math.max(clip.in, w.start);
+        if (text && !previous.has(key) && ((mid >= clip.in && mid < clip.out) || inside >= 0.1)) {
+          shown.add(key);
           out.push({ word: text, start: t0 + Math.max(0, w.start - clip.in), end: t0 + Math.min(dur, w.end - clip.in) });
         }
       }
     }
     t0 += dur;
+    previous = shown;
   }
   return out;
 }

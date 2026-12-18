@@ -26,14 +26,21 @@ def _norm(word: str) -> str:
 
 
 def words_in(transcript: list[dict], start: float, end: float) -> list[dict]:
-    """Words (source time) whose middle lies inside [start, end]."""
+    """Words (source time) inside [start, end]: the middle is inside, or at least 0.1 s of the word is.
+
+    Whisper often stretches the first word after a pause back into the silence ("Why" timed
+    29.9-30.7 when it is spoken at 30.4), so a midpoint test alone would drop a word that is
+    clearly audible in the clip, and the head trim would then clip it."""
     out = []
     for seg in transcript:
         if seg["end"] < start or seg["start"] > end:
             continue
         for w in seg.get("words") or []:
+            if w["end"] <= w["start"]:
+                continue
             mid = (w["start"] + w["end"]) / 2
-            if start <= mid <= end and w["end"] > w["start"]:
+            inside = min(end, w["end"]) - max(start, w["start"])
+            if start <= mid <= end or inside >= 0.1:
                 out.append(w)
     return out
 
