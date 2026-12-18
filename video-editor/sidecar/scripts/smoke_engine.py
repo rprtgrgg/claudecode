@@ -5,6 +5,9 @@ Used by the Windows installer workflow to catch a broken Nuitka build before pac
     python scripts/smoke_engine.py --engine path/to/engine.exe --ffmpeg path/to/ffmpeg.exe \
         --ffprobe path/to/ffprobe.exe --assets ../assets
 
+With --speech WAV the footage carries that spoken test audio instead of a tone, and the
+check also requires a non-empty transcript (downloads the small "tiny" Whisper model).
+
 Exit 0 = auto-edit produced clips and the render wrote a playable MP4.
 """
 from __future__ import annotations
@@ -42,10 +45,14 @@ def main() -> int:
     ap.add_argument("--ffmpeg", required=True)
     ap.add_argument("--ffprobe", required=True)
     ap.add_argument("--assets", required=True)
+    ap.add_argument("--speech", help="WAV of spoken test audio: also check transcription")
     a = ap.parse_args()
     env = {**os.environ, "AIVE_FFMPEG": a.ffmpeg, "AIVE_FFPROBE": a.ffprobe,
-           "AIVE_ASSETS": os.path.abspath(a.assets), "AIVE_WHISPER_OFFLINE": "1"}
+           "AIVE_ASSETS": os.path.abspath(a.assets)}
     env.pop("ANTHROPIC_API_KEY", None)  # offline picker only
+    env.pop("AIVE_WHISPER_DEVICE", None)  # exercise the shipped default (CPU)
+    if not a.speech:
+        env["AIVE_WHISPER_OFFLINE"] = "1"
 
     with tempfile.TemporaryDirectory() as tmp:
         clip = os.path.join(tmp, "test-footage.mp4")
@@ -53,7 +60,12 @@ def main() -> int:
         cmd = [a.ffmpeg, "-loglevel", "error", "-y"]
         for c in shots:
             cmd += ["-f", "lavfi", "-i", f"color=c={c}:s=320x180:r=30:d=3"]
-        cmd += ["-f", "lavfi", "-i", "sine=f=330:r=48000:d=12",
+        if a.speech:
+            cmd += ["-i", os.path.abspath(a.speech)]
+            env["AIVE_MODELS_DIR"] = os.path.join(tmp, "models")
+        else:
+            cmd += ["-f", "lavfi", "-i", "sine=f=330:r=48000:d=12"]
+        cmd += [
                 "-filter_complex", "".join(f"[{i}:v]" for i in range(len(shots))) + f"concat=n={len(shots)}:v=1:a=0[v]",
                 "-map", "[v]", "-map", f"{len(shots)}:a", "-c:v", "mpeg4", "-c:a", "aac", "-shortest", clip]
         subprocess.run(cmd, check=True)
@@ -61,13 +73,21 @@ def main() -> int:
         proj = os.path.join(tmp, "project.json")
         with open(proj, "w", encoding="utf-8") as f:
             json.dump({"id": "smoke", "name": "Smoke test", "clips": [],
-                       "settings": {"targetDuration": 8, "width": 320, "height": 180, "useClaude": False},
+                       "settings": {"targetDuration": 8, "width": 320, "height": 180, "useClaude": False,
+                                    "whisperModel": "tiny"},
                        "sources": [{"id": "test-src", "path": clip, "name": "test-footage.mp4"}]}, f)
         run([a.engine, "doctor"], env)
         run([a.engine, "autoedit", "--project", proj], env)
         with open(proj, encoding="utf-8") as f:
-            clips = json.load(f).get("clips", [])
+            saved = json.load(f)
+        clips = saved.get("clips", [])
         print(f"auto-edit: {len(clips)} clips", flush=True)
+        if a.speech:
+            segs = (saved.get("analysis") or {}).get("test-src", {}).get("transcript") or []
+            text = " ".join(s["text"] for s in segs)
+            print(f"transcript: {text!r}", flush=True)
+            if not text.strip():
+                sys.exit("speech recognition produced no transcript")
         if not clips:
             sys.exit("auto-edit produced no clips")
         out = os.path.join(tmp, "out.mp4")

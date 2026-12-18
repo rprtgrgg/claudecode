@@ -50,13 +50,37 @@ def fake_whisper(monkeypatch):
 AUDIO = np.zeros(16000, np.float32)
 
 
-def test_cpu_when_cuda_libraries_missing(fake_whisper, monkeypatch):
+def test_default_is_cpu_and_never_probes_cuda(fake_whisper, monkeypatch):
+    # The shipped app must never touch CUDA, even on a PC with an NVIDIA card.
     devices = fake_whisper()
     monkeypatch.delenv("AIVE_WHISPER_DEVICE", raising=False)
-    monkeypatch.setattr(transcribe, "_cuda_usable", lambda: False)
+
+    def probe():
+        raise AssertionError("CUDA was probed by default")
+    monkeypatch.setattr(transcribe, "_cuda_usable", probe)
     out = transcribe.transcribe(AUDIO)
     assert devices == ["cpu"]
     assert out["segments"][0]["text"] == "Hello from the test presenter."
+
+
+def test_auto_uses_cpu_when_cuda_libraries_missing(fake_whisper, monkeypatch):
+    devices = fake_whisper()
+    monkeypatch.setenv("AIVE_WHISPER_DEVICE", "auto")
+    monkeypatch.setattr(transcribe, "_cuda_usable", lambda: False)
+    transcribe.transcribe(AUDIO)
+    assert devices == ["cpu"]
+
+
+def test_gpu_fallback_shows_no_warning(fake_whisper, monkeypatch):
+    # Warnings become toasts in the app; a CPU fallback is not something to alarm users with.
+    from engine import events
+    fake_whisper()
+    monkeypatch.setenv("AIVE_WHISPER_DEVICE", "cuda")
+    logged = []
+    monkeypatch.setattr(events, "warn", lambda m: pytest.fail(f"warning toast: {m}"))
+    monkeypatch.setattr(events, "log", lambda m, level="info": logged.append(level))
+    transcribe.transcribe(AUDIO)
+    assert logged == ["info"]
 
 
 def test_cublas_error_mid_transcription_retries_on_cpu(fake_whisper, monkeypatch):

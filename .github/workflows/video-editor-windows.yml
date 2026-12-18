@@ -79,6 +79,12 @@ jobs:
           path: ${{ runner.temp }}/nuitka-cache
           key: nuitka-win-${{ hashFiles('video-editor/sidecar/requirements*.txt') }}-${{ github.sha }}
 
+      - name: No NVIDIA CUDA libraries in the engine
+        run: |
+          found=$(find app/src-tauri/resources/engine -iname '*cudnn*' -o -iname '*cublas*' -o -iname '*cudart*' -o -iname '*cufft*')
+          if [ -n "$found" ]; then echo "CUDA libraries must not ship:"; echo "$found"; exit 1; fi
+          echo "No CUDA libraries bundled."
+
       - name: LGPL FFmpeg
         run: sidecar/.venv/Scripts/python scripts/fetch_ffmpeg.py
 
@@ -91,6 +97,24 @@ jobs:
             --ffprobe $B/ffprobe-x86_64-pc-windows-msvc.exe \
             --assets assets
 
+      - name: Make spoken test audio (Windows text-to-speech)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $s.SetOutputToWaveFile("$env:RUNNER_TEMP\speech.wav")
+          $s.Speak("Hello, this is a test recording by the test presenter. Step one, water the test plant. Step two, pick a new pot.")
+          $s.Dispose()
+
+      - name: Smoke-test speech recognition with the built engine (CPU)
+        run: |
+          B=app/src-tauri/binaries
+          sidecar/.venv/Scripts/python sidecar/scripts/smoke_engine.py \
+            --engine app/src-tauri/resources/engine/engine.exe \
+            --ffmpeg $B/ffmpeg-x86_64-pc-windows-msvc.exe \
+            --ffprobe $B/ffprobe-x86_64-pc-windows-msvc.exe \
+            --assets assets --speech "$RUNNER_TEMP/speech.wav"
+
       - name: App dependencies
         working-directory: video-editor/app
         run: npm ci
@@ -101,7 +125,7 @@ jobs:
 
       - name: Build installer
         working-directory: video-editor/app
-        run: npx tauri build --bundles nsis
+        run: AIVE_BUILD_ID="${{ github.run_number }} (${GITHUB_SHA::7})" npx tauri build --bundles nsis
 
       - uses: actions/upload-artifact@v4
         with:

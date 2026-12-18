@@ -45,6 +45,9 @@ def main() -> int:
         "--include-package-data=librosa",
         "--include-package-data=faster_whisper",
         "--include-package-data=scenedetect",
+        # Speech recognition runs on the CPU; never ship NVIDIA CUDA libraries
+        # (ctranslate2's Windows wheel bundles cudnn64_9.dll and loads it at import).
+        "--noinclude-dlls=*cudnn*", "--noinclude-dlls=*cublas*", "--noinclude-dlls=*cudart*",
         "--nofollow-import-to=pytest",
         "--nofollow-import-to=matplotlib",
         "--nofollow-import-to=IPython",

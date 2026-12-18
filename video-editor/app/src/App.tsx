@@ -241,7 +241,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">✂︎ <b>AI Video Editor</b> <span className="muted small">working title</span></div>
+        <div className="brand">✂︎ <b>AI Video Editor</b> <span className="muted small" title="App version and build number">v{__APP_VERSION__} · build {__BUILD_ID__}</span></div>
         <input className="project-name" value={project.name} onChange={(e) => edit((p) => ({ ...p, name: e.target.value }))} />
         <div className="spacer" />
         {!bridge?.isNative && <span className="badge">Browser demo</span>}

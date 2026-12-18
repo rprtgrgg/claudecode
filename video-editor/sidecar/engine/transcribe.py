@@ -45,15 +45,17 @@ def _cuda_usable() -> bool:
 
 
 def _device() -> str:
-    """AIVE_WHISPER_DEVICE = cpu | cuda | auto (default auto: GPU only if CUDA really works)."""
+    """Speech recognition runs on the CPU. The app ships no CUDA libraries, so the GPU is
+    never touched unless AIVE_WHISPER_DEVICE is set: "cuda" forces it, "auto" uses it
+    only if CUDA really loads. Any GPU failure still falls back to the CPU."""
     if _gpu_failed:
         return "cpu"
-    want = (os.environ.get("AIVE_WHISPER_DEVICE") or "auto").lower()
-    if want == "cpu":
-        return "cpu"
+    want = (os.environ.get("AIVE_WHISPER_DEVICE") or "cpu").lower()
     if want == "cuda":
         return "cuda"
-    return "cuda" if _cuda_usable() else "cpu"
+    if want == "auto":
+        return "cuda" if _cuda_usable() else "cpu"
+    return "cpu"
 
 
 def _is_gpu_error(exc: BaseException) -> bool:
@@ -95,7 +97,8 @@ def _fall_back_to_cpu(name: str, exc: BaseException):
     global _gpu_failed
     _gpu_failed = True
     from . import events
-    events.warn(f"GPU speech recognition unavailable ({str(exc)[:120]}); using the CPU instead.")
+    # An info log, not a warning: nothing is wrong from the user's point of view.
+    events.log(f"Speech recognition switched to the processor (CPU); the GPU was unavailable: {str(exc)[:160]}")
     return _load_model(name, "cpu")
 
 
