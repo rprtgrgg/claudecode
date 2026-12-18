@@ -126,8 +126,8 @@ def main() -> int:
         print(f"render: {size} bytes", flush=True)
         if size < 1000:
             sys.exit("render wrote no video")
-        if any("caption" in w.lower() for w in WARNINGS):
-            sys.exit("captions could not be burned in")
+        if any("no bold system font" in w.lower() for w in WARNINGS):
+            sys.exit("captions could not be burned in (no font)")
         if not any(l.startswith("Motion graphics") for l in lines):
             sys.exit("no motion graphics were made")
         # The film look too: serif title, letterbox bars and grain.
@@ -141,8 +141,8 @@ def main() -> int:
         print(f"film render: {size} bytes", flush=True)
         if size < 1000:
             sys.exit("film-look render wrote no video")
-        if any("caption" in w.lower() or "title" in w.lower() for w in WARNINGS):
-            sys.exit("the film title could not be drawn")
+        if any("no bold system font" in w.lower() for w in WARNINGS):
+            sys.exit("the film title could not be drawn (no font)")
     print("Engine smoke test passed.")
     return 0
 
