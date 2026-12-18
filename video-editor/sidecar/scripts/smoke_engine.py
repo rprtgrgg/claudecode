@@ -20,6 +20,9 @@ import sys
 import tempfile
 
 
+WARNINGS: list[str] = []
+
+
 def run(cmd: list[str], env: dict) -> dict:
     print("+", " ".join(cmd), flush=True)
     p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=900)
@@ -32,6 +35,8 @@ def run(cmd: list[str], env: dict) -> dict:
         if ev.get("type") == "result":
             result = ev.get("data")
         elif ev.get("type") in ("log", "error"):
+            if ev.get("level") == "warn":
+                WARNINGS.append(ev.get("message", ""))
             print("  ", ev.get("level", ev["type"]), ev.get("message"), flush=True)
     if p.returncode != 0:
         print(p.stdout[-3000:], p.stderr[-3000:], sep="\n")
@@ -95,10 +100,14 @@ def main() -> int:
                 sys.exit("speech recognition produced no transcript")
         if not clips:
             sys.exit("auto-edit produced no clips")
+        if any("beat" in w.lower() for w in WARNINGS):
+            sys.exit("beat detection failed in the built engine")
         music = saved.get("music") or {}
         print(f"music: {music.get('path')!r}", flush=True)
         if not (music.get("path") and os.path.exists(music["path"])):
             sys.exit("bundled music track was not found")
+        if not music.get("beats"):
+            sys.exit("no beats found in the bundled music")
         out = os.path.join(tmp, "out.mp4")
         run([a.engine, "render", "--project", proj, "--out", out], env)
         size = os.path.getsize(out) if os.path.exists(out) else 0

@@ -166,7 +166,12 @@ def autoedit(project_path: str) -> dict:
     track = assets.find("music", settings.get("musicId"))
     if track:
         stages.report("music", 0.2, "Finding the beat", per_source=False)
-        info = beats.analyze(track["path"], cache, track.get("bpm"))
+        try:
+            info = beats.analyze(track["path"], cache, track.get("bpm"))
+        except Exception as exc:  # beat detection is a nicety: keep the music, skip the snapping
+            events.warn(f"Could not find the beat in the music ({type(exc).__name__}); cuts are not beat-synced.")
+            info = {"bpm": float(track.get("bpm") or 0), "beats": [],
+                    "duration": float(ffmpeg.probe(track["path"]).get("duration") or 0)}
         offset = info["beats"][0] if info["beats"] else 0.0  # start the music on its first beat
         # The renderer loops the track, so beats repeat every loop.
         horizon = offset + sum(c["out"] - c["in"] for c in clips) * 1.2 + 10
@@ -176,7 +181,7 @@ def autoedit(project_path: str) -> dict:
             "offset": offset, "bpm": info["bpm"], "beats": beat_list, "duration": info["duration"],
             "loop": bool(track.get("loop")),
         }
-        if settings.get("beatSync", True):
+        if settings.get("beatSync", True) and beat_list:
             sources = {s["id"]: s for s in project["sources"]}
             every = int(settings.get("beatEvery", 1) or 1)
             clips = timeline.beat_sync(clips, sources, beat_list, offset, every=every)

@@ -43,6 +43,8 @@ def main() -> int:
         # Stand-ins for the excluded LGPL/GPL packages (see shims/README.md).
         "--include-module=soxr", "--include-module=soundfile", "--include-module=av",
         "--include-package-data=librosa",
+        # Loaded by name via importlib.resources, so Nuitka cannot see the import.
+        "--include-package=librosa.util.example_data",
         "--include-package-data=faster_whisper",
         "--include-package-data=scenedetect",
         # Speech recognition runs on the CPU; never ship NVIDIA CUDA libraries

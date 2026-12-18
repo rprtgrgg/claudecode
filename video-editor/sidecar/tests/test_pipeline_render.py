@@ -83,3 +83,19 @@ def test_build_info_flags_gpl(monkeypatch):
         pytest.skip("ffmpeg not installed")
     info = ffmpeg.build_info()
     assert info.shippable == (not info.gpl and not info.nonfree)
+
+
+@needs_ffmpeg
+def test_autoedit_survives_beat_detection_failure(workspace, tmp_path, monkeypatch):
+    # Seen in a Windows build: librosa failed to import inside the packaged engine.
+    from engine import beats
+
+    def broken(*a, **kw):
+        raise ModuleNotFoundError("No module named 'librosa.util.example_data'")
+    monkeypatch.setattr(beats, "analyze", broken)
+    proj = pipeline.autoedit(str(workspace))
+    assert proj["clips"], "draft should still be built"
+    assert proj["music"]["beats"] == [] and proj["music"]["duration"] > 0
+    out = tmp_path / "nobeat.mp4"
+    render.render(project_mod.load(str(workspace)), str(out), quality="preview")
+    assert os.path.getsize(out) > 0
