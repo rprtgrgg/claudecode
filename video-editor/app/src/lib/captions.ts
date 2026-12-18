@@ -75,3 +75,27 @@ export function captionAt(list: Cue[], t: number): { cue: Cue; active: number } 
   cue.words.forEach((w, i) => { if (t >= w.start) active = i; });
   return { cue, active };
 }
+
+// Title card: mirrors sidecar/engine/captions.py title_text.
+export const TITLE_START = 0.15;
+export const TITLE_END = 2.9;
+const CAMERA_NAME = /^(img|vid|video|dsc|dscn|mov|mvi|pxl|gopr|gp|dji|wa|screen ?recording|clip|untitled)[\s_-]*\d*/i;
+const DEFAULT_NAMES = new Set(["", "untitled edit", "untitled", "new project"]);
+
+export function titleText(project: Pick<Project, "settings" | "name" | "sources">): string {
+  const s = project.settings;
+  if (s.titleCard === false) return "";
+  const typed = (s.titleText ?? "").split(/\s+/).filter(Boolean).join(" ");
+  if (typed) return typed.slice(0, 60);
+  const name = (project.name ?? "").split(/\s+/).filter(Boolean).join(" ");
+  if (!DEFAULT_NAMES.has(name.toLowerCase())) return name.slice(0, 60);
+  for (const src of project.sources ?? []) {
+    const base = (src.name || src.path || "").split(/[\\/]/).pop() ?? "";
+    const stem = base.includes(".") ? base.slice(0, base.lastIndexOf(".")) : base;
+    const words = stem.split(/[\s_.\-]+/).filter(Boolean);
+    const letters = words.filter((w) => /^\p{L}{3,}$/u.test(w));
+    if (CAMERA_NAME.test(stem) || !letters.length || letters.join("").length < 0.6 * words.join("").length) continue;
+    return words.map((w) => (w === w.toUpperCase() ? w : w[0].toUpperCase() + w.slice(1).toLowerCase())).join(" ").slice(0, 60);
+  }
+  return "";
+}

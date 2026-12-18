@@ -242,7 +242,8 @@ def pick_heuristic(candidates: list[dict], target: float, style: dict | None = N
                       f"{'s' if left_out != 1 else ''} or restart{'s' if left_out != 1 else ''}")
     if opener is not None and story.is_speech(view[id(opener)]):
         extras.append("opened on the strongest line")
-    return _validate(
+    retakes = sum(1 for u in all_units if view[id(u)]["id"] in dropped)
+    result = _validate(
         {
             "title": "Draft edit",
             "notes": ("Made on this computer by the built-in editor"
@@ -255,6 +256,10 @@ def pick_heuristic(candidates: list[dict], target: float, style: dict | None = N
         target,
         picker="heuristic",
     )
+    result["leftOut"] = {"retakes": retakes, "weak": left_out - retakes}
+    if opener is not None and story.is_speech(view[id(opener)]):
+        result["openedOn"] = view[id(opener)]["text"][:120]
+    return result
 
 
 def _reason(c: dict, w: dict) -> str:

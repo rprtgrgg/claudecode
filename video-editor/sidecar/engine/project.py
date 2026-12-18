@@ -48,9 +48,12 @@ DEFAULT_SETTINGS = {
     "transition": {"type": "cut", "duration": 0.0},  # default transition between clips
     "fadeEnds": False,  # fade in from / out to black at the start and end
     # Polish (applied by auto-edit and export).
-    "tightenSpeech": "natural",  # off | natural | tight: cut pauses/fillers inside speech
-    "zoom": "subtle",  # off | subtle | punchy: punch-ins on jump cuts, slow push-ins
+    "tightenSpeech": "tight",  # off | natural | tight: cut pauses/fillers inside speech
+    "zoom": "punchy",  # off | subtle | punchy: punch-ins on jump cuts, slow push-ins
     "captions": True,  # burn in word-by-word captions from the transcript
+    "levelAudio": True,  # even out speech loudness (EBU R128, -16 LUFS) on export
+    "titleCard": True,  # show a title over the first seconds
+    "titleText": "",  # empty: the project name, else a tidy version of the file name
 }
 
 

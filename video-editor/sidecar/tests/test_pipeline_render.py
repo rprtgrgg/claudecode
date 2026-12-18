@@ -99,3 +99,41 @@ def test_autoedit_survives_beat_detection_failure(workspace, tmp_path, monkeypat
     out = tmp_path / "nobeat.mp4"
     render.render(project_mod.load(str(workspace)), str(out), quality="preview")
     assert os.path.getsize(out) > 0
+
+
+@needs_ffmpeg
+def test_speech_failure_is_reported_and_retried_next_run(workspace, monkeypatch):
+    # A real PC with no internet: the speech model cannot download. The edit still works,
+    # but the summary says so plainly, and the next run tries again (no stale cache).
+    from engine import transcribe
+    calls = []
+
+    def blocked(*a, **kw):
+        calls.append(1)
+        raise transcribe.TranscriptionUnavailable("Could not download the speech model (test: no internet).")
+    monkeypatch.setattr(transcribe, "transcribe", blocked)
+    proj = pipeline.autoedit(str(workspace))
+    lines = proj["draft"]["summary"]["lines"]
+    assert proj["clips"]
+    assert proj["analysis"]["s1"]["speech"] == "failed"
+    assert any(l.startswith("Problem: speech recognition failed for a clip.mp4") for l in lines), lines
+    first = len(calls)
+    monkeypatch.setattr(transcribe, "transcribe", lambda *a, **kw: calls.append(1) or {"segments": [], "language": "en"})
+    again = pipeline.autoedit(str(workspace))
+    assert len(calls) > first, "a failed transcription must not be reused from the cache"
+    assert again["analysis"]["s1"]["speech"] == "none"
+    assert not any(l.startswith("Problem") for l in again["draft"]["summary"]["lines"])
+
+
+@needs_ffmpeg
+def test_summary_and_sound_levelling(workspace, monkeypatch):
+    from engine import transcribe
+    monkeypatch.setattr(transcribe, "transcribe", lambda *a, **kw: {"segments": [], "language": "en"})
+    proj = pipeline.autoedit(str(workspace))
+    s = proj["draft"]["summary"]
+    assert s["lines"][0].startswith("Cut ") and "Sound levelled on export." in s["lines"]
+    assert s["counts"]["clips"] == len(proj["clips"]) and s["counts"]["picker"] == "heuristic"
+    args, graph, _ = render.build_command(proj, "out.mp4")
+    assert "loudnorm=I=-16" in graph
+    proj["settings"]["levelAudio"] = False
+    assert "loudnorm" not in render.build_command(proj, "out.mp4")[1]

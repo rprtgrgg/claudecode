@@ -86,6 +86,7 @@ def build(
         if dur > 0 and speech / dur > 0.3:
             parts = tighten.parts(start, end, in_words, tighten_mode)
         played = sum(b - a for a, b in parts)
+        trimmed = tighten.removed(in_words, parts) if len(parts) > 1 else {"fillers": 0, "repeats": 0, "pauses": 0}
         result.append({
             "id": f"{source['id']}-{i:03d}",
             "sourceId": source["id"],
@@ -94,6 +95,7 @@ def build(
             "end": round(end, 3),
             "duration": round(played, 3),
             "parts": [[a, b] for a, b in parts],
+            "trimmed": trimmed,
             "shot": int(np.searchsorted(shot_starts, start, side="right")),
             "text": text,
             "speechRatio": round(min(1.0, speech / dur), 3) if dur > 0 else 0.0,

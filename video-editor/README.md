@@ -47,6 +47,15 @@ timeline before export.
     clip in the clip panel.
   - **Tighten speech:** Whisper word timings find "um"s, repeated words and long pauses inside a
     take; they are cut out between words (natural or tight), so the clip plays as several parts.
+  - **Title card:** the typed title, else the project name, else a tidy file name (camera names
+    like IMG_1234 are skipped), boxed at the top for the first ~3 s.
+  - **Sound levelling:** speech is normalised to -16 LUFS (FFmpeg loudnorm) before the music mix.
+  - Defaults lean punchy (tight pause cuts, punchy zooms, captions, title, cold open on the
+    strongest line); Tutorial, Cinematic and Travel keep filmed order.
+- **Auto-edit summary:** after each run the app lists what it did ("Removed 7 'um's, 2 repeated
+  takes… Added 9 zooms… Captions: 84 words") and any problem, such as speech recognition failing
+  (no model download), so a plain-looking edit always says why. A failed transcription is retried
+  on the next run instead of being cached.
 
 ## Style presets
 

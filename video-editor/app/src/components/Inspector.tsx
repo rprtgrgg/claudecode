@@ -1,4 +1,5 @@
 import { BEAT_GRID, TRANSITIONS, isCut } from "../lib/styles";
+import { titleText } from "../lib/captions";
 import type { Clip, Manifest, Project, Settings, TightenMode, Transition, TransitionType, Zoom, ZoomLevel } from "../lib/types";
 
 const FORMATS = [
@@ -136,7 +137,7 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
         </label>
         <label className="field">
           <span>Zooms and punch-ins</span>
-          <select value={s.zoom ?? "subtle"} onChange={(e) => onSettings({ zoom: e.target.value as ZoomLevel })}>
+          <select value={s.zoom ?? "punchy"} onChange={(e) => onSettings({ zoom: e.target.value as ZoomLevel })}>
             <option value="off">Off</option>
             <option value="subtle">Subtle</option>
             <option value="punchy">Punchy</option>
@@ -144,13 +145,28 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
         </label>
         <label className="field">
           <span>Cut pauses and "um"s inside speech</span>
-          <select value={s.tightenSpeech ?? "natural"} onChange={(e) => onSettings({ tightenSpeech: e.target.value as TightenMode })}>
+          <select value={s.tightenSpeech ?? "tight"} onChange={(e) => onSettings({ tightenSpeech: e.target.value as TightenMode })}>
             <option value="off">Off</option>
             <option value="natural">Natural</option>
             <option value="tight">Tight (snappy)</option>
           </select>
         </label>
-        <p className="hint">Captions update straight away. Zooms and pause cutting apply the next time you run the auto-edit.</p>
+        <label className="check">
+          <input type="checkbox" checked={s.titleCard ?? true} onChange={(e) => onSettings({ titleCard: e.target.checked })} />
+          Title at the start
+        </label>
+        {(s.titleCard ?? true) && (
+          <label className="field">
+            <span>Title text</span>
+            <input type="text" value={s.titleText ?? ""} placeholder={titleText({ ...project, settings: { ...s, titleText: "" } }) || "Type a title"}
+              onChange={(e) => onSettings({ titleText: e.target.value })} />
+          </label>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={s.levelAudio ?? true} onChange={(e) => onSettings({ levelAudio: e.target.checked })} />
+          Even out the sound (quiet and loud bits)
+        </label>
+        <p className="hint">Captions and the title update straight away. Zooms and pause cutting apply the next time you run the auto-edit.</p>
       </section>
 
       <section>
@@ -258,8 +274,14 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
 
       {project.draft && (
         <section className="draft-info">
-          <h3>{project.draft.title || "Draft"}</h3>
-          <p className="small">{project.draft.notes}</p>
+          <h3>What the auto-edit did</h3>
+          {project.draft.summary?.lines?.length ? (
+            <ul className="summary-lines small">
+              {project.draft.summary.lines.map((line, i) => <li key={i} className={line.startsWith("Problem") || line.startsWith("No ") ? "problem" : ""}>{line}</li>)}
+            </ul>
+          ) : (
+            <p className="small">{project.draft.notes}</p>
+          )}
           <p className="muted small">
             Picked by {project.draft.picker === "claude" ? `Claude (${project.draft.model ?? "API"})` : "the offline picker"}
           </p>

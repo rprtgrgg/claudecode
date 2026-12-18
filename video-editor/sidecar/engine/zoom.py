@@ -136,7 +136,8 @@ def plan(clips: list[dict], sources: dict[str, dict], level: str = "subtle", fin
                 fx, fy = focus()
                 clip["zoom"] = {"type": "punch", "scale": punch, "x": fx, "y": fy}
         else:
-            if new_shots % 2 == 0 and clip["out"] - clip["in"] >= MIN_PUSH:
+            # Subtle: a slow push on every other new shot. Punchy: on every one.
+            if (new_shots % 2 == 0 or level == "punchy") and clip["out"] - clip["in"] >= MIN_PUSH:
                 fx, fy = focus()
                 clip["zoom"] = {"type": "push", "scale": round(1 + push, 3), "x": fx, "y": fy}
             new_shots += 1

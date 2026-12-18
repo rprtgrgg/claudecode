@@ -15,7 +15,7 @@ import time
 
 import numpy as np
 
-from . import assets, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe, zoom
+from . import assets, captions, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe, zoom
 
 LEVELS_FPS = 30.0
 
@@ -43,7 +43,7 @@ class Stages:
 def _analysis_key(path: str, settings: dict) -> str:
     st = os.stat(path)
     relevant = {k: settings.get(k) for k in ("whisperModel", "language", "sceneThreshold")}
-    raw = f"v2|{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{json.dumps(relevant, sort_keys=True)}"
+    raw = f"v3|{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{json.dumps(relevant, sort_keys=True)}"
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
@@ -54,7 +54,10 @@ def analyse_source(
     name = src["name"]
     key = _analysis_key(src["path"], settings)
     levels_path = os.path.join(cache, f"levels-{key}.npy")
-    if prev and prev.get("key") == key and os.path.exists(levels_path):
+    # Reuse a cached analysis only if speech recognition worked (or there was no speech):
+    # a failed transcription is retried on the next run instead of quietly sticking.
+    if (prev and prev.get("key") == key and os.path.exists(levels_path)
+            and prev.get("speech") in ("ok", "none", "no-audio")):
         stages.report("speech", 1.0, f"{name}: using cached analysis", idx)
         return prev, np.load(levels_path), None
 
@@ -80,6 +83,7 @@ def analyse_source(
     # 3. Speech.
     transcript: list[dict] = []
     language = settings.get("language")
+    speech, speech_error = ("none", None) if samples.size else ("no-audio", None)
     if samples.size and kept > 0:
         try:
             stages.report("speech", 0.0, f"{name}: transcribing", idx)
@@ -88,8 +92,11 @@ def analyse_source(
                 on_progress=lambda p: stages.report("speech", p, f"{name}: transcribing", idx),
             )
             transcript, language = tr["segments"], tr["language"]
-        except transcribe.TranscriptionUnavailable as exc:
-            events.warn(str(exc) + " Continuing without a transcript.")
+            speech = "ok" if transcript else "none"
+        except Exception as exc:  # never a quiet basic edit: say what failed
+            speech, speech_error = "failed", str(exc)[:300]
+            events.warn(f"Speech recognition failed for {name}, so there are no captions or speech "
+                        f"clean-up for it: {speech_error}")
     stages.report("speech", 1.0, f"{name}: transcribed", idx)
 
     return {
@@ -97,6 +104,8 @@ def analyse_source(
         "scenes": cuts,
         "transcript": transcript,
         "language": language,
+        "speech": speech,
+        "speechError": speech_error,
     }, levels, keep
 
 
@@ -204,12 +213,94 @@ def autoedit(project_path: str) -> dict:
     stages.report("polish", 1.0, "Done", per_source=False)
 
     project["clips"] = clips
+    summary = summarize(project, clips, picked, all_candidates, settings)
+    for line in summary["lines"]:
+        events.log(line)
     project["draft"] = {
         "picker": picked["picker"],
         "model": picked.get("model"),
         "title": picked["title"],
         "notes": picked["notes"],
         "createdAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "summary": summary,
     }
     project_mod.save(project_path, project)
     return project
+
+
+def _n(count: int, one: str, many: str | None = None) -> str:
+    return f"{count} {one if count == 1 else (many or one + 's')}"
+
+
+def summarize(project: dict, clips: list[dict], picked: dict, all_candidates: list[dict], settings: dict) -> dict:
+    """What the auto-edit did, in numbers and in plain sentences (shown in the app after a run),
+    including anything that did not work, so a plain-looking edit is never a mystery."""
+    by_id = {c["id"]: c for c in all_candidates}
+    used = [by_id[c["id"]] for c in picked["clips"] if c["id"] in by_id]
+    trimmed = {k: sum((c.get("trimmed") or {}).get(k, 0) for c in used) for k in ("fillers", "repeats", "pauses")}
+    left = picked.get("leftOut") or {}
+    analysis = project.get("analysis") or {}
+    sources = project.get("sources") or []
+    statuses = {s["id"]: (analysis.get(s["id"]) or {}).get("speech") for s in sources}
+    failed = [(s["name"], (analysis.get(s["id"]) or {}).get("speechError") or "") for s in sources
+              if statuses.get(s["id"]) == "failed"]
+    words = captions.timeline_words(project) if settings.get("captions", True) else []
+    w, h = int(settings.get("width", 1920)), int(settings.get("height", 1080))
+    lines_n = len(captions.cues(words, w, h)) if words else 0
+    font = captions.find_font()
+    title = captions.title_text(project)
+    zooms = sum(1 for c in clips if c.get("zoom"))
+    length = sum(c["out"] - c["in"] for c in clips)
+    footage = sum(float(s.get("duration") or 0) for s in sources)
+    music = project.get("music") or {}
+    counts = {
+        "clips": len(clips), "length": round(length, 1), "footage": round(footage, 1),
+        **trimmed, "retakes": int(left.get("retakes", 0)), "weak": int(left.get("weak", 0)),
+        "zooms": zooms, "captionWords": len(words), "captionLines": lines_n,
+        "title": title, "music": music.get("name"), "beatSync": bool(settings.get("beatSync") and music.get("beats")),
+        "levelled": bool(settings.get("levelAudio", True)), "picker": picked.get("picker"),
+        "openedOn": picked.get("openedOn"), "speech": statuses,
+    }
+
+    out = [f"Cut {footage:.0f} s of footage down to {length:.0f} s in {_n(len(clips), 'clip')}."]
+    cleaned = []
+    if trimmed["fillers"]:
+        cleaned.append(_n(trimmed["fillers"], '"um"/"uh"', '"um"s and "uh"s'))
+    if trimmed["repeats"]:
+        cleaned.append(_n(trimmed["repeats"], "repeated word"))
+    if trimmed["pauses"]:
+        cleaned.append(_n(trimmed["pauses"], "pause"))
+    if counts["retakes"]:
+        cleaned.append(_n(counts["retakes"], "repeated take"))
+    if counts["weak"]:
+        cleaned.append(_n(counts["weak"], "false start or restart", "false starts and restarts"))
+    if cleaned:
+        out.append("Removed " + ", ".join(cleaned) + ".")
+    if counts["openedOn"]:
+        out.append(f'Opens on: "{counts["openedOn"][:80]}"')
+    if zooms:
+        faced = sum(1 for c in clips if c.get("zoom") and (c["zoom"].get("x"), c["zoom"].get("y")) != (0.5, 0.5))
+        if zoom.face_detector() is None:
+            aimed = " (aimed at the centre: the face finder did not load)"
+        elif faced:
+            aimed = f", {faced} aimed at a face"
+        else:
+            aimed = " (no faces seen, so aimed at the centre)"
+        out.append(f"Added {_n(zooms, 'zoom')}{aimed}.")
+    if words and font:
+        out.append(f"Captions: {_n(len(words), 'word')} in {_n(lines_n, 'line')}.")
+    elif settings.get("captions", True) and words and not font:
+        out.append("No captions: no bold font was found on this computer.")
+    if title and font:
+        out.append(f'Title card: "{title}".')
+    if music.get("name"):
+        out.append(f"Music: {music['name']}" + (", cuts on the beat." if counts["beatSync"] else "."))
+    if counts["levelled"]:
+        out.append("Sound levelled on export.")
+    if failed:
+        for name, err in failed:
+            out.append(f"Problem: speech recognition failed for {name}, so it has no captions or clean-up. ({err[:160]})")
+    elif settings.get("captions", True) and not words and any(st == "none" for st in statuses.values()):
+        out.append("No speech was heard, so there are no captions or speech clean-up.")
+    out.append("Clips chosen by " + ("Claude." if picked.get("picker") == "claude" else "the built-in editor (no Claude key needed)."))
+    return {"counts": counts, "lines": out}

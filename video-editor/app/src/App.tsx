@@ -32,6 +32,7 @@ export default function App() {
   const [notices, setNotices] = useState<{ level: "info" | "warn" | "error"; text: string }[]>([]);
   const [showSettings, setShowSettings] = useState(false);
   const [showExport, setShowExport] = useState(false);
+  const [summary, setSummary] = useState<string[] | null>(null);
   const [exportState, setExportState] = useState<{ running: boolean; pct: number; out: string | null }>({ running: false, pct: 0, out: null });
   const undo = useRef<Project[]>([]);
   const redo = useRef<Project[]>([]);
@@ -138,7 +139,9 @@ export default function App() {
       edit(result);
       setTime(0);
       setSelectedId(null);
-      notify("info", `Draft ready: ${result.clips.length} clips, ${totalDuration(result.clips).toFixed(1)} s.`);
+      const lines = result.draft?.summary?.lines;
+      if (lines?.length) setSummary(lines);
+      else notify("info", `Draft ready: ${result.clips.length} clips, ${totalDuration(result.clips).toFixed(1)} s.`);
     }
   };
 
@@ -300,6 +303,18 @@ export default function App() {
         ))}
       </div>
 
+      {summary && (
+        <div className="modal-backdrop" onClick={() => setSummary(null)}>
+          <div className="modal summary-card" onClick={(e) => e.stopPropagation()}>
+            <h3>What the auto-edit did</h3>
+            <ul className="summary-lines">
+              {summary.map((line, i) => <li key={i} className={line.startsWith("Problem") || line.startsWith("No ") ? "problem" : ""}>{line}</li>)}
+            </ul>
+            <p className="muted small">This list stays in the panel on the right. Press play to watch the edit.</p>
+            <div className="row-end"><button className="primary" onClick={() => setSummary(null)}>Got it</button></div>
+          </div>
+        </div>
+      )}
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
       {showExport && (
         <ExportDialog onClose={() => setShowExport(false)} onExport={doExport} exporting={exportState.running}

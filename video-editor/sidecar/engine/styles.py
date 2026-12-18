@@ -22,7 +22,7 @@ TRANSITIONS = {
     "smoothleft": ("Smooth slide", "smoothleft"),
 }
 
-NEUTRAL_PICKING = {"brief": "", "speech": 1.0, "energy": 0.5, "visual": 0.2, "maxPerShot": 99, "order": "chronological", "coldOpen": False}
+NEUTRAL_PICKING = {"brief": "", "speech": 1.0, "energy": 0.5, "visual": 0.2, "maxPerShot": 99, "order": "chronological", "coldOpen": True}
 
 
 def get(style_id: str | None, data: dict | None = None) -> dict | None:

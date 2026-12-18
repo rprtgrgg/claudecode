@@ -94,6 +94,16 @@ def main() -> int:
             saved = json.load(f)
         clips = saved.get("clips", [])
         print(f"auto-edit: {len(clips)} clips", flush=True)
+        lines = ((saved.get("draft") or {}).get("summary") or {}).get("lines") or []
+        for line in lines:
+            print(f"  summary: {line}", flush=True)
+        if not lines:
+            sys.exit("auto-edit wrote no summary")
+        if a.speech:
+            if any(l.startswith("Problem") for l in lines):
+                sys.exit("speech recognition reported a problem")
+            if not any(l.startswith("Captions:") for l in lines):
+                sys.exit("no captions were made from the speech")
         if a.speech:
             segs = (saved.get("analysis") or {}).get("test-src", {}).get("transcript") or []
             text = " ".join(s["text"] for s in segs)

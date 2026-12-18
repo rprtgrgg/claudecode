@@ -65,7 +65,18 @@ function fakeDraft(project: Project): Project {
     sources,
     clips: setAllTransitions(clips, project.settings.transition),
     music: musicTrack ? { id: musicTrack.id, name: musicTrack.name, path: musicTrack.path, offset: 0, bpm, beats, duration: musicTrack.duration, loop: true } : null,
-    draft: { picker: "heuristic", model: null, title: "Draft edit (demo)", notes: "Browser demo: this draft is made up. Run the desktop app to analyse real footage.", createdAt: new Date().toISOString() },
+    draft: { picker: "heuristic", model: null, title: "Draft edit (demo)", notes: "Browser demo: this draft is made up. Run the desktop app to analyse real footage.", createdAt: new Date().toISOString(),
+      summary: { counts: {}, lines: [
+        "Cut 95 s of footage down to 30 s in 12 clips.",
+        'Removed 7 "um"s and "uh"s, 2 repeated words, 9 pauses, 2 repeated takes, 1 false start or restart.',
+        'Opens on: "Why do most test plants die?"',
+        "Added 9 zooms, 6 aimed at a face.",
+        "Captions: 84 words in 21 lines.",
+        'Title card: "Test Garden Tour".',
+        "Music: Placeholder: Upbeat (120 BPM), cuts on the beat.",
+        "Sound levelled on export.",
+        "Clips chosen by the built-in editor (no Claude key needed).",
+      ] } },
     analysis: Object.fromEntries(sources.map((s) => [s.id, { scenes: [], keep: [], transcript: [] }])),
   };
 }

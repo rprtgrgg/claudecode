@@ -29,7 +29,8 @@
         "energy": 0.3,
         "visual": 1.0,
         "maxPerShot": 1,
-        "order": "chronological"
+        "order": "chronological",
+        "coldOpen": false
       }
     },
     {
@@ -50,7 +51,7 @@
         "transition": { "type": "dissolve", "duration": 0.35 },
         "fadeEnds": true,
         "tightenSpeech": "natural",
-        "zoom": "subtle",
+        "zoom": "punchy",
         "captions": true
       },
       "picking": {
@@ -110,7 +111,7 @@
         "transition": { "type": "slideleft", "duration": 0.35 },
         "fadeEnds": true,
         "tightenSpeech": "natural",
-        "zoom": "subtle",
+        "zoom": "punchy",
         "captions": true
       },
       "picking": {
@@ -119,7 +120,8 @@
         "energy": 0.5,
         "visual": 1.0,
         "maxPerShot": 1,
-        "order": "chronological"
+        "order": "chronological",
+        "coldOpen": false
       }
     },
     {
@@ -180,7 +182,8 @@
         "energy": 0.1,
         "visual": 0.2,
         "maxPerShot": 8,
-        "order": "chronological"
+        "order": "chronological",
+        "coldOpen": false
       }
     }
   ]

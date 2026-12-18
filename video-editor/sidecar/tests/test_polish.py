@@ -146,3 +146,29 @@ def test_face_finder_loads_and_ignores_frames_without_faces():
     assert zoom.face_detector() is not None, "YuNet model missing from engine/data"
     blank = np.full((180, 320, 3), 90, np.uint8)
     assert zoom.find_face(blank) is None
+
+
+def test_punchy_zooms_push_on_every_new_shot():
+    clips = [_clip(1, 0, 3, group=1), _clip(2, 3.4, 5, group=1), _clip(3, 20, 23, "t"), _clip(4, 40, 43, "u")]
+    srcs = {k: {"path": f"{k}.mp4"} for k in "stu"}
+    kinds = [(c.get("zoom") or {}).get("type") for c in zoom.plan(clips, srcs, "punchy", find_focus=lambda s, t: (0.5, 0.5))]
+    assert kinds == ["push", "punch", "push", "push"]
+
+
+# ------------------------------------------------------------------ title card
+def test_title_text_prefers_typed_then_project_name_then_a_tidy_file_name():
+    from engine import captions as cap
+    base = {"settings": {}, "name": "Untitled edit", "sources": [{"name": "test-garden_tour.mp4"}]}
+    assert cap.title_text(base) == "Test Garden Tour"
+    assert cap.title_text({**base, "name": "Sample Street Market"}) == "Sample Street Market"
+    assert cap.title_text({**base, "settings": {"titleText": "  My  Test Title "}}) == "My Test Title"
+    assert cap.title_text({**base, "settings": {"titleCard": False}}) == ""
+    for camera in ("IMG_1234.MOV", "PXL_20261201_123.mp4", "2026-12-01 10.30.mp4", "Screen Recording 2026.mov"):
+        assert cap.title_text({**base, "sources": [{"name": camera}]}) == "", camera
+
+
+def test_title_card_is_in_the_subtitle_script():
+    from engine import captions as cap
+    ass = cap.to_ass([], 1920, 1080, "Arial", "Test Garden Tour", total=10.0)
+    assert "Style: Title," in ass
+    assert "Dialogue: 1,0:00:00.15,0:00:02.90,Title,,0,0,0,,{\\fad(250,400)}Test Garden Tour" in ass

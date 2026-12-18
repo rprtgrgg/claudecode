@@ -64,3 +64,11 @@ def test_a_first_word_stretched_into_the_pause_is_still_kept():
     words = tighten.words_in(tr, 30.4, 32.8)
     assert words[0]["word"] == " Why"
     assert tighten.parts(30.4, 32.8, words, "tight")[0][0] == 30.4  # head not trimmed into "Why"
+
+
+def test_removed_counts_fillers_repeats_and_pauses():
+    ws = [{"start": 0.0, "end": 0.3, "word": " So"}, {"start": 0.4, "end": 0.6, "word": " um"},
+          {"start": 0.7, "end": 1.0, "word": " the"}, {"start": 1.0, "end": 1.2, "word": " the"},
+          {"start": 1.3, "end": 1.6, "word": " plant"}, {"start": 2.8, "end": 3.1, "word": " grows."}]
+    kept = tighten.parts(0, 3.2, ws, "tight")
+    assert tighten.removed(ws, kept) == {"fillers": 1, "repeats": 1, "pauses": 1}

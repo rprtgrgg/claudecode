@@ -143,22 +143,29 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
     graph.append(f"[{acc}]null[vcat]")
     graph.append(f"{''.join(f'[a{k}]' for k in range(len(clips)))}concat=n={len(clips)}:v=0:a=1[acat0]")
 
+    voice = "acat0"
+    if settings.get("levelAudio", True):
+        # Even out the speech: quiet and loud takes end up at the same loudness (-16 LUFS,
+        # the usual level for online video), then back to the mixing format.
+        graph.append(f"[acat0]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,{AUDIO_FMT}[alevel]")
+        voice = "alevel"
     ends = min(0.6, total / 4) if settings.get("fadeEnds") else 0.0
     if ends > 0:
-        graph.append(f"[acat0]afade=t=in:d={ends:.3f},afade=t=out:st={total - ends:.3f}:d={ends:.3f}[acat]")
+        graph.append(f"[{voice}]afade=t=in:d={ends:.3f},afade=t=out:st={total - ends:.3f}:d={ends:.3f}[acat]")
     else:
-        graph.append("[acat0]anull[acat]")
+        graph.append(f"[{voice}]anull[acat]")
 
     lut = assets.find("luts", settings.get("colorPreset"))
     vf = [f"lut3d=file={ffmpeg.escape_filter_path(lut['path'])}:interp=tetrahedral"] if lut and lut.get("path") else []
     if ends > 0:
         vf += [f"fade=t=in:d={ends:.3f}", f"fade=t=out:st={total - ends:.3f}:d={ends:.3f}"]
-    if settings.get("captions", True) and workdir:
-        made = captions.prepare(project, width, height, (width, height), workdir)
+    want_captions = bool(settings.get("captions", True))
+    if workdir and (want_captions or captions.title_text(project)):
+        made = captions.prepare(project, width, height, (width, height), workdir, want_captions, total)
         if made:
             vf.append(f"subtitles=filename={ffmpeg.escape_filter_path(made[0])}:fontsdir={ffmpeg.escape_filter_path(made[1])}")
-        elif captions.timeline_words(project):
-            events.warn("Captions were skipped: no bold system font was found.")
+        elif (want_captions and captions.timeline_words(project)) or captions.title_text(project):
+            events.warn("Captions and the title were skipped: no bold system font was found.")
     graph.append(f"[vcat]{','.join(vf) or 'null'}[vout]")
 
     music = project.get("music")

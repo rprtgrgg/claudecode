@@ -12,6 +12,7 @@ nothing is bundled or redistributed.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 
@@ -93,8 +94,40 @@ def _esc(text: str) -> str:
     return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
-def to_ass(cue_list: list[dict], width: int, height: int, font: str) -> str:
-    """An ASS subtitle script: one event per word, with that word highlighted."""
+TITLE_START, TITLE_END = 0.15, 2.9
+_CAMERA_NAME = re.compile(r"^(img|vid|video|dsc|dscn|mov|mvi|pxl|gopr|gp|dji|wa|screen ?recording|clip|untitled)[\s_-]*\d*", re.I)
+_DEFAULT_NAMES = {"", "untitled edit", "untitled", "new project"}
+
+
+def title_text(project: dict) -> str:
+    """The title card text: typed title, else the project name, else a tidy file name."""
+    settings = project.get("settings") or {}
+    if not settings.get("titleCard", True):
+        return ""
+    typed = " ".join(str(settings.get("titleText") or "").split())
+    if typed:
+        return typed[:60]
+    name = " ".join(str(project.get("name") or "").split())
+    if name.lower() not in _DEFAULT_NAMES:
+        return name[:60]
+    for src in project.get("sources") or []:
+        stem = os.path.splitext(os.path.basename(src.get("name") or src.get("path") or ""))[0]
+        words = [w for w in re.split(r"[\s_.\-]+", stem) if w]
+        letters = [w for w in words if re.fullmatch(r"[^\W\d_]{3,}", w)]
+        if _CAMERA_NAME.match(stem) or not letters or sum(len(w) for w in letters) < 0.6 * len("".join(words)):
+            continue
+        return " ".join(w if w.isupper() else w.capitalize() for w in words)[:60]
+    return ""
+
+
+def _title_event(title: str, total: float | None) -> str:
+    end = TITLE_END if total is None else min(TITLE_END, max(0.5, total - 0.1))
+    return f"Dialogue: 1,{_ts(TITLE_START)},{_ts(end)},Title,,0,0,0,,{{\\fad(250,400)}}{_esc(title)}"
+
+
+def to_ass(cue_list: list[dict], width: int, height: int, font: str, title: str = "", total: float | None = None) -> str:
+    """An ASS subtitle script: one event per word, with that word highlighted, and an optional
+    title card (white on a dark box, top centre) over the first seconds."""
     vertical = width <= height * 1.1
     size = round((width * 0.09) if vertical else (height * 0.085))
     outline = max(2, round(size * 0.09))
@@ -107,10 +140,13 @@ def to_ass(cue_list: list[dict], width: int, height: int, font: str) -> str:
         "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, "
         "Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Caption,{font},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,"
-        f"{outline},{max(1, outline // 2)},2,{margin_h},{margin_h},{margin_v},1\n\n"
+        f"{outline},{max(1, outline // 2)},2,{margin_h},{margin_h},{margin_v},1\n"
+        # BorderStyle 3: an opaque box in OutlineColour (here 38% see-through black) behind the title.
+        f"Style: Title,{font},{round(size * 1.15)},&H00FFFFFF,&H00FFFFFF,&H60000000,&H60000000,-1,0,0,0,100,100,0,0,3,"
+        f"{max(8, round(size * 0.28))},0,8,{margin_h},{margin_h},{round(height * 0.09)},1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
-    events = []
+    events = [_title_event(title, total)] if title else []
     for cue in cue_list:
         ws = cue["words"]
         for i, w in enumerate(ws):
@@ -149,11 +185,13 @@ def find_font() -> tuple[str, str] | None:
     return None
 
 
-def prepare(project: dict, width: int, height: int, play_res: tuple[int, int], workdir: str) -> tuple[str, str] | None:
-    """Write the ASS file and a one-font folder into workdir. Returns (ass path, fonts dir)
-    or None when there is nothing to caption or no usable font."""
-    words = timeline_words(project)
-    if not words:
+def prepare(project: dict, width: int, height: int, play_res: tuple[int, int], workdir: str,
+            with_captions: bool = True, total: float | None = None) -> tuple[str, str] | None:
+    """Write the ASS file (captions and/or title card) and a one-font folder into workdir.
+    Returns (ass path, fonts dir), or None when there is nothing to show or no usable font."""
+    words = timeline_words(project) if with_captions else []
+    title = title_text(project)
+    if not words and not title:
         return None
     font = find_font()
     if font is None:
@@ -164,5 +202,5 @@ def prepare(project: dict, width: int, height: int, play_res: tuple[int, int], w
     pw, ph = play_res
     ass = os.path.join(workdir, "captions.ass")
     with open(ass, "w", encoding="utf-8") as f:
-        f.write(to_ass(cues(words, pw, ph), pw, ph, font[1]))
+        f.write(to_ass(cues(words, pw, ph) if words else [], pw, ph, font[1], title, total))
     return ass, fonts_dir

@@ -96,3 +96,21 @@ def parts(start: float, end: float, words: list[dict], mode: str = "natural") ->
         cursor = r1
     kept.append((cursor, stop))
     return [(round(a, 3), round(b, 3)) for a, b in kept if b - a > 0]
+
+
+def removed(words: list[dict], kept: list[tuple[float, float]]) -> dict[str, int]:
+    """What a set of kept parts cut out of these words: filler words, repeated words and
+    pauses (cuts with no word in them). For the auto-edit summary."""
+    def is_kept(w: dict) -> bool:
+        mid = (w["start"] + w["end"]) / 2
+        return any(a <= mid <= b for a, b in kept)
+
+    gone = [w for w in words if not is_kept(w)]
+    fillers = sum(_norm(w["word"]) in FILLERS for w in gone)
+    repeats = len(gone) - fillers
+    word_cuts = 0
+    for (a0, a1), (b0, b1) in zip(kept, kept[1:]):
+        if any(a1 <= (w["start"] + w["end"]) / 2 <= b0 for w in gone):
+            word_cuts += 1
+    pauses = max(0, len(kept) - 1 - word_cuts)
+    return {"fillers": fillers, "repeats": repeats, "pauses": pauses}

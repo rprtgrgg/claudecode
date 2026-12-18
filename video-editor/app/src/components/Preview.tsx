@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { captionAt, cues, timelineWords } from "../lib/captions";
+import { TITLE_END, TITLE_START, captionAt, cues, timelineWords, titleText } from "../lib/captions";
 import { isCut } from "../lib/styles";
 import { clipAt, layout, totalDuration, type Placed } from "../lib/timeline";
 import type { Project, Source } from "../lib/types";
@@ -185,6 +185,9 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
             preload="auto"
           />
         ) : null}
+        {project.clips.length > 0 && time >= TITLE_START && time < TITLE_END && titleText(project) && (
+          <div className={`preview-title${vertical ? " vertical" : ""}`}><span>{titleText(project)}</span></div>
+        )}
         {caption && (
           <div className={`preview-captions${vertical ? " vertical" : ""}`}>
             {caption.cue.words.map((w, i) => (

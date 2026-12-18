@@ -71,6 +71,9 @@ export interface Settings {
   tightenSpeech: TightenMode; // cut pauses and filler words inside speech (auto-edit)
   zoom: ZoomLevel; // punch-ins on jump cuts and slow push-ins (auto-edit)
   captions: boolean; // word-by-word captions from the transcript
+  levelAudio: boolean; // even out speech loudness on export
+  titleCard: boolean; // a title over the first seconds
+  titleText: string; // empty = project name, else a tidy file name
 }
 
 export interface Music {
@@ -103,6 +106,7 @@ export interface Draft {
   title: string;
   notes: string;
   createdAt: string;
+  summary?: { lines: string[]; counts: Record<string, unknown> };
 }
 
 export interface Project {
@@ -114,7 +118,7 @@ export interface Project {
   clips: Clip[];
   music: Music | null;
   draft: Draft | null;
-  analysis: Record<string, { scenes: number[]; keep: [number, number][]; transcript: TranscriptSegment[] }>;
+  analysis: Record<string, { scenes: number[]; keep: [number, number][]; transcript: TranscriptSegment[]; speech?: "ok" | "none" | "no-audio" | "failed"; speechError?: string | null }>;
 }
 
 export interface LutPreset {
@@ -187,9 +191,12 @@ export const DEFAULT_SETTINGS: Settings = {
   beatEvery: 1,
   transition: { type: "cut", duration: 0 },
   fadeEnds: false,
-  tightenSpeech: "natural",
-  zoom: "subtle",
+  tightenSpeech: "tight",
+  zoom: "punchy",
   captions: true,
+  levelAudio: true,
+  titleCard: true,
+  titleText: "",
 };
 
 export function emptyProject(id: string): Project {
