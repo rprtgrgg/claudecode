@@ -64,6 +64,11 @@ function fakeDraft(project: Project): Project {
     ...project,
     sources,
     clips: setAllTransitions(clips, project.settings.transition),
+    graphics: [
+      { type: "lower", clipId: "clip-001", at: 0.4, dur: 3, text: "Sam Tester", sub: "Test Garden Club" },
+      { type: "pop", clipId: "clip-003", at: 1.0, dur: 0.95, text: "3 STEPS" },
+      { type: "lower", clipId: "clip-004", at: 0.3, dur: 3, text: "Step 2", sub: "Tweak the timeline" },
+    ],
     music: musicTrack ? { id: musicTrack.id, name: musicTrack.name, path: musicTrack.path, offset: 0, bpm, beats, duration: musicTrack.duration, loop: true } : null,
     draft: { picker: "heuristic", model: null, title: "Draft edit (demo)", notes: "Browser demo: this draft is made up. Run the desktop app to analyse real footage.", createdAt: new Date().toISOString(),
       summary: { counts: {}, lines: [

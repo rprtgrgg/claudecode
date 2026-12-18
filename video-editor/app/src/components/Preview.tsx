@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { TITLE_END, TITLE_START, captionAt, cues, timelineWords, titleText } from "../lib/captions";
+import { END_LEN, endText, letterboxOn, resolve, templateFor } from "../lib/graphics";
 import { isCut } from "../lib/styles";
 import { clipAt, layout, totalDuration, type Placed } from "../lib/timeline";
 import type { Project, Source } from "../lib/types";
@@ -54,6 +55,8 @@ const PREVIEW_FILTER: Record<string, string> = {
   "teal-orange": "contrast(1.12) saturate(1.2) sepia(0.12) hue-rotate(-6deg)",
   punchy: "contrast(1.25) saturate(1.4)",
   "film-fade": "contrast(0.88) brightness(1.06) saturate(0.8) sepia(0.08)",
+  "night-film": "contrast(0.9) saturate(0.78) hue-rotate(-12deg) brightness(0.97) sepia(0.1)",
+  "travel-film": "contrast(0.95) saturate(0.95) sepia(0.14) brightness(1.02)",
   mono: "grayscale(1) contrast(1.25)",
 };
 
@@ -170,7 +173,14 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
     () => (settings.captions ? cues(timelineWords(project), settings.width, settings.height) : []),
     [project.clips, project.analysis, settings.captions, settings.width, settings.height], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const caption = captionAt(captionList, time);
+  const template = templateFor(settings);
+  const title = titleText(project);
+  const placed = useMemo(() => (template && template !== "film" ? resolve(project) : []), [project.clips, project.graphics, template]); // eslint-disable-line react-hooks/exhaustive-deps
+  const end = template ? endText(settings, template, title) : "";
+  const titleWin = template === "film" ? [0.4, Math.min(total - 0.2, 4.4)] : template === "clean" ? [0.15, Math.min(total - 0.2, 3.2)] : [0.15, Math.min(total - 0.2, 2.8)];
+  const bar = Math.max(0, (settings.height - settings.width / 2.39) / 2 / settings.height) * 100;
+  const underEnd = !!(template && template !== "film" && end && total >= 6 && time >= total - END_LEN);
+  const caption = underEnd ? null : captionAt(captionList, time);
   const vertical = settings.width <= settings.height * 1.1;
   const transform = zoomTransform(current, current ? sources[current.clip.sourceId] : undefined, settings.width, settings.height, time);
   return (
@@ -185,8 +195,31 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
             preload="auto"
           />
         ) : null}
-        {project.clips.length > 0 && time >= TITLE_START && time < TITLE_END && titleText(project) && (
-          <div className={`preview-title${vertical ? " vertical" : ""}`}><span>{titleText(project)}</span></div>
+        {project.clips.length > 0 && !template && time >= TITLE_START && time < TITLE_END && title && (
+          <div className={`preview-title${vertical ? " vertical" : ""}`}><span>{title}</span></div>
+        )}
+        {project.clips.length > 0 && template && (
+          <div className={`gfx gfx-${template}${vertical ? " vertical" : ""}`}>
+            {letterboxOn(settings) && <><div className="gfx-bar top" style={{ height: `${bar}%` }} /><div className="gfx-bar bottom" style={{ height: `${bar}%` }} /></>}
+            {title && time >= titleWin[0] && time < titleWin[1] && (
+              <div className="gfx-title" style={template === "film" && settings.titleColor ? { color: settings.titleColor } : undefined}>
+                <span>{template === "clean" ? title : title.toUpperCase()}</span>
+                {settings.titleSub ? <small>{settings.titleSub}</small> : null}
+              </div>
+            )}
+            {placed.filter((g) => time >= g.start && time < g.end).map((g) =>
+              g.type === "lower" ? (
+                <div key={`l${g.start}`} className="gfx-lower"><b>{g.text}</b>{g.sub ? <i>{g.sub}</i> : null}</div>
+              ) : (
+                <div key={`p${g.start}`} className="gfx-pop"><span>{g.text}</span></div>
+              ))}
+            {end && total >= 6 && time >= total - END_LEN && (
+              <div className="gfx-end" style={template === "film" && settings.titleColor ? { color: settings.titleColor } : undefined}>
+                <span>{template === "clean" ? end : end.toUpperCase()}</span>
+                {template !== "film" && title && end !== title ? <small>{title}</small> : null}
+              </div>
+            )}
+          </div>
         )}
         {caption && (
           <div className={`preview-captions${vertical ? " vertical" : ""}`}>

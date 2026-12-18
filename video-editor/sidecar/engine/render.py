@@ -19,7 +19,7 @@ import tempfile
 
 import math
 
-from . import assets, captions, events, ffmpeg, styles
+from . import graphics, assets, captions, events, ffmpeg, styles
 
 AUDIO_FMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
@@ -159,8 +159,9 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
     vf = [f"lut3d=file={ffmpeg.escape_filter_path(lut['path'])}:interp=tetrahedral"] if lut and lut.get("path") else []
     if ends > 0:
         vf += [f"fade=t=in:d={ends:.3f}", f"fade=t=out:st={total - ends:.3f}:d={ends:.3f}"]
+    vf += graphics.video_filters(settings, width, height)  # film grain and letterbox, under the text
     want_captions = bool(settings.get("captions", True))
-    if workdir and (want_captions or captions.title_text(project)):
+    if workdir and (want_captions or captions.title_text(project) or graphics.template_for(settings)):
         made = captions.prepare(project, width, height, (width, height), workdir, want_captions, total)
         if made:
             vf.append(f"subtitles=filename={ffmpeg.escape_filter_path(made[0])}:fontsdir={ffmpeg.escape_filter_path(made[1])}")

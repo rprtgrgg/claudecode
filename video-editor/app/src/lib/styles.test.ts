@@ -19,7 +19,7 @@ describe("style presets", () => {
       expect(patch.stylePreset).toBe(style.id);
     }
     const cinematic = manifest.styles.find((s) => s.id === "cinematic")!;
-    expect(styleSettings(manifest, cinematic)).toMatchObject({ colorPreset: "teal-orange", beatEvery: 4, musicId: "placeholder-cinematic" });
+    expect(styleSettings(manifest, cinematic)).toMatchObject({ colorPreset: "night-film", beatEvery: 4, musicId: "placeholder-cinematic", graphics: "film", letterbox: true });
   });
 
   it("apply a transition to every cut but the first, and a cut clears them", () => {

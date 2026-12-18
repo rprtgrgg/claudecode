@@ -27,8 +27,9 @@ def layout_limits(width: int, height: int) -> tuple[int, int]:
     return (3, 16) if width <= height * 1.1 else (5, 30)
 
 
-def timeline_words(project: dict) -> list[dict]:
-    """Every spoken word on the timeline, in timeline seconds."""
+def timeline_words(project: dict, with_clip: bool = False) -> list[dict]:
+    """Every spoken word on the timeline, in timeline seconds (with_clip: also the clip id and
+    the time into that clip, for graphics anchored to a clip)."""
     analysis = project.get("analysis") or {}
     out: list[dict] = []
     t0 = 0.0
@@ -54,6 +55,7 @@ def timeline_words(project: dict) -> list[dict]:
                         "word": text,
                         "start": round(t0 + max(0.0, w["start"] - clip["in"]), 3),
                         "end": round(t0 + min(dur, w["end"] - clip["in"]), 3),
+                        **({"clipId": clip["id"], "at": round(max(0.0, w["start"] - clip["in"]), 3)} if with_clip else {}),
                     })
         t0 += dur
         previous = shown
@@ -125,13 +127,21 @@ def _title_event(title: str, total: float | None) -> str:
     return f"Dialogue: 1,{_ts(TITLE_START)},{_ts(end)},Title,,0,0,0,,{{\\fad(250,400)}}{_esc(title)}"
 
 
-def to_ass(cue_list: list[dict], width: int, height: int, font: str, title: str = "", total: float | None = None) -> str:
-    """An ASS subtitle script: one event per word, with that word highlighted, and an optional
-    title card (white on a dark box, top centre) over the first seconds."""
+def to_ass(cue_list: list[dict], width: int, height: int, font: str, title: str = "", total: float | None = None,
+           caption_style: str = "clean", extra_styles: list[str] | None = None,
+           extra_events: list[str] | None = None, margin_bottom: float | None = None,
+           cut_after: float | None = None) -> str:
+    """An ASS subtitle script: one event per word, with that word highlighted, an optional plain
+    title card (used when motion graphics are off) and any motion-graphics styles and events.
+
+    caption_style: "clean" (gold highlight), "bold" (upper case, the spoken word pops in gold)
+    or "film" (small and quiet, no highlight)."""
     vertical = width <= height * 1.1
     size = round((width * 0.09) if vertical else (height * 0.085))
+    if caption_style == "film":
+        size = round(size * 0.62)
     outline = max(2, round(size * 0.09))
-    margin_v = round(height * (0.22 if vertical else 0.10))
+    margin_v = round(height * (0.22 if vertical else 0.10)) if margin_bottom is None else round(margin_bottom)
     margin_h = round(width * 0.06)
     head = (
         "[Script Info]\nScriptType: v4.00+\n"
@@ -143,22 +153,42 @@ def to_ass(cue_list: list[dict], width: int, height: int, font: str, title: str 
         f"{outline},{max(1, outline // 2)},2,{margin_h},{margin_h},{margin_v},1\n"
         # BorderStyle 3: an opaque box in OutlineColour (here 38% see-through black) behind the title.
         f"Style: Title,{font},{round(size * 1.15)},&H00FFFFFF,&H00FFFFFF,&H60000000,&H60000000,-1,0,0,0,100,100,0,0,3,"
-        f"{max(8, round(size * 0.28))},0,8,{margin_h},{margin_h},{round(height * 0.09)},1\n\n"
-        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        f"{max(8, round(size * 0.28))},0,8,{margin_h},{margin_h},{round(height * 0.09)},1\n"
+        + "".join(line + "\n" for line in (extra_styles or []))
+        + "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     events = [_title_event(title, total)] if title else []
+    events += extra_events or []
     for cue in cue_list:
         ws = cue["words"]
         for i, w in enumerate(ws):
             start = cue["start"] if i == 0 else w["start"]
             end = ws[i + 1]["start"] if i + 1 < len(ws) else cue["end"]
+            if caption_style == "film":
+                if i > 0:
+                    continue  # one quiet event per line, no word highlight
+                end = cue["end"]
+            if cut_after is not None:  # no captions under the end card
+                if start >= cut_after:
+                    continue
+                end = min(end, cut_after)
             if end - start < 0.01:
                 continue
-            text = " ".join(
-                f"{{\\c{HIGHLIGHT}\\fscx108\\fscy108}}{_esc(x['word'])}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}"
-                if j == i else _esc(x["word"])
-                for j, x in enumerate(ws)
-            )
+            if caption_style == "film":
+                text = _esc(" ".join(x["word"] for x in ws))
+            elif caption_style == "bold":
+                text = " ".join(
+                    f"{{\\c{HIGHLIGHT}\\fscx80\\fscy80\\t(0,90,\\fscx118\\fscy118)\\t(90,170,\\fscx110\\fscy110)}}"
+                    f"{_esc(x['word'].upper())}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}"
+                    if j == i else _esc(x["word"].upper())
+                    for j, x in enumerate(ws)
+                )
+            else:
+                text = " ".join(
+                    f"{{\\c{HIGHLIGHT}\\fscx108\\fscy108}}{_esc(x['word'])}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}"
+                    if j == i else _esc(x["word"])
+                    for j, x in enumerate(ws)
+                )
             events.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Caption,,0,0,0,,{text}")
     return head + "\n".join(events) + "\n"
 
@@ -175,10 +205,22 @@ _FONT_CANDIDATES = {
 }
 
 
-def find_font() -> tuple[str, str] | None:
-    """(font file, family) of a bold system font, or None."""
+# Serif system fonts for the film titles.
+_SERIF_CANDIDATES = {
+    "win32": [("times.ttf", "Times New Roman"), ("georgia.ttf", "Georgia"), ("cambria.ttc", "Cambria")],
+    "darwin": [("/System/Library/Fonts/Supplemental/Times New Roman.ttf", "Times New Roman"),
+               ("/System/Library/Fonts/Supplemental/Georgia.ttf", "Georgia"),
+               ("/Library/Fonts/Georgia.ttf", "Georgia")],
+    "linux": [("/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf", "Liberation Serif"),
+              ("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", "DejaVu Serif")],
+}
+
+
+def find_font(kind: str = "sans") -> tuple[str, str] | None:
+    """(font file, family) of a bold sans (or, with kind="serif", a serif) system font, or None."""
     windir = os.environ.get("WINDIR") or os.environ.get("SystemRoot") or "C:\\Windows"
-    for file, family in _FONT_CANDIDATES.get(sys.platform if sys.platform in _FONT_CANDIDATES else "linux", []):
+    table = _SERIF_CANDIDATES if kind == "serif" else _FONT_CANDIDATES
+    for file, family in table.get(sys.platform if sys.platform in table else "linux", []):
         path = os.path.join(windir, "Fonts", file) if sys.platform == "win32" else file
         if os.path.exists(path):
             return path, family
@@ -189,18 +231,37 @@ def prepare(project: dict, width: int, height: int, play_res: tuple[int, int], w
             with_captions: bool = True, total: float | None = None) -> tuple[str, str] | None:
     """Write the ASS file (captions and/or title card) and a one-font folder into workdir.
     Returns (ass path, fonts dir), or None when there is nothing to show or no usable font."""
+    from . import graphics
+
+    settings = project.get("settings") or {}
+    template = graphics.template_for(settings)
     words = timeline_words(project) if with_captions else []
     title = title_text(project)
-    if not words and not title:
+    pw, ph = play_res
+    length = total or sum(c["out"] - c["in"] for c in project.get("clips", []))
+    extra = graphics.events(project, pw, ph, length, title)
+    end_card = template and graphics.counts(project, template, title, length)["endCard"]
+    if not words and not title and not extra:
         return None
     font = find_font()
     if font is None:
         return None
+    serif = find_font("serif") or font
     fonts_dir = os.path.join(workdir, "fonts")
     os.makedirs(fonts_dir, exist_ok=True)
-    shutil.copy(font[0], os.path.join(fonts_dir, os.path.basename(font[0])))
-    pw, ph = play_res
+    for path in {font[0], serif[0]}:
+        shutil.copy(path, os.path.join(fonts_dir, os.path.basename(path)))
+    margin = None
+    if graphics._letterbox_on(settings) and ph < pw:
+        margin = graphics.letterbox_bar(pw, ph) + ph * 0.04
     ass = os.path.join(workdir, "captions.ass")
     with open(ass, "w", encoding="utf-8") as f:
-        f.write(to_ass(cues(words, pw, ph) if words else [], pw, ph, font[1], title, total))
+        f.write(to_ass(
+            cues(words, pw, ph) if words else [], pw, ph, font[1],
+            "" if template else title, total,
+            caption_style=template or "clean",
+            extra_styles=graphics.styles(pw, ph, font[1], serif[1]) if template else None,
+            extra_events=extra, margin_bottom=margin,
+            cut_after=(length - graphics.END_LEN) if end_card and template != "film" else None,
+        ))
     return ass, fonts_dir

@@ -82,6 +82,18 @@ PRESETS = {
         "description": "Lifted blacks, soft highlights, muted colour",
         "fn": lambda c: saturate(lift_gain(s_curve(c, 0.2), [0.07, 0.06, 0.05], [0.95, 0.94, 0.9]), 0.82),
     },
+    "night-film": {
+        "name": "Night Film",
+        "description": "Moody short-film look: teal-green shadows, warm practical lights, soft contrast",
+        "fn": lambda c: saturate(lift_gain(s_curve(split_tone(c, [0.30, 0.52, 0.50], [0.70, 0.55, 0.38], 0.55), 0.15),
+                                           [0.035, 0.045, 0.045], [0.96, 0.95, 0.9]), 0.8),
+    },
+    "travel-film": {
+        "name": "Travel Film",
+        "description": "Warm film tones, deep blues, soft blacks",
+        "fn": lambda c: saturate(lift_gain(s_curve(split_tone(c, [0.33, 0.45, 0.62], [0.72, 0.56, 0.36], 0.45), 0.25),
+                                           [0.03, 0.03, 0.035], [0.98, 0.96, 0.92]), 0.95),
+    },
     "mono": {
         "name": "Mono",
         "description": "Contrasty black and white",

@@ -15,7 +15,7 @@ import time
 
 import numpy as np
 
-from . import assets, captions, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe, zoom
+from . import assets, captions, graphics, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe, zoom
 
 LEVELS_FPS = 30.0
 
@@ -213,6 +213,7 @@ def autoedit(project_path: str) -> dict:
     stages.report("polish", 1.0, "Done", per_source=False)
 
     project["clips"] = clips
+    project["graphics"] = graphics.plan(project)  # name/step labels and pop-ups from the words
     summary = summarize(project, clips, picked, all_candidates, settings)
     for line in summary["lines"]:
         events.log(line)
@@ -291,7 +292,26 @@ def summarize(project: dict, clips: list[dict], picked: dict, all_candidates: li
         out.append(f"Captions: {_n(len(words), 'word')} in {_n(lines_n, 'line')}.")
     elif settings.get("captions", True) and words and not font:
         out.append("No captions: no bold font was found on this computer.")
-    if title and font:
+    template = graphics.template_for(settings)
+    g = graphics.counts(project, template, title, length)
+    counts["graphics"] = g
+    if template and font:
+        parts = []
+        if g["title"]:
+            parts.append(f'title "{title}"')
+        if g["lowerThirds"]:
+            parts.append(_n(g["lowerThirds"], "name/step label"))
+        if g["popups"]:
+            parts.append(_n(g["popups"], "pop-up"))
+        if g["letterbox"]:
+            parts.append("letterbox")
+        if g["grain"]:
+            parts.append("film grain")
+        if g["endCard"]:
+            parts.append("end card")
+        if parts:
+            out.append(f"Motion graphics ({template.capitalize()}): " + ", ".join(parts) + ".")
+    elif title and font:
         out.append(f'Title card: "{title}".')
     if music.get("name"):
         out.append(f"Music: {music['name']}" + (", cuts on the beat." if counts["beatSync"] else "."))

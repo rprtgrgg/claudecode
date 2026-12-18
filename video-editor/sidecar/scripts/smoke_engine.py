@@ -128,6 +128,21 @@ def main() -> int:
             sys.exit("render wrote no video")
         if any("caption" in w.lower() for w in WARNINGS):
             sys.exit("captions could not be burned in")
+        if not any(l.startswith("Motion graphics") for l in lines):
+            sys.exit("no motion graphics were made")
+        # The film look too: serif title, letterbox bars and grain.
+        saved["settings"].update({"graphics": "film", "letterbox": True, "grain": True, "titleColor": "#F2D21B",
+                                  "titleSub": "Sample Street"})
+        with open(proj, "w", encoding="utf-8") as f:
+            json.dump(saved, f)
+        film = os.path.join(tmp, "film.mp4")
+        run([a.engine, "render", "--project", proj, "--out", film], env)
+        size = os.path.getsize(film) if os.path.exists(film) else 0
+        print(f"film render: {size} bytes", flush=True)
+        if size < 1000:
+            sys.exit("film-look render wrote no video")
+        if any("caption" in w.lower() or "title" in w.lower() for w in WARNINGS):
+            sys.exit("the film title could not be drawn")
     print("Engine smoke test passed.")
     return 0
 

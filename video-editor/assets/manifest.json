@@ -43,6 +43,20 @@
       "license": "Original work of this project"
     },
     {
+      "id": "night-film",
+      "name": "Night Film",
+      "description": "Moody short-film look: teal-green shadows, warm practical lights, soft contrast",
+      "file": "luts/night-film.cube",
+      "license": "Original work of this project"
+    },
+    {
+      "id": "travel-film",
+      "name": "Travel Film",
+      "description": "Warm film tones, deep blues, soft blacks",
+      "file": "luts/travel-film.cube",
+      "license": "Original work of this project"
+    },
+    {
       "id": "mono",
       "name": "Mono",
       "description": "Contrasty black and white",

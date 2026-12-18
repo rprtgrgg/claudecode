@@ -52,6 +52,19 @@ timeline before export.
   - **Sound levelling:** speech is normalised to -16 LUFS (FFmpeg loudnorm) before the music mix.
   - Defaults lean punchy (tight pause cuts, punchy zooms, captions, title, cold open on the
     strongest line); Tutorial, Cinematic and Travel keep filmed order.
+- **Motion graphics** (`graphics.py`, offline): drawn by libass from the same ASS script as the
+  captions (animation tags, vector shapes) plus FFmpeg grain/letterbox, so nothing extra ships.
+  Three looks, picked by the style or in the Inspector:
+  - *Film* (Cinematic, Travel), modelled on short-film and travel-film references: a centred serif
+    title whose letter spacing slowly opens, an optional second line, an end title, 2.39:1
+    letterbox, film grain, Night Film / Travel Film grades, hard cuts on the bar or every 2 beats.
+  - *Clean* (Storytelling, Tutorial): title with an accent line, name and step labels on a dark
+    box, numbers called out, a calm end card.
+  - *Bold* (Upbeat, Vlog, default): title that pops in on a gold box, sliding name/step labels,
+    numbers and strong words that pop up on a star burst, bouncy upper-case captions, a "Thanks for
+    watching" end card.
+  The auto-edit places name labels ("I'm Sam Tester…"), step labels ("Step 2, …") and pop-ups
+  from the transcript, anchored to clips so they follow reordering. The preview approximates them.
 - **Auto-edit summary:** after each run the app lists what it did ("Removed 7 'um's, 2 repeated
   takes… Added 9 zooms… Captions: 84 words") and any problem, such as speech recognition failing
   (no model download), so a plain-looking edit always says why. A failed transcription is retried

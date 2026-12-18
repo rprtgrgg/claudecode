@@ -1,6 +1,7 @@
 import { BEAT_GRID, TRANSITIONS, isCut } from "../lib/styles";
 import { titleText } from "../lib/captions";
-import type { Clip, Manifest, Project, Settings, TightenMode, Transition, TransitionType, Zoom, ZoomLevel } from "../lib/types";
+import { templateFor } from "../lib/graphics";
+import type { Clip, GraphicsLook, Manifest, Project, Settings, TightenMode, Transition, TransitionType, Zoom, ZoomLevel } from "../lib/types";
 
 const FORMATS = [
   { label: "Landscape 1080p (16:9)", w: 1920, h: 1080 },
@@ -152,21 +153,60 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
           </select>
         </label>
         <label className="check">
+          <input type="checkbox" checked={s.levelAudio ?? true} onChange={(e) => onSettings({ levelAudio: e.target.checked })} />
+          Even out the sound (quiet and loud bits)
+        </label>
+        <p className="hint">Captions update straight away. Zooms and pause cutting apply the next time you run the auto-edit.</p>
+      </section>
+
+      <section>
+        <h3>Motion graphics</h3>
+        <label className="field">
+          <span>Look</span>
+          <select value={s.graphics ?? "auto"} onChange={(e) => onSettings({ graphics: e.target.value as GraphicsLook })}>
+            <option value="auto">Match the style{templateFor({ ...s, graphics: "auto" }) ? ` (${templateFor({ ...s, graphics: "auto" })})` : ""}</option>
+            <option value="film">Film: serif titles, letterbox, grain</option>
+            <option value="clean">Clean: tidy titles and labels</option>
+            <option value="bold">Bold: pop-ups, bouncy captions</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+        <label className="check">
           <input type="checkbox" checked={s.titleCard ?? true} onChange={(e) => onSettings({ titleCard: e.target.checked })} />
           Title at the start
         </label>
         {(s.titleCard ?? true) && (
+          <>
+            <label className="field">
+              <span>Title</span>
+              <input type="text" value={s.titleText ?? ""} placeholder={titleText({ ...project, settings: { ...s, titleText: "" } }) || "Type a title"}
+                onChange={(e) => onSettings({ titleText: e.target.value })} />
+            </label>
+            <label className="field">
+              <span>Second line (optional)</span>
+              <input type="text" value={s.titleSub ?? ""} placeholder="e.g. a place or a date" onChange={(e) => onSettings({ titleSub: e.target.value })} />
+            </label>
+          </>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={s.endCard ?? true} onChange={(e) => onSettings({ endCard: e.target.checked })} />
+          End card
+        </label>
+        {(s.endCard ?? true) && (
           <label className="field">
-            <span>Title text</span>
-            <input type="text" value={s.titleText ?? ""} placeholder={titleText({ ...project, settings: { ...s, titleText: "" } }) || "Type a title"}
-              onChange={(e) => onSettings({ titleText: e.target.value })} />
+            <span>End card text</span>
+            <input type="text" value={s.endText ?? ""} placeholder={templateFor(s) === "film" ? "The title" : "Thanks for watching"} onChange={(e) => onSettings({ endText: e.target.value })} />
           </label>
         )}
         <label className="check">
-          <input type="checkbox" checked={s.levelAudio ?? true} onChange={(e) => onSettings({ levelAudio: e.target.checked })} />
-          Even out the sound (quiet and loud bits)
+          <input type="checkbox" checked={!!s.letterbox} onChange={(e) => onSettings({ letterbox: e.target.checked })} />
+          Letterbox (wide film bars)
         </label>
-        <p className="hint">Captions and the title update straight away. Zooms and pause cutting apply the next time you run the auto-edit.</p>
+        <label className="check">
+          <input type="checkbox" checked={!!s.grain} onChange={(e) => onSettings({ grain: e.target.checked })} />
+          Film grain (on export)
+        </label>
+        <p className="hint">Name and step labels and pop-up words are placed from the speech by the auto-edit. Titles and the end card update straight away.</p>
       </section>
 
       <section>

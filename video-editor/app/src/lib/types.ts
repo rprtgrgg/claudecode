@@ -74,6 +74,24 @@ export interface Settings {
   levelAudio: boolean; // even out speech loudness on export
   titleCard: boolean; // a title over the first seconds
   titleText: string; // empty = project name, else a tidy file name
+  titleSub?: string; // a second, smaller title line
+  titleColor?: string; // film titles, "#RRGGBB"
+  graphics?: GraphicsLook; // motion graphics: auto = by style
+  endCard?: boolean;
+  endText?: string; // empty = "Thanks for watching" (film: the title)
+  letterbox?: boolean; // 2.39:1 bars
+  grain?: boolean; // film grain
+}
+
+export type GraphicsLook = "auto" | "off" | "film" | "clean" | "bold";
+
+export interface GraphicItem {
+  type: "lower" | "pop"; // name/step label, or a pop-up word
+  clipId: string; // anchored to a clip, so it moves with it
+  at: number; // seconds into that clip
+  dur: number;
+  text: string;
+  sub?: string;
 }
 
 export interface Music {
@@ -118,6 +136,7 @@ export interface Project {
   clips: Clip[];
   music: Music | null;
   draft: Draft | null;
+  graphics?: GraphicItem[];
   analysis: Record<string, { scenes: number[]; keep: [number, number][]; transcript: TranscriptSegment[]; speech?: "ok" | "none" | "no-audio" | "failed"; speechError?: string | null }>;
 }
 
@@ -197,6 +216,13 @@ export const DEFAULT_SETTINGS: Settings = {
   levelAudio: true,
   titleCard: true,
   titleText: "",
+  titleSub: "",
+  titleColor: "",
+  graphics: "auto",
+  endCard: true,
+  endText: "",
+  letterbox: false,
+  grain: false,
 };
 
 export function emptyProject(id: string): Project {

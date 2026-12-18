@@ -1,15 +1,15 @@
 {
-  "_readme": "Style presets. 'settings' is merged into the project's settings when a user picks the style (they can change any of it afterwards). 'musicMood' picks the first music track tagged with that mood. 'picking' guides which clips the auto-edit chooses: 'brief' goes to Claude; the weights, 'maxPerShot' and 'order' drive the offline picker. Transition types: cut, dissolve, fadeblack, fadewhite, slideleft, wipeleft, smoothleft. Polish: 'tightenSpeech' (off|natural|tight) cuts pauses and filler words inside speech; 'zoom' (off|subtle|punchy) adds punch-ins on jump cuts and slow push-ins; 'captions' burns in word-by-word captions.",
+  "_readme": "Style presets. 'settings' is merged into the project's settings when a user picks the style (they can change any of it afterwards). 'musicMood' picks the first music track tagged with that mood. 'picking' guides which clips the auto-edit chooses: 'brief' goes to Claude; the weights, 'maxPerShot' and 'order' drive the offline picker. Transition types: cut, dissolve, fadeblack, fadewhite, slideleft, wipeleft, smoothleft. Polish: 'tightenSpeech' (off|natural|tight) cuts pauses and filler words inside speech; 'zoom' (off|subtle|punchy) adds punch-ins on jump cuts and slow push-ins; 'captions' burns in word-by-word captions. Motion graphics: 'graphics' (auto|off|film|clean|bold) picks the title, label, pop-up and end-card designs; 'letterbox' and 'grain' give the film look; 'titleColor' tints film titles.",
   "version": 1,
   "styles": [
     {
       "id": "cinematic",
       "name": "Cinematic",
       "tagline": "Slow, moody, visual",
-      "description": "Longer shots, cuts on the bar, soft dissolves and a filmic teal-and-orange grade. Favours striking visuals over talk.",
+      "description": "Short-film look: wide letterbox, moody night grade, film grain, hard cuts on the bar and a quiet serif title. Favours striking visuals over talk.",
       "musicMood": "cinematic",
       "settings": {
-        "colorPreset": "teal-orange",
+        "colorPreset": "night-film",
         "musicVolume": 0.5,
         "ducking": true,
         "beatSync": true,
@@ -17,11 +17,15 @@
         "minClip": 2.5,
         "maxClip": 7,
         "silenceMargin": 0.4,
-        "transition": { "type": "dissolve", "duration": 0.8 },
+        "transition": { "type": "cut", "duration": 0 },
         "fadeEnds": true,
         "tightenSpeech": "natural",
         "zoom": "subtle",
-        "captions": true
+        "captions": false,
+        "graphics": "film",
+        "letterbox": true,
+        "grain": true,
+        "titleColor": "#F4EFE6"
       },
       "picking": {
         "brief": "Cinematic mood piece. Prefer visually striking, steady shots and b-roll; let shots breathe. Use only the strongest, most evocative lines of speech, sparingly. Open on an establishing image and end on a quiet, resolved moment.",
@@ -52,7 +56,8 @@
         "fadeEnds": true,
         "tightenSpeech": "natural",
         "zoom": "punchy",
-        "captions": true
+        "captions": true,
+        "graphics": "clean"
       },
       "picking": {
         "brief": "Storytelling edit. Build a clear narrative arc: set-up, turning point, resolution. Keep complete thoughts and the speaker's best takes, in an order that makes the story easy to follow. Use b-roll only to bridge ideas.",
@@ -82,7 +87,8 @@
         "fadeEnds": false,
         "tightenSpeech": "tight",
         "zoom": "punchy",
-        "captions": true
+        "captions": true,
+        "graphics": "bold"
       },
       "picking": {
         "brief": "High-energy social edit. Hook in the first two seconds with the most exciting moment. Keep it fast: short, lively clips, big reactions, movement, laughs. Cut anything slow.",
@@ -97,10 +103,10 @@
       "id": "travel",
       "name": "Travel",
       "tagline": "Bright montage of places",
-      "description": "A warm, bright montage that moves from place to place, with slide transitions cut every two beats and feel-good music.",
+      "description": "Travel-film look: a warm film grade with deep blues, grain, hard cuts every two beats and a big serif title (type a second line such as the place).",
       "musicMood": "travel",
       "settings": {
-        "colorPreset": "warm",
+        "colorPreset": "travel-film",
         "musicVolume": 0.6,
         "ducking": true,
         "beatSync": true,
@@ -108,11 +114,15 @@
         "minClip": 1.5,
         "maxClip": 4,
         "silenceMargin": 0.2,
-        "transition": { "type": "slideleft", "duration": 0.35 },
+        "transition": { "type": "cut", "duration": 0 },
         "fadeEnds": true,
         "tightenSpeech": "natural",
         "zoom": "punchy",
-        "captions": true
+        "captions": false,
+        "graphics": "film",
+        "letterbox": false,
+        "grain": true,
+        "titleColor": "#F2D21B"
       },
       "picking": {
         "brief": "Travel montage. Show as many different places and moments as possible, one good shot of each. Favour scenery, movement and people enjoying themselves. Keep speech only for short reactions or a line that sets the scene. Follow the trip in order.",
@@ -143,7 +153,8 @@
         "fadeEnds": false,
         "tightenSpeech": "tight",
         "zoom": "punchy",
-        "captions": true
+        "captions": true,
+        "graphics": "bold"
       },
       "picking": {
         "brief": "Personal vlog. Keep the speaker's personality, jokes and honest moments; cut false starts, repeats and rambling. Chronological, conversational, with b-roll as quick cutaways.",
@@ -174,7 +185,8 @@
         "fadeEnds": false,
         "tightenSpeech": "natural",
         "zoom": "subtle",
-        "captions": true
+        "captions": true,
+        "graphics": "clean"
       },
       "picking": {
         "brief": "Tutorial or explainer. Keep every instructional step, in the original order, with each explanation complete. Remove tangents, repeated attempts (keep the clean one) and filler. Do not reorder steps.",

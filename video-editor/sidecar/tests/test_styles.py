@@ -44,7 +44,7 @@ def test_apply_keeps_unrelated_settings():
     base = {**project_mod.DEFAULT_SETTINGS, "targetDuration": 42, "style": "keep the jokes", "width": 1080}
     out = styles.apply(base, "cinematic")
     assert (out["targetDuration"], out["style"], out["width"]) == (42, "keep the jokes", 1080)
-    assert out["colorPreset"] == "teal-orange" and out["musicId"] == "placeholder-cinematic"
+    assert out["colorPreset"] == "night-film" and out["musicId"] == "placeholder-cinematic"
     with pytest.raises(ValueError):
         styles.apply(base, "nope")
 
@@ -155,7 +155,8 @@ def shots(tmp_path):
 def test_transitions_keep_timing_and_blend(shots, tmp_path):
     proj = {
         "sources": [shots],
-        "settings": {**project_mod.DEFAULT_SETTINGS, "width": 160, "height": 90, "colorPreset": None},
+        "settings": {**project_mod.DEFAULT_SETTINGS, "width": 160, "height": 90, "colorPreset": None,
+                     "graphics": "off", "titleCard": False},  # pixel colours are checked below
         "clips": [
             {"id": "a", "sourceId": "s", "in": 0.5, "out": 2.5},  # red
             {"id": "b", "sourceId": "s", "in": 3.5, "out": 5.5, "transition": {"type": "dissolve", "duration": 0.6}},  # green
@@ -218,9 +219,11 @@ def test_autoedit_follows_the_style(style_id, tmp_path, monkeypatch):
         assert all("transition" not in c for c in clips)
         assert max(durs) <= settings["maxClip"] + 0.4  # pacing, plus a beat-sync nudge
         assert len(clips) >= 4
-    else:
-        assert all(c["transition"]["type"] == "dissolve" for c in clips[1:])
+    else:  # film look: hard cuts on the bar, letterbox and grain, no pop-ups
+        assert all("transition" not in c for c in clips)
         assert min(durs) >= settings["minClip"] - 1.0
+        assert settings["graphics"] == "film" and settings["letterbox"] and settings["grain"]
+        assert not any(g["type"] == "pop" for g in proj.get("graphics") or [])
     out = str(work / "out.mp4")
     render.render(project_mod.load(str(path)), out, quality="preview")
     assert _duration(out) == pytest.approx(project_mod.timeline_duration(proj), abs=0.15)

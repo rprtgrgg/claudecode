@@ -54,6 +54,14 @@ DEFAULT_SETTINGS = {
     "levelAudio": True,  # even out speech loudness (EBU R128, -16 LUFS) on export
     "titleCard": True,  # show a title over the first seconds
     "titleText": "",  # empty: the project name, else a tidy version of the file name
+    "titleSub": "",  # a second, smaller title line (place, date...)
+    "titleColor": "",  # film titles: "#RRGGBB", empty = white
+    # Motion graphics (graphics.py): auto = by style (film / clean / bold), or one of those, or off.
+    "graphics": "auto",
+    "endCard": True,
+    "endText": "",  # empty: "Thanks for watching" (film: the title)
+    "letterbox": False,  # 2.39:1 bars (film look)
+    "grain": False,  # film grain
 }
 
 
