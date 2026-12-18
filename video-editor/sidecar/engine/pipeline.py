@@ -15,7 +15,7 @@ import time
 
 import numpy as np
 
-from . import assets, beats, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe
+from . import assets, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe
 
 LEVELS_FPS = 30.0
 
@@ -102,7 +102,7 @@ def analyse_source(
 
 def dead_air(src: dict, levels: np.ndarray, settings: dict) -> list[tuple[float, float]]:
     """What to keep after removing dead air, with the current threshold and padding."""
-    external = os.environ.get("AIVE_AUTO_EDITOR")
+    external = paths.plain(os.environ.get("AIVE_AUTO_EDITOR"))
     if not src.get("hasAudio"):
         keep = [(0.0, src["duration"])]  # nothing to judge silence by: keep it all
     elif external:

@@ -19,6 +19,8 @@ from typing import Callable
 
 import numpy as np
 
+from . import paths
+
 # On Windows, don't flash a console window for every child process.
 _NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
@@ -28,14 +30,14 @@ class FFmpegError(RuntimeError):
 
 
 def ffmpeg_bin() -> str:
-    path = os.environ.get("AIVE_FFMPEG") or shutil.which("ffmpeg")
+    path = paths.plain(os.environ.get("AIVE_FFMPEG")) or shutil.which("ffmpeg")
     if not path:
         raise FFmpegError("FFmpeg was not found. Set AIVE_FFMPEG or install ffmpeg.")
     return path
 
 
 def ffprobe_bin() -> str:
-    path = os.environ.get("AIVE_FFPROBE") or shutil.which("ffprobe")
+    path = paths.plain(os.environ.get("AIVE_FFPROBE")) or shutil.which("ffprobe")
     if not path:
         raise FFmpegError("ffprobe was not found. Set AIVE_FFPROBE or install ffmpeg.")
     return path

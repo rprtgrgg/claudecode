@@ -21,6 +21,8 @@ import json
 import os
 import tempfile
 
+from . import paths
+
 DEFAULT_SETTINGS = {
     "width": 1920,
     "height": 1080,
@@ -58,6 +60,13 @@ def load(path: str) -> dict:
     project.setdefault("draft", None)
     project.setdefault("analysis", {})
     project["settings"] = {**DEFAULT_SETTINGS, **(project.get("settings") or {})}
+    # Projects saved by older builds may hold "\\?\C:\...\assets\music/x.m4a" (WinError 123).
+    music = project.get("music")
+    if isinstance(music, dict) and music.get("path"):
+        music["path"] = paths.plain(music["path"])
+    for src in project["sources"]:
+        if str(src.get("path", "")).startswith(("\\\\?\\", "//?/")):
+            src["path"] = paths.plain(src["path"])
     return project
 
 

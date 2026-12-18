@@ -88,14 +88,16 @@ jobs:
       - name: LGPL FFmpeg
         run: sidecar/.venv/Scripts/python scripts/fetch_ffmpeg.py
 
-      - name: Smoke-test the built engine (synthetic test footage, offline)
+      - name: Smoke-test the built engine (synthetic test footage, offline, \\?\ assets path)
         run: |
           B=app/src-tauri/binaries
+          # The installed app can hand the engine "\\?\C:\...\assets" (WinError 123 regression test).
+          W=$(cygpath -w "$PWD/assets")
           sidecar/.venv/Scripts/python sidecar/scripts/smoke_engine.py \
             --engine app/src-tauri/resources/engine/engine.exe \
             --ffmpeg $B/ffmpeg-x86_64-pc-windows-msvc.exe \
             --ffprobe $B/ffprobe-x86_64-pc-windows-msvc.exe \
-            --assets assets
+            --assets "\\\\?\\$W"
 
       - name: Make spoken test audio (Windows text-to-speech)
         shell: pwsh
@@ -118,6 +120,12 @@ jobs:
       - name: App dependencies
         working-directory: video-editor/app
         run: npm ci
+
+      - name: Desktop shell tests
+        working-directory: video-editor/app
+        run: |
+          npm run build
+          cd src-tauri && cargo test --lib
 
       - name: Licence check
         run: sidecar/.venv/Scripts/python scripts/license_check.py --write

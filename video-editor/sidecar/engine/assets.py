@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import os
 
+from . import paths
+
 
 def assets_dir() -> str:
     env = os.environ.get("AIVE_ASSETS")
     if env:
-        return env
+        return paths.plain(env)
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.normpath(os.path.join(here, "..", "..", "assets"))
 
@@ -21,7 +23,7 @@ def manifest() -> dict:
     for group in ("luts", "music"):
         for item in data.get(group, []):
             if item.get("file"):
-                item["path"] = os.path.join(root, item["file"])
+                item["path"] = paths.join(root, item["file"])
     styles_path = os.path.join(root, "styles.json")
     if os.path.exists(styles_path):
         with open(styles_path, encoding="utf-8") as f:

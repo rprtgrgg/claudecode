@@ -64,7 +64,8 @@ def _is_gpu_error(exc: BaseException) -> bool:
 
 
 def _load_model(name: str, device: str | None = None):
-    models_dir = os.environ.get("AIVE_MODELS_DIR") or None
+    from . import paths
+    models_dir = paths.plain(os.environ.get("AIVE_MODELS_DIR")) or None
     offline = os.environ.get("AIVE_WHISPER_OFFLINE") == "1"
     device = device or _device()
     key = (name, models_dir or "", device)

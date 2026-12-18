@@ -80,9 +80,28 @@ fn projects_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// Windows can report the install folder as "\\?\C:\...". Such extended-length paths
+/// are not normalised by Windows, which breaks paths the engine joins onto them
+/// (WinError 123) and FFmpeg filter arguments. Return an ordinary path instead.
+fn plain(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest.to_string());
+    }
+    p
+}
+
+/// The bundled resource folder, as an ordinary path.
+fn resource_dir(app: &AppHandle) -> Option<PathBuf> {
+    app.path().resource_dir().ok().map(plain)
+}
+
 /// Bundled resource if present, else the dev checkout path.
 fn resource_or_dev(app: &AppHandle, bundled: &str, dev: PathBuf) -> PathBuf {
-    if let Ok(res) = app.path().resource_dir() {
+    if let Some(res) = resource_dir(app) {
         let p = res.join(bundled);
         if p.exists() {
             return p;
@@ -95,7 +114,7 @@ fn resource_or_dev(app: &AppHandle, bundled: &str, dev: PathBuf) -> PathBuf {
 fn tool_path(name: &str) -> String {
     let file = format!("{name}{}", exe_suffix());
     if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
+        if let Some(dir) = plain(exe).parent() {
             let p = dir.join(&file);
             if p.exists() {
                 return p.to_string_lossy().into_owned();
@@ -106,7 +125,7 @@ fn tool_path(name: &str) -> String {
 }
 
 fn engine_command(app: &AppHandle) -> Command {
-    if let Ok(res) = app.path().resource_dir() {
+    if let Some(res) = resource_dir(app) {
         let exe = res.join("engine").join(format!("engine{}", exe_suffix()));
         if exe.exists() {
             return Command::new(exe);
@@ -280,4 +299,19 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain;
+    use std::path::PathBuf;
+
+    #[test]
+    fn strips_extended_length_prefix() {
+        let p = plain(PathBuf::from(r"\\?\C:\Users\Test User\AppData\Local\AI Video Editor"));
+        assert_eq!(p, PathBuf::from(r"C:\Users\Test User\AppData\Local\AI Video Editor"));
+        let unc = plain(PathBuf::from(r"\\?\UNC\server\share\app"));
+        assert_eq!(unc, PathBuf::from(r"\\server\share\app"));
+        assert_eq!(plain(PathBuf::from("/opt/app")), PathBuf::from("/opt/app"));
+    }
 }

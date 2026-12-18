@@ -47,8 +47,13 @@ def main() -> int:
     ap.add_argument("--assets", required=True)
     ap.add_argument("--speech", help="WAV of spoken test audio: also check transcription")
     a = ap.parse_args()
-    env = {**os.environ, "AIVE_FFMPEG": a.ffmpeg, "AIVE_FFPROBE": a.ffprobe,
-           "AIVE_ASSETS": os.path.abspath(a.assets)}
+    # --assets may be given in Windows extended-length form ("\\\\?\\C:\\..."), as the app
+    # can pass it; the bundled music and LUT paths must still resolve (WinError 123).
+    assets_dir = a.assets if a.assets.startswith(("\\\\?\\", "//?/")) else os.path.abspath(a.assets)
+    env = {**os.environ, "AIVE_FFMPEG": a.ffmpeg, "AIVE_FFPROBE": a.ffprobe, "AIVE_ASSETS": assets_dir}
+    plain_assets = assets_dir[4:] if assets_dir.startswith(("\\\\?\\", "//?/")) else assets_dir
+    with open(os.path.join(plain_assets, "manifest.json"), encoding="utf-8") as f:
+        music_id = json.load(f)["music"][0]["id"]
     env.pop("ANTHROPIC_API_KEY", None)  # offline picker only
     env.pop("AIVE_WHISPER_DEVICE", None)  # exercise the shipped default (CPU)
     if not a.speech:
@@ -74,7 +79,7 @@ def main() -> int:
         with open(proj, "w", encoding="utf-8") as f:
             json.dump({"id": "smoke", "name": "Smoke test", "clips": [],
                        "settings": {"targetDuration": 8, "width": 320, "height": 180, "useClaude": False,
-                                    "whisperModel": "tiny"},
+                                    "whisperModel": "tiny", "musicId": music_id, "colorPreset": "warm"},
                        "sources": [{"id": "test-src", "path": clip, "name": "test-footage.mp4"}]}, f)
         run([a.engine, "doctor"], env)
         run([a.engine, "autoedit", "--project", proj], env)
@@ -90,6 +95,10 @@ def main() -> int:
                 sys.exit("speech recognition produced no transcript")
         if not clips:
             sys.exit("auto-edit produced no clips")
+        music = saved.get("music") or {}
+        print(f"music: {music.get('path')!r}", flush=True)
+        if not (music.get("path") and os.path.exists(music["path"])):
+            sys.exit("bundled music track was not found")
         out = os.path.join(tmp, "out.mp4")
         run([a.engine, "render", "--project", proj, "--out", out], env)
         size = os.path.getsize(out) if os.path.exists(out) else 0
