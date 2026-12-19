@@ -1,15 +1,15 @@
 // Barkada Blast - the phone side: camera, motion sensors, 3D drawing, buttons, sound.
 import * as THREE from 'three';
-import { CFG, makeCode, cleanCode } from './core.js?v=10';
-import { Session } from './session.js?v=10';
-import { loopback, relay } from './net.js?v=10';
-import { estimateShift, YawJudge } from './flow.js?v=10';
+import { CFG, makeCode, cleanCode } from './core.js?v=11';
+import { Session } from './session.js?v=11';
+import { loopback, relay } from './net.js?v=11';
+import { estimateShift, YawJudge } from './flow.js?v=11';
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const VERSION = 10;
+const VERSION = 11;
 document.getElementById('ver').textContent = `Version ${VERSION}`;
 const pid = Math.random().toString(36).slice(2, 10);
 let session = null, transport = null, mode = 'solo', roomCode = '';

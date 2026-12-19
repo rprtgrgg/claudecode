@@ -87,7 +87,7 @@ button:active{transform:scale(.97)}
 #rotate{position:fixed;inset:0;z-index:9;background:#0b0f1a;display:flex;align-items:center;justify-content:center;text-align:center;font-size:56px}
 #rotate p{font-size:18px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-.motion{color:var(--sun);white-space:normal;max-width:45vw}
+.motion{color:var(--sun);white-space:normal;max-width:27vw;font-size:12px}
 .modes{margin:4px 0 10px}
 .mode{flex:1 1 150px;min-height:56px;border-radius:12px;padding:8px 10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.25);text-align:left;font-weight:700}
 .mode small{display:block;font-weight:500;font-size:12px;color:var(--dim)}
