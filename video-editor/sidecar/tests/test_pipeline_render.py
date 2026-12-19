@@ -48,7 +48,9 @@ def test_autoedit_then_render(workspace, tmp_path):
     proj = pipeline.autoedit(str(workspace))
     a = proj["analysis"]["s1"]
     assert [round(c) for c in a["scenes"]] == [3, 6]
-    assert len(a["keep"]) == 3
+    # Nobody talks in these test clips, so quiet stretches aren't dead air: all of it stays in play.
+    assert a["speech"] == "none" and a["keep"] == [[0.0, pytest.approx(a["keep"][0][1])]]
+    assert a["keep"][0][1] > 8
     assert proj["draft"]["picker"] == "heuristic"
     assert proj["clips"], "draft should not be empty"
     assert proj["music"]["bpm"] == pytest.approx(120, abs=5)

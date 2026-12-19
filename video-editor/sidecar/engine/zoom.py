@@ -124,18 +124,24 @@ MIN_KEPT_HEIGHT = 0.75  # auto fill only if the crop keeps this much of the pict
 
 
 def framing(clips: list[dict], sources: dict[str, dict], width: int, height: int, mode: str = "auto",
-            find_face_at=face_at, visible_height: float | None = None) -> list[dict]:
+            find_face_at=face_at, visible_height: float | None = None, find_box=None) -> list[dict]:
     """How each clip fills the output frame when its shape differs (a square or wide clip in a
     vertical video, say). Sets clip["frame"]:
       {"mode": "fill", "x", "y"} - crop to fill the frame, centred on the speaker's face
       {"mode": "blur"}           - the whole picture over a blurred, darker copy of itself
-    and removes it when the shapes match or mode is "fit" (plain black bars)."""
+    and removes it when the shapes match or mode is "fit" (plain black bars).
+    find_box(src, start, end) gives the picture inside black bars burned into the footage
+    ([x, y, w, h] or None); the bars are cut off first ("box") and the rest decided on what's left."""
     out = []
     for clip in clips:
         clip = {k: v for k, v in clip.items() if k != "frame"}
         src = sources.get(clip["sourceId"], {})
-        sw, sh = float(src.get("width") or 0), float(src.get("height") or 0)
+        full_w, full_h = float(src.get("width") or 0), float(src.get("height") or 0)
+        box = find_box(src, clip["in"], clip["out"]) if (find_box and full_w and full_h and src.get("hasVideo", True)) else None
+        sw, sh = (float(box[2]), float(box[3])) if box else (full_w, full_h)
         if mode == "fit" or not src.get("hasVideo", True) or not sw or not sh or abs(sw / sh - width / height) < 0.12 * (width / height):
+            if box:
+                clip["frame"] = {"box": box}
             out.append(clip)
             continue
         # Cropping a square or tall clip into a wide (or letterboxed) frame would cut the head
@@ -143,13 +149,25 @@ def framing(clips: list[dict], sources: dict[str, dict], width: int, height: int
         fit = max(width / sw, height / sh)
         kept = min(1.0, (visible_height or height) / fit / sh)
         face = find_face_at(src, (clip["in"] + clip["out"]) / 2) if mode == "fill" or kept >= MIN_KEPT_HEIGHT else None
+        if face is not None and box:  # face is a fraction of the whole frame: make it one of the box
+            face = (min(1.0, max(0.0, (face[0] * full_w - box[0]) / sw)),
+                    min(1.0, max(0.0, (face[1] * full_h - box[1]) / sh)))
         if face is not None or mode == "fill":
             fx, fy = face or (0.5, 0.45)
             clip["frame"] = {"mode": "fill", "x": fx, "y": fy}
         else:
             clip["frame"] = {"mode": "blur"}
+        if box:
+            clip["frame"]["box"] = box
         out.append(clip)
     return out
+
+
+def _carries_on(a: dict | None, b: dict | None) -> bool:
+    """b picks up the same footage exactly where a stopped (not a tightened-speech jump cut)."""
+    return (a is not None and b is not None and a["sourceId"] == b["sourceId"]
+            and abs(b["in"] - a["out"]) < 0.05
+            and (b.get("group") is None or b.get("group") != a.get("group")))
 
 
 def plan(clips: list[dict], sources: dict[str, dict], level: str = "subtle", find_focus=focus_point) -> list[dict]:
@@ -180,6 +198,12 @@ def plan(clips: list[dict], sources: dict[str, dict], level: str = "subtle", fin
         else:
             punch, push = LEVELS[level]
         prev = out[-1] if out else None
+        nxt = clips[k + 1] if k + 1 < len(clips) else None
+        if _carries_on(prev, clip) or _carries_on(clip, nxt):
+            # The shot simply carries on across the cut: a zoom here would look random,
+            # and one just before it would snap back at the cut.
+            out.append(clip)
+            continue
         if prev is not None and _is_jump(prev, clip):
             if not (prev.get("zoom") or {}).get("type") == "punch":
                 fx, fy = focus()

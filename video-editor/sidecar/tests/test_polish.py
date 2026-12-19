@@ -163,8 +163,12 @@ def test_title_text_prefers_typed_then_project_name_then_a_tidy_file_name():
     assert cap.title_text({**base, "name": "Sample Street Market"}) == "Sample Street Market"
     assert cap.title_text({**base, "settings": {"titleText": "  My  Test Title "}}) == "My Test Title"
     assert cap.title_text({**base, "settings": {"titleCard": False}}) == ""
-    for camera in ("IMG_1234.MOV", "PXL_20261201_123.mp4", "2026-12-01 10.30.mp4", "Screen Recording 2026.mov"):
+    for camera in ("IMG_1234.MOV", "Screen Recording 2026.mov"):
         assert cap.title_text({**base, "sources": [{"name": camera}]}) == "", camera
+    # Camera / WhatsApp names with the filming date give a soft month-and-year title.
+    for dated in ("PXL_20261201_123.mp4", "2026-12-01 10.30.mp4", "VID-20261201-WA0001.mp4",
+                  "WhatsApp Video 2026-12-01 at 10.30.00.mp4"):
+        assert cap.title_text({**base, "sources": [{"name": dated}]}) == "December 2026", dated
 
 
 def test_title_card_is_in_the_subtitle_script():

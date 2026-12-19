@@ -73,6 +73,10 @@ def beat_sync(
         if b is not None and abs(b - end_t) <= tolerance:
             new_out = clip["out"] + (b - end_t)
             limit = sources.get(clip["sourceId"], {}).get("duration") or new_out
+            # Never run into footage another clip already shows (no repeated moment).
+            for other in clips:
+                if other is not clips[k] and other["sourceId"] == clip["sourceId"] and clip["in"] < other["in"] < new_out + 1e-6:
+                    limit = min(limit, other["in"])
             new_out = min(new_out, limit)
             if new_out - clip["in"] >= MIN_CLIP:
                 clip["out"] = round(new_out, 3)

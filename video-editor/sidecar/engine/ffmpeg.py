@@ -138,14 +138,19 @@ def pick_video_encoder() -> str:
     return "mpeg4"  # native, LGPL, always present; larger files
 
 
-def video_encoder_args(encoder: str, height: int, quality: str = "high") -> list[str]:
+def video_encoder_args(encoder: str, height: int, quality: str = "high", upscaled: bool = False) -> list[str]:
+    """`upscaled`: the footage is smaller than the output (a WhatsApp clip in 1080p), so extra
+    bits add no detail: cap the bitrate to keep the file a sensible size."""
     mbps = 12 if height >= 1080 else 8 if height >= 720 else 4
+    if upscaled:
+        mbps = max(3, mbps // 2)
     if quality == "preview":
         mbps = max(2, mbps // 3)
     if encoder == "libx264":
-        crf = "20" if quality == "high" else "28"
+        crf = ("21" if upscaled else "20") if quality == "high" else "28"
         preset = "medium" if quality == "high" else "veryfast"
-        return ["-c:v", "libx264", "-preset", preset, "-crf", crf]
+        return ["-c:v", "libx264", "-preset", preset, "-crf", crf,
+                "-maxrate", f"{mbps * 1.25:g}M", "-bufsize", f"{mbps * 2.5:g}M"]
     if encoder == "mpeg4":
         return ["-c:v", "mpeg4", "-q:v", "3" if quality == "high" else "6"]
     args = ["-c:v", encoder, "-b:v", f"{mbps}M", "-maxrate", f"{mbps * 2}M", "-bufsize", f"{mbps * 2}M"]

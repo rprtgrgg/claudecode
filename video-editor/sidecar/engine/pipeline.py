@@ -15,7 +15,7 @@ import time
 
 import numpy as np
 
-from . import assets, captions, explainer, graphics, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe, zoom
+from . import assets, captions, explainer, graphics, visual, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe, zoom
 
 LEVELS_FPS = 30.0
 
@@ -78,6 +78,7 @@ def analyse_source(
             on_progress=lambda p: stages.report("scenes", p, f"{name}: finding shots", idx),
         )
     events.log(f"{name}: {len(cuts) + 1} shot(s)")
+    look = visual.measure(src["path"], int(src.get("width") or 0), int(src.get("height") or 0)) if src.get("hasVideo") else None
     stages.report("scenes", 1.0, f"{name}: shots found", idx)
 
     # 3. Speech.
@@ -106,6 +107,7 @@ def analyse_source(
         "language": language,
         "speech": speech,
         "speechError": speech_error,
+        "visual": look,
     }, levels, keep
 
 
@@ -153,11 +155,17 @@ def autoedit(project_path: str) -> dict:
         result, levels, keep = analyse_source(src, i, settings, cache, analysis.get(src["id"]), stages)
         if keep is None:  # cached analysis: dead air depends on this run's settings
             keep = dead_air(src, levels, settings)
+        if not result["transcript"] and src.get("hasVideo") and src.get("duration"):
+            # Nobody talks in it (a beach clip, scenery): quiet moments aren't dead air,
+            # the picture is what counts, so the whole clip stays in play.
+            keep = [(0.0, float(src["duration"]))]
         result = {**result, "keep": [list(r) for r in keep]}
+        if "bars" not in (result.get("visual") or {}) and src.get("hasVideo"):  # analysed by an older version
+            result["visual"] = visual.measure(src["path"], int(src.get("width") or 0), int(src.get("height") or 0))
         analysis[src["id"]] = result
         all_candidates += candidates.build(
             src, keep, result["scenes"], result["transcript"], levels, LEVELS_FPS, *pacing,
-            tighten_mode=settings.get("tightenSpeech", "natural"),
+            tighten_mode=settings.get("tightenSpeech", "natural"), visual=result.get("visual"),
         )
     project["analysis"] = analysis
     events.log(f"{len(all_candidates)} candidate segments")
@@ -206,7 +214,13 @@ def autoedit(project_path: str) -> dict:
         fmode = "fit"
     fw_, fh_ = int(settings.get("width", 1920)), int(settings.get("height", 1080))
     bar = graphics.letterbox_bar(fw_, fh_) if graphics._letterbox_on(settings) and graphics.template_for(settings) else 0
-    clips = zoom.framing(clips, {s["id"]: s for s in project["sources"]}, fw_, fh_, fmode, visible_height=fh_ - 2 * bar)
+    looks = {sid: (a or {}).get("visual") for sid, a in (project.get("analysis") or {}).items()}
+
+    def find_box(src: dict, start: float, end: float):
+        return visual.box(looks.get(src["id"]), start, end, int(src.get("width") or 0), int(src.get("height") or 0))
+
+    clips = zoom.framing(clips, {s["id"]: s for s in project["sources"]}, fw_, fh_, fmode,
+                         visible_height=fh_ - 2 * bar, find_box=find_box)
 
     # Zooms: punch-ins on jump cuts and slow push-ins, aimed at faces where found.
     level = settings.get("zoom", "subtle")
@@ -348,6 +362,19 @@ def summarize(project: dict, clips: list[dict], picked: dict, all_candidates: li
             out.append(f"Motion graphics ({template.capitalize()}): " + ", ".join(parts) + ".")
     elif title and font:
         out.append(f'Title card: "{title}".')
+    # Hints when the settings don't suit the footage.
+    by_src = {s["id"]: s for s in sources}
+    used = [c for c in clips if c["sourceId"] in by_src]
+    upright = sum(c["out"] - c["in"] for c in used
+                  if float(by_src[c["sourceId"]].get("height") or 0) > float(by_src[c["sourceId"]].get("width") or 0) * 1.1)
+    if w > h * 1.1 and length and upright > 0.5 * length:
+        out.append("Tip: most of your clips were filmed upright (phone held straight), but this video is wide (16:9), "
+                   "so they are shown whole on blurred sides. For full screen, choose the 9:16 size and run Auto-edit again.")
+    if template == "explainer" and not captions.timeline_words(project):
+        out.append("Tip: the Explainer look is made for videos where someone talks, and these clips have almost no "
+                   "speech, so there are no captions or checklist. Vlog or Travel suit them better.")
+    if template and font and not title and settings.get("titleCard", True):
+        out.append("No title: the file names don't give one. Type a title under Motion graphics, Title.")
     if music.get("name"):
         out.append(f"Music: {music['name']}" + (", cuts on the beat." if counts["beatSync"] else "."))
     if counts["levelled"]:

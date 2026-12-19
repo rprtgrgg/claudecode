@@ -58,12 +58,37 @@ def _even(x: float) -> int:
 FILL_EYE_LINE = 0.40  # a filled (cropped) frame puts the face this far down
 
 
+def _upscaled(clips: list[dict], sources: dict, width: int, height: int) -> bool:
+    """Most of the timeline is footage smaller than the output frame."""
+    small = sum(c["out"] - c["in"] for c in clips
+                if min(float(sources[c["sourceId"]].get("width") or width), float(sources[c["sourceId"]].get("height") or height))
+                < 0.75 * min(width, height))
+    return small > 0.5 * sum(c["out"] - c["in"] for c in clips)
+
+
+def _near_same_shape(sw: float, sh: float, width: int, height: int) -> bool:
+    """Nearly the frame's shape (a 464x832 phone clip in 1080x1920): fill it exactly, no thin bars."""
+    return abs(sw / sh - width / height) < 0.12 * (width / height) and abs(sw / sh - width / height) > 1e-3
+
+
+def boxed(src: dict, frame: dict | None) -> tuple[dict, str]:
+    """The source as seen inside burned-in black bars (frame["box"]), and the crop that cuts them."""
+    box = (frame or {}).get("box")
+    if not box:
+        return src, ""
+    x, y, w, h = (int(v) for v in box)
+    return {**src, "width": w, "height": h}, f"crop={w}:{h}:{x}:{y},"
+
+
 def placement(src: dict, frame: dict | None, width: int, height: int) -> tuple[float, float, float]:
     """How the source sits in the output frame: (scale, x offset, y offset) in output pixels,
     so an output pixel = source pixel * scale + offset. "fill" crops around the face; anything
-    else fits the whole picture (with black bars, or a blurred copy behind for "blur")."""
+    else fits the whole picture (with black bars, or a blurred copy behind for "blur").
+    With a "box" the source means the picture inside its burned-in bars."""
+    src, _ = boxed(src, frame)
     sw, sh = float(src.get("width") or width), float(src.get("height") or height)
-    if (frame or {}).get("mode") == "fill":
+    if (frame or {}).get("mode") == "fill" or _near_same_shape(sw, sh, width, height):
+        frame = frame if (frame or {}).get("mode") == "fill" else {"x": 0.5, "y": 0.5}
         fit = max(width / sw, height / sh)
         fw, fh = sw * fit, sh * fit
         x = min(max(float(frame.get("x", 0.5)) * fw - width / 2, 0), fw - width)
@@ -76,23 +101,25 @@ def placement(src: dict, frame: dict | None, width: int, height: int) -> tuple[f
 def frame_filter(k: int, src: dict, frame: dict | None, width: int, height: int) -> tuple[list[str], str]:
     """Graph lines and the label of clip k's picture filling width x height (before fps/zoom)."""
     mode = (frame or {}).get("mode")
-    if mode == "fill":
+    src, crop = boxed(src, frame)
+    sw0, sh0 = float(src.get("width") or width), float(src.get("height") or height)
+    if mode == "fill" or (mode is None and _near_same_shape(sw0, sh0, width, height)):
         fit, ox, oy = placement(src, frame, width, height)
         sw, sh = float(src.get("width") or width), float(src.get("height") or height)
         fw, fh = max(width, _even(sw * fit)), max(height, _even(sh * fit))
         x, y = int(min(-ox, fw - width)), int(min(-oy, fh - height))
-        return [f"[{k}:v]setpts=PTS-STARTPTS,scale={fw}:{fh},crop={width}:{height}:{x}:{y},setsar=1[f{k}]"], f"f{k}"
+        return [f"[{k}:v]setpts=PTS-STARTPTS,{crop}scale={fw}:{fh},crop={width}:{height}:{x}:{y},setsar=1[f{k}]"], f"f{k}"
     if mode == "blur":
         # Small, blurred, darkened copy behind the whole picture (gblur and colorchannelmixer are LGPL).
         bw, bh = max(2, width // 8 // 2 * 2), max(2, height // 8 // 2 * 2)
         return [
-            f"[{k}:v]setpts=PTS-STARTPTS,split[fb{k}][ff{k}]",
+            f"[{k}:v]setpts=PTS-STARTPTS,{crop}split[fb{k}][ff{k}]",
             f"[fb{k}]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},gblur=sigma=5,"
             f"scale={width}:{height},colorchannelmixer=rr=0.5:gg=0.5:bb=0.5,setsar=1[fbb{k}]",
             f"[ff{k}]scale={width}:{height}:force_original_aspect_ratio=decrease,setsar=1[fff{k}]",
             f"[fbb{k}][fff{k}]overlay=(W-w)/2:(H-h)/2,setsar=1[f{k}]",
         ], f"f{k}"
-    return [f"[{k}:v]setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=decrease,"
+    return [f"[{k}:v]setpts=PTS-STARTPTS,{crop}scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[f{k}]"], f"f{k}"
 
 
@@ -104,10 +131,14 @@ def zoom_filter(zoom: dict | None, src: dict, width: int, height: int, fps: floa
     it is mapped into the output frame (fitted or filled) first."""
     if not zoom or zoom.get("type") not in ("punch", "push") or float(zoom.get("scale") or 1) <= 1.001:
         return ""
-    sw, sh = float(src.get("width") or width), float(src.get("height") or height)
+    full_w, full_h = float(src.get("width") or width), float(src.get("height") or height)
+    box = (frame or {}).get("box") or [0, 0, full_w, full_h]
     fit, offx, offy = placement(src, frame, width, height)
-    ox = min(1.0, max(0.0, (offx + float(zoom.get("x", 0.5)) * sw * fit) / width))
-    oy = min(1.0, max(0.0, (offy + float(zoom.get("y", 0.5)) * sh * fit) / height))
+    # The zoom point is a fraction of the whole source frame; the box (if any) is what's shown.
+    px = float(zoom.get("x", 0.5)) * full_w - float(box[0])
+    py = float(zoom.get("y", 0.5)) * full_h - float(box[1])
+    ox = min(1.0, max(0.0, (offx + px * fit) / width))
+    oy = min(1.0, max(0.0, (offy + py * fit) / height))
     scale = float(zoom["scale"])
     if zoom["type"] == "punch":
         zw, zh = _even(width * scale), _even(height * scale)
@@ -138,6 +169,9 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
         width, height = max(2, width // 3 // 2 * 2), max(2, height // 3 // 2 * 2)
 
     plan = plan_transitions(clips, sources, fps)
+    # Explainer look: only the card's window of the frame is seen, so every clip fills that
+    # window (cut around the middle) instead of sitting in it with bars.
+    card = explainer.card_geometry(project, width, height) if graphics.template_for(settings) == "explainer" else None
     inputs: list[str] = []
     graph: list[str] = []
     lengths: list[float] = []
@@ -149,7 +183,14 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
         lengths.append(length)
         inputs += ["-ss", f"{clip['in'] - hin:.4f}", "-t", f"{length:.4f}", "-i", src["path"]]
         if src.get("hasVideo", True):
-            lines, placed = frame_filter(k, src, clip.get("frame"), width, height)
+            if card:
+                (cw, ch), (cx, cy) = card["content"], card["crop"]
+                box = (clip.get("frame") or {}).get("box")
+                lines, placed = frame_filter(k, src, {"mode": "fill", "x": 0.5, "y": 0.45, **({"box": box} if box else {})}, cw, ch)
+                lines.append(f"[{placed}]pad={width}:{height}:{cx}:{cy}:color=black,setsar=1[c{k}]")
+                placed = f"c{k}"
+            else:
+                lines, placed = frame_filter(k, src, clip.get("frame"), width, height)
             graph += lines
             graph.append(
                 f"[{placed}]fps={fps}{zoom_filter(clip.get('zoom'), src, width, height, fps, length, clip.get('frame'))},"
@@ -180,7 +221,8 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
             graph.append(f"[{acc}][v{k}]concat=n=2:v=1:a=0[x{k}]")
             acc_len += lengths[k]
         acc = f"x{k}"
-    graph.append(f"[{acc}]null[vcat]")
+    # Frame rounding can leave the picture a few frames short of the sound: hold the last frame.
+    graph.append(f"[{acc}]tpad=stop_mode=clone:stop_duration=1,trim=duration={total:.4f},setpts=PTS-STARTPTS[vcat]")
     graph.append(f"{''.join(f'[a{k}]' for k in range(len(clips)))}concat=n={len(clips)}:v=0:a=1[acat0]")
 
     voice = "acat0"
@@ -246,7 +288,7 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
     graph_text = ";\n".join(graph)
     out_args = [
         "-map", "[vout]", "-map", "[aout]",
-        *ffmpeg.video_encoder_args(encoder, height, quality),
+        *ffmpeg.video_encoder_args(encoder, min(width, height), quality, upscaled=_upscaled(clips, sources, width, height)),
         "-pix_fmt", "yuv420p", "-r", f"{fps}",
         "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart",

@@ -64,6 +64,7 @@ def _prompt(candidates: list[dict], target: float, brief: str, style: dict | Non
             "speech": c["speechRatio"],
             "loudness": c["loudness"],
             "transcript": c["text"][:600],
+            **({"motion": c["look"]["motion"], "sharpness": c["look"]["sharp"]} if c.get("look") else {}),
         }
         for c in candidates
     ]
@@ -135,6 +136,20 @@ def _validate(data: dict, candidates: list[dict], target: float, picker: str, mo
     }
 
 
+def _repeats(unit: list[dict], picked: list[list[dict]]) -> bool:
+    """A piece without talking that shows the same thing as one already picked."""
+    from . import visual
+    mine = [c for c in unit if c.get("look") and not story.is_speech(c)]
+    return any(c["sourceId"] == p["sourceId"] and visual.looks_alike(c["look"], p["look"])
+               for c in mine for u in picked for p in u if p.get("look") and not story.is_speech(p))
+
+
+def _touches(unit: list[dict], picked: list[list[dict]]) -> bool:
+    """A piece that starts where a picked one ends, or ends where one starts (same footage)."""
+    return any(c["sourceId"] == p["sourceId"] and (abs(c["start"] - p["end"]) < 0.05 or abs(p["start"] - c["end"]) < 0.05)
+               for c in unit for u in picked for p in u)
+
+
 def pick_heuristic(candidates: list[dict], target: float, style: dict | None = None) -> dict:
     """Offline picker: no API key, no internet. Steered by the style's weights:
     speech  - talk-dense segments, cleaner lines (whole sentences, few fillers) score higher
@@ -159,10 +174,25 @@ def pick_heuristic(candidates: list[dict], target: float, style: dict | None = N
     if not units:
         units = all_units
 
+    # Footage without talking is judged by its picture: lively (movement), sharp, not a repeat.
+    motions = sorted(c["look"]["motion"] for c in candidates if c.get("look"))
+    motion_ref = (motions[int(len(motions) * 0.9)] if motions else 0.0) or 1.0
+
+    def look_score(c: dict) -> float:
+        look = c.get("look")
+        if not look:
+            return 0.5
+        return 0.65 * min(1.0, look["motion"] / motion_ref) + 0.35 * look["sharp"]
+
+    quiet_edit = all(not story.is_speech(c) for c in candidates)
+
     def score(c: dict) -> float:
         wps = len(c["text"].split()) / max(c["duration"], 0.1)
         speech = (c["speechRatio"] + min(wps / 3.0, 1.0)) / 2
-        s = w["speech"] * speech + w["energy"] * c["loudness"] / loud_max + w["visual"] * (1 - c["speechRatio"])
+        visual = w["visual"] * (1 - c["speechRatio"]) * (0.4 + look_score(c))
+        if quiet_edit:  # nothing is said anywhere: the picture decides
+            visual = (1 - c["speechRatio"]) * (0.2 + look_score(c))
+        s = w["speech"] * speech + w["energy"] * c["loudness"] / loud_max + visual
         if story.is_speech(c):
             s += w["speech"] * (story.quality(c) - 0.5)
             if story.is_closer(c):
@@ -177,7 +207,9 @@ def pick_heuristic(candidates: list[dict], target: float, style: dict | None = N
     total, per_shot = 0.0, {}
     # First pass: variety (at most maxPerShot from any one shot). Second pass: if the
     # footage has too few shots for that (one long take to camera), fill up to the target.
-    for limit in (w["maxPerShot"], float("inf")):
+    # In between, pieces of the same shot that touch one already in are held back, so a long
+    # quiet shot is not simply played through in slices while other moments wait.
+    for limit, spread in ((w["maxPerShot"], True), (float("inf"), True), (float("inf"), False)):
         for u in ranked:
             if total >= target:
                 break
@@ -186,6 +218,10 @@ def pick_heuristic(candidates: list[dict], target: float, style: dict | None = N
                 continue
             shots = {(c["sourceId"], c["shot"]) for c in u}
             if any(per_shot.get(s, 0) >= limit for s in shots):
+                continue
+            if limit != float("inf") and _repeats(u, picked):
+                continue  # looks just like a piece already in: only if there is nothing else
+            if spread and not story.is_speech(view[id(u)]) and _touches(u, picked):
                 continue
             for s in shots:
                 per_shot[s] = per_shot.get(s, 0) + 1

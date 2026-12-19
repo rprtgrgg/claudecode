@@ -10,9 +10,11 @@ from __future__ import annotations
 import numpy as np
 
 from . import tighten
+from . import visual as visual_mod
 
 MIN_LEN = 1.0
 MAX_LEN = 12.0
+BROLL_MAX = 4.5  # longest piece of footage without talking
 
 
 def _split_at(ranges: list[tuple[float, float]], cuts: list[float]) -> list[tuple[float, float]]:
@@ -58,13 +60,21 @@ def build(
     min_len: float = MIN_LEN,
     max_len: float = MAX_LEN,
     tighten_mode: str = "off",
+    visual: dict | None = None,
 ) -> list[dict]:
     min_len = max(0.3, float(min_len))
     max_len = max(min_len * 2, float(max_len))  # so even splits never fall below min_len
     sentence_ends = [s["end"] for s in transcript]
     pieces: list[tuple[float, float]] = []
     for p in _split_at(keep, cuts):
-        pieces.extend(_split_long(p, sentence_ends, min_len, max_len))
+        talk = sum(_overlap(p[0], p[1], s["start"], s["end"]) for s in transcript)
+        if talk < 0.2 * (p[1] - p[0]):
+            # No talking: short b-roll pieces (2-4.5 s) so the picker can choose the lively moments
+            # instead of playing long stretches of the same thing.
+            b_min, b_max = max(min_len, 2.0), min(max_len, BROLL_MAX)
+            pieces.extend(_split_long(p, [], b_min, max(b_max, b_min * 2)))
+        else:
+            pieces.extend(_split_long(p, sentence_ends, min_len, max_len))
 
     shot_starts = [0.0, *cuts]
     result = []
@@ -100,5 +110,6 @@ def build(
             "text": text,
             "speechRatio": round(min(1.0, speech / dur), 3) if dur > 0 else 0.0,
             "loudness": round(loud, 3),
+            **({"look": visual_mod.span(visual, start, end)} if visual else {}),
         })
     return result

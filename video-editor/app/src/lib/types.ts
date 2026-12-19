@@ -25,7 +25,10 @@ export interface Clip {
   frame?: Frame; // a clip of another shape: cropped around the face, or on a blurred copy
 }
 
-export type Frame = { mode: "fill"; x: number; y: number } | { mode: "blur" };
+/** How a clip fills the frame; box = the picture inside black bars burned into the footage [x, y, w, h] (source pixels). */
+export type Frame = ({ mode: "fill"; x: number; y: number } | { mode: "blur" } | { mode?: undefined }) & {
+  box?: [number, number, number, number];
+};
 
 export type ZoomType = "punch" | "push";
 

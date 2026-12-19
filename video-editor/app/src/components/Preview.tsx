@@ -12,7 +12,9 @@ import type React from "react";
  *  letterboxed frame, then the visible window is placed like FFmpeg's crop / zoompan. */
 /** How the source sits in the frame: output px = source px * scale + offset (render.py placement). */
 export function placement(src: Source | undefined, frame: Frame | undefined, frameW: number, frameH: number) {
-  const sw = src?.width || frameW, sh = src?.height || frameH;
+  const sw = frame?.box?.[2] || src?.width || frameW, sh = frame?.box?.[3] || src?.height || frameH;
+  const diff = Math.abs(sw / sh - frameW / frameH);
+  if (!frame && diff > 1e-3 && diff < 0.12 * (frameW / frameH)) frame = { mode: "fill", x: 0.5, y: 0.5 }; // nearly the same shape: no thin bars
   if (frame?.mode === "fill") {
     const fit = Math.max(frameW / sw, frameH / sh);
     const fw = sw * fit, fh = sh * fit;
@@ -26,8 +28,17 @@ export function placement(src: Source | undefined, frame: Frame | undefined, fra
 
 /** CSS object-fit / object-position that crop the video like the export's "fill" framing. */
 export function frameStyle(src: Source | undefined, frame: Frame | undefined, frameW: number, frameH: number): React.CSSProperties {
-  if (frame?.mode !== "fill") return {};
   const p = placement(src, frame, frameW, frameH);
+  if (frame?.box && src?.width && src?.height) {
+    // Burned-in bars are cut off: size the whole video so that only the box shows.
+    const [bx, by] = frame.box;
+    return {
+      position: "absolute", objectFit: "fill", maxWidth: "none",
+      left: `${((p.ox - bx * p.fit) / frameW) * 100}%`, top: `${((p.oy - by * p.fit) / frameH) * 100}%`,
+      width: `${((src.width * p.fit) / frameW) * 100}%`, height: `${((src.height * p.fit) / frameH) * 100}%`,
+    };
+  }
+  if (p.fw <= frameW + 0.5 && p.fh <= frameH + 0.5) return {}; // fitted whole
   const px = p.fw > frameW ? (-p.ox / (p.fw - frameW)) * 100 : 50;
   const py = p.fh > frameH ? (-p.oy / (p.fh - frameH)) * 100 : 50;
   return { objectFit: "cover", objectPosition: `${px}% ${py}%` };
@@ -37,9 +48,10 @@ export function zoomTransform(p: Placed | null, src: Source | undefined, frameW:
   const z = p?.clip.zoom;
   if (!p || !z || z.scale <= 1.001) return "none";
   const sw = src?.width || frameW, sh = src?.height || frameH;
+  const [bx, by] = p.clip.frame?.box ?? [0, 0];
   const pl = placement(src, p.clip.frame, frameW, frameH);
-  const ox = Math.min(1, Math.max(0, (pl.ox + z.x * sw * pl.fit) / frameW));
-  const oy = Math.min(1, Math.max(0, (pl.oy + z.y * sh * pl.fit) / frameH));
+  const ox = Math.min(1, Math.max(0, (pl.ox + (z.x * sw - bx) * pl.fit) / frameW));
+  const oy = Math.min(1, Math.max(0, (pl.oy + (z.y * sh - by) * pl.fit) / frameH));
   const dur = Math.max(0.001, p.end - p.start);
   const s = z.type === "push" ? 1 + (z.scale - 1) * Math.min(1, Math.max(0, (t - p.start) / dur)) : z.scale;
   const clamp = (v: number) => Math.min(Math.max(v, 0), s - 1);
@@ -221,7 +233,7 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
               ref={videoRef}
               className="preview-video"
               style={{ filter: PREVIEW_FILTER[settings.colorPreset ?? ""] ?? "none", transform, transformOrigin: "0 0",
-                ...(ex ? { objectFit: "cover" } : frameStyle(current ? sources[current.clip.sourceId] : undefined, current?.clip.frame, settings.width, settings.height)) }}
+                ...(ex ? exVideoStyle(project, sources, current?.clip.sourceId, current?.clip.frame?.box, settings.width, settings.height) : frameStyle(current ? sources[current.clip.sourceId] : undefined, current?.clip.frame, settings.width, settings.height)) }}
               playsInline
               preload="auto"
             />
@@ -287,6 +299,14 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
 }
 
 type ExEnd = ReturnType<typeof planEnd> | null;
+
+/** The video inside the explainer card: fills the card (cropped round the middle), burned-in bars cut off. */
+function exVideoStyle(project: Project, sources: Record<string, Source>, sourceId: string | undefined,
+  box: [number, number, number, number] | undefined, w: number, h: number): React.CSSProperties {
+  if (!box || !sourceId) return { objectFit: "cover" };
+  const card = cardBox(project, sources, w, h);
+  return frameStyle(sources[sourceId], { mode: "fill", x: 0.5, y: 0.45, box }, card.w, card.h);
+}
 
 function exCardStyle(project: Project, sources: Record<string, Source>, w: number, h: number, t: number, total: number, title: string, end: ExEnd): React.CSSProperties {
   const box = cardBox(project, sources, w, h);

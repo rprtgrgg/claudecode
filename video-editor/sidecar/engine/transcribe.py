@@ -7,6 +7,7 @@ faster-whisper never needs PyAV (see shims/README.md).
 from __future__ import annotations
 
 import os
+import re
 from typing import Callable
 
 import numpy as np
@@ -103,6 +104,26 @@ def _fall_back_to_cpu(name: str, exc: BaseException):
     return _load_model(name, "cpu")
 
 
+def heard_in_noise(seg, unsure_language: bool = False) -> bool:
+    """True for a segment the speech model most likely made up from wind, waves or music.
+
+    Whisper invents words in noise; the giveaways are low confidence in its own words,
+    a high "no speech" score, repetitive text, or an unsure guess at the language."""
+    probs = [getattr(w, "probability", 1.0) for w in (getattr(seg, "words", None) or [])]
+    word_conf = sum(probs) / len(probs) if probs else 1.0
+    logprob = getattr(seg, "avg_logprob", 0.0)
+    if getattr(seg, "compression_ratio", 1.0) > 2.4:
+        return True
+    if logprob < -1.0 and word_conf < 0.5 or logprob < -1.5:
+        return True
+    if getattr(seg, "no_speech_prob", 0.0) > 0.6 and logprob < -0.7:
+        return True
+    parts = [x for x in re.split(r"[\s,.!?;:，。！？、]+", (getattr(seg, "text", "") or "").lower()) if x]
+    if len(parts) >= 3 and len(set(parts)) == 1:
+        return True  # "here, here, here": the model stuck in a loop
+    return unsure_language and (word_conf < 0.6 or logprob < -0.8)
+
+
 def _run(model, samples: np.ndarray, language, on_progress, duration: float) -> dict:
     segments_iter, info = model.transcribe(
         samples,
@@ -112,7 +133,12 @@ def _run(model, samples: np.ndarray, language, on_progress, duration: float) -> 
         condition_on_previous_text=False,
     )
     segments = []
+    unsure_language = language is None and getattr(info, "language_probability", 1.0) < 0.5
     for seg in segments_iter:  # decoding happens lazily here, so GPU errors surface here too
+        if on_progress and duration > 0:
+            on_progress(seg.end / duration)
+        if heard_in_noise(seg, unsure_language):
+            continue
         words = [
             {"start": round(w.start, 3), "end": round(w.end, 3), "word": w.word}
             for w in (seg.words or [])
@@ -123,8 +149,6 @@ def _run(model, samples: np.ndarray, language, on_progress, duration: float) -> 
             "text": seg.text.strip(),
             "words": words,
         })
-        if on_progress and duration > 0:
-            on_progress(seg.end / duration)
     return {"language": getattr(info, "language", language), "segments": segments}
 
 

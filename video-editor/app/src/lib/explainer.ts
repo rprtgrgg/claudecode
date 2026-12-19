@@ -133,16 +133,21 @@ export function slideTimes(project: Project, endStart: number, hook: boolean): n
 }
 
 /** Where things go, as fractions of the frame (same numbers as layout() in explainer.py). */
-export function exLayout(width: number, height: number) {
+export function exLayout(width: number, height: number, quiet = false) {
   const vertical = width <= height * 1.1;
   return vertical
-    ? { vertical, box: [0.07, 0.335, 0.93, 0.875], capY: 0.2, countY: 0.285 }
-    : { vertical, box: [0.16, 0.3, 0.84, 0.94], capY: 0.13, countY: 0.225 };
+    ? { vertical, box: [0.07, quiet ? 0.1 : 0.335, 0.93, quiet ? 0.9 : 0.875], capY: 0.2, countY: 0.285 }
+    : { vertical, box: [quiet ? 0.1 : 0.16, quiet ? 0.07 : 0.3, quiet ? 0.9 : 0.84, 0.94], capY: 0.13, countY: 0.225 };
+}
+
+/** No captions to show (no talking, or captions off): the card can use the whole frame (quiet() in explainer.py). */
+export function isQuiet(project: Project): boolean {
+  return project.settings.captions === false || timelineWords(project).length === 0;
 }
 
 /** The card's size and centre in output pixels (mirrors card_geometry). */
 export function cardBox(project: Project, sources: Record<string, Source>, width: number, height: number) {
-  const lay = exLayout(width, height);
+  const lay = exLayout(width, height, isQuiet(project));
   const use: Record<string, number> = {};
   for (const c of project.clips) use[c.sourceId] = (use[c.sourceId] ?? 0) + c.out - c.in;
   const mainId = Object.keys(use).sort((a, b) => use[b] - use[a])[0];

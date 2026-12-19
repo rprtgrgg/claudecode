@@ -85,14 +85,20 @@ def text_width(text: str, size: float, bold: bool = False) -> float:
 
 # --------------------------------------------------------------------------- layout
 
-def layout(width: int, height: int) -> dict:
+def quiet(project: dict) -> bool:
+    """No captions to show (no talking, or captions off): the card can use the whole frame."""
+    from . import captions
+    return not (project.get("settings") or {}).get("captions", True) or not captions.timeline_words(project)
+
+
+def layout(width: int, height: int, quiet: bool = False) -> dict:
     vertical = width <= height * 1.1
     u = width / 100 if vertical else height / 100
     if vertical:
-        box = (width * 0.07, height * 0.335, width * 0.93, height * 0.875)
+        box = (width * 0.07, height * (0.10 if quiet else 0.335), width * 0.93, height * (0.90 if quiet else 0.875))
         cap_y, count_y = height * 0.20, height * 0.285
     else:
-        box = (width * 0.16, height * 0.30, width * 0.84, height * 0.94)
+        box = (width * (0.10 if quiet else 0.16), height * (0.07 if quiet else 0.30), width * (0.90 if quiet else 0.84), height * 0.94)
         cap_y, count_y = height * 0.13, height * 0.225
     return {"vertical": vertical, "u": u, "box": box, "cap_y": cap_y, "count_y": count_y,
             "cap_size": u * (6.4 if vertical else 6.2)}
@@ -112,7 +118,7 @@ def content_size(project: dict, width: int, height: int) -> tuple[int, int]:
 
 
 def card_geometry(project: dict, width: int, height: int) -> dict:
-    lay = layout(width, height)
+    lay = layout(width, height, quiet(project))
     fw, fh = content_size(project, width, height)
     # Crop the picture to a card shape that fills the space: 4:5 to 5:4 on vertical video
     # (a wide clip loses its sides, a tall one a little top and bottom), up to 16:9 on wide video.
@@ -221,7 +227,14 @@ def checklist(project: dict, ph: list[dict], end_start: float | None = None) -> 
             body = body[1:]  # "And the teacher..." -> "The teacher..."
         score = sum(_word_score(w["word"]) for w in body) / (3 + len(body)) * 4 * (0.5 if mid_sentence else 1)
         picked.append((sent[0]["start"], score, _short(graphics._phrase(body, 12))))
-    best = sorted(sorted(picked, key=lambda k: -k[1])[:4])
+    seen: set[str] = set()
+    unique = []
+    for item in sorted(picked, key=lambda k: -k[1]):  # a line said twice is ticked once
+        key = re.sub(r"[^a-z0-9 ]", "", item[2].lower()).strip()
+        if key and key not in seen:
+            seen.add(key)
+            unique.append(item)
+    best = sorted(unique[:4])
     return [b[2] for b in best] if len(best) >= 2 else []
 
 
@@ -475,7 +488,7 @@ def hook_on(project: dict, title: str, total: float) -> bool:
 def events(project: dict, width: int, height: int, total: float, title: str) -> list[str]:
     from . import captions
     settings = project.get("settings") or {}
-    lay = layout(width, height)
+    lay = layout(width, height, quiet(project))
     words = captions.timeline_words(project) if settings.get("captions", True) else []
     ph = phrases(words)
     end = plan_end(project, total, title, phrases(captions.timeline_words(project)))

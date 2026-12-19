@@ -119,7 +119,18 @@ def title_text(project: dict) -> str:
         if _CAMERA_NAME.match(stem) or not letters or sum(len(w) for w in letters) < 0.6 * len("".join(words)):
             continue
         return " ".join(w if w.isupper() else w.capitalize() for w in words)[:60]
+    # Phone and WhatsApp names carry the date they were filmed ("VID-20261219-WA0001",
+    # "WhatsApp Video 2026-12-19 at ..."): a month and year makes a soft title.
+    for src in project.get("sources") or []:
+        m = _DATE.search(os.path.basename(src.get("name") or src.get("path") or ""))
+        if m and 1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(3)) <= 31:
+            return f"{_MONTHS[int(m.group(2)) - 1]} {m.group(1)}"
     return ""
+
+
+_DATE = re.compile(r"(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)")
+_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+           "October", "November", "December"]
 
 
 def _title_event(title: str, total: float | None) -> str:

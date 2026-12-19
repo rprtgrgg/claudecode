@@ -97,5 +97,11 @@ export function titleText(project: Pick<Project, "settings" | "name" | "sources"
     if (CAMERA_NAME.test(stem) || !letters.length || letters.join("").length < 0.6 * words.join("").length) continue;
     return words.map((w) => (w === w.toUpperCase() ? w : w[0].toUpperCase() + w.slice(1).toLowerCase())).join(" ").slice(0, 60);
   }
+  // Phone / WhatsApp names carry the filming date: a month and year makes a soft title.
+  for (const src of project.sources ?? []) {
+    const m = /(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)/.exec((src.name || src.path || "").split(/[\\/]/).pop() ?? "");
+    if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) return `${MONTHS[+m[2] - 1]} ${m[1]}`;
+  }
   return "";
 }
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
