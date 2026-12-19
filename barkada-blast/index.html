@@ -8,7 +8,6 @@
 <title>Barkada Blast</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Russo+One&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
@@ -31,7 +30,7 @@
       <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="CODE" aria-label="Room code">
       <button id="join" class="big ghost">Join squad</button>
     </div>
-    <p class="hint">Allow the camera, motion and location when asked. Play in landscape.</p>
+    <p class="hint">Allow the camera, motion and location when asked. Play in landscape. <span id="ver"></span></p>
     <p id="homeErr" class="err" hidden></p>
   </div>
 </section>
@@ -103,6 +102,16 @@
 <div id="rotate" hidden><div>↻<p>Turn your phone sideways</p></div></div>
 
 <script src="https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js"></script>
-<script type="module" src="js/main.js?v=8"></script>
+<script>
+// Always load the newest game files: ask for the version number fresh every time, so an old copy is never reused.
+(function () {
+  function go(v) {
+    var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'style.css?v=' + v; document.head.appendChild(l);
+    var s = document.createElement('script'); s.type = 'module'; s.src = 'js/main.js?v=' + v; document.body.appendChild(s);
+  }
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); })
+    .then(function (j) { go(j.v); }, function () { go(Date.now()); });
+})();
+</script>
 </body>
 </html>

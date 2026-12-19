@@ -1,6 +1,6 @@
 // Barkada Blast - one player's view of a match. No browser APIs: the transport and clock are passed in.
 // The host phone decides when the match and each wave start; every phone builds the same waves from the seed.
-import { CFG, makeWave, reachTime, alive, pickTarget, blastTargets } from './core.js?v=8';
+import { CFG, makeWave, reachTime, alive, pickTarget, blastTargets } from './core.js?v=9';
 
 let uidCounter = 0;
 const uid = (pid) => `${pid}.${++uidCounter}.${Math.floor(Math.random() * 1e6)}`;

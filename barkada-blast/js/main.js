@@ -1,13 +1,16 @@
 // Barkada Blast - the phone side: camera, motion sensors, 3D drawing, buttons, sound.
 import * as THREE from 'three';
-import { CFG, enemyPos, makeCode, cleanCode } from './core.js?v=8';
-import { Session } from './session.js?v=8';
-import { loopback, relay } from './net.js?v=8';
+import { CFG, enemyPos, makeCode, cleanCode } from './core.js?v=9';
+import { Session } from './session.js?v=9';
+import { loopback, relay } from './net.js?v=9';
+import { estimateShift, YawJudge } from './flow.js?v=9';
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const VERSION = 9;
+document.getElementById('ver').textContent = `Version ${VERSION}`;
 const pid = Math.random().toString(36).slice(2, 10);
 let session = null, transport = null, mode = 'solo', roomCode = '';
 let running = false, paused = false, pausedAt = 0, pausedTotal = 0;
@@ -181,7 +184,7 @@ function findPlaceName() {
 let dragHint = false, look = { yaw: 0, pitch: 0 }, drag = null;
 $('gl').addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; });
 window.addEventListener('pointermove', (e) => {
-  if (!drag || sensorMode) return;
+  if (!drag || sensorMode || flowWorks) return;
   look.yaw -= (e.clientX - drag.x) * 0.005;
   look.pitch = Math.max(-1.3, Math.min(1.3, look.pitch - (e.clientY - drag.y) * 0.005));
   drag = { x: e.clientX, y: e.clientY };
@@ -224,7 +227,7 @@ function checkRotate() {
 const zee = new THREE.Vector3(0, 0, 1), euler = new THREE.Euler(), q0 = new THREE.Quaternion();
 const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
 const yawQ = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-const sq = new THREE.Quaternion(), target = new THREE.Quaternion();
+const sq = new THREE.Quaternion(), target = new THREE.Quaternion(), fwd = new THREE.Vector3();
 let aimStarted = false;
 // Moving the phone is the aim. A light smoothing takes out sensor jitter without adding lag.
 function smoothTo(q) {
@@ -232,11 +235,38 @@ function smoothTo(q) {
   const gap = camera.quaternion.angleTo(q);
   camera.quaternion.slerp(q, gap > 0.35 ? 1 : 0.55);
 }
-function updateCamera() {
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const headingOf = (q) => { fwd.set(0, 0, -1).applyQuaternion(q); return Math.atan2(fwd.x, -fwd.z); }; // clockwise from north
+
+// Camera-picture turning (for phones whose sensor can't tell left/right turns).
+const judge = new YawJudge();
+let camHeading = 0, sensorHeading = null, sensorSinceFlow = 0, flowWorks = false;
+const flowCv = document.createElement('canvas');
+const flowCtx = flowCv.getContext('2d', { willReadFrequently: true });
+let flowPrev = null, flowAt = 0, flowW = 80, flowH = 45;
+function readFlow(now) {
+  if (!flowCtx || video.readyState < 2 || !video.videoWidth || now - flowAt < 30) return null;
+  flowAt = now;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const w = 80, h = Math.max(20, Math.round(80 * vh / vw));
+  if (w !== flowW || h !== flowH || flowCv.width !== w) { flowW = w; flowH = h; flowCv.width = w; flowCv.height = h; flowPrev = null; }
+  flowCtx.drawImage(video, 0, 0, w, h);
+  const d = flowCtx.getImageData(0, 0, w, h).data;
+  const g = new Uint8Array(w * h);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+  const prev = flowPrev;
+  flowPrev = g;
+  if (!prev) return null;
+  const sh = estimateShift(prev, g, w, h);
+  if (!sh) return { heading: 0, pitch: 0 };
+  flowWorks = true;
+  const radPerPx = THREE.MathUtils.degToRad(vw >= vh ? 64 : 48) / w; // typical phone back-camera view
+  return { heading: -sh.dx * radPerPx, pitch: sh.dy * radPerPx };
+}
+
+function sensorTarget() {
   if (sensorQ) {
     target.copy(sq.fromArray(sensorQ)).premultiply(q1);
-    target.premultiply(yawQ.setFromAxisAngle(up, yawOffset));
-    smoothTo(target);
   } else if (sensorMode && ori) {
     const R = THREE.MathUtils.DEG2RAD;
     const so = (screen.orientation?.angle ?? window.orientation ?? 0) * R;
@@ -244,9 +274,38 @@ function updateCamera() {
     target.setFromEuler(euler);
     target.multiply(q1);
     target.multiply(q0.setFromAxisAngle(zee, -so));
-    target.premultiply(yawQ.setFromAxisAngle(up, yawOffset));
-    smoothTo(target);
+  } else return null;
+  return target;
+}
+
+function updateCamera(now) {
+  const flow = readFlow(now);
+  const t = sensorTarget();
+  if (t) {
+    const h = headingOf(t);
+    if (sensorHeading !== null) sensorSinceFlow += wrap(h - sensorHeading);
+    else camHeading = h; // start the camera count from where the sensor says we face
+    sensorHeading = h;
+    if (flow) {
+      const before = judge.source;
+      judge.add(sensorSinceFlow, flow.heading);
+      sensorSinceFlow = 0;
+      if (before === 'sensor' && judge.source === 'camera') motionSource += ' + camera turning';
+      camHeading = wrap(camHeading + flow.heading);
+    }
+    if (judge.source === 'camera') {
+      // keep the sensor's up/down tilt, take left/right turning from the camera picture
+      t.premultiply(yawQ.setFromAxisAngle(up, h));
+      t.premultiply(yawQ.setFromAxisAngle(up, -camHeading));
+    }
+    t.premultiply(yawQ.setFromAxisAngle(up, yawOffset));
+    smoothTo(t);
   } else {
+    if (flow) {
+      look.yaw -= flow.heading;
+      look.pitch = Math.max(-1.3, Math.min(1.3, look.pitch + flow.pitch));
+      if (flowWorks) motionSource = 'camera picture';
+    }
     euler.set(look.pitch, look.yaw, 0, 'YXZ');
     camera.quaternion.setFromEuler(euler);
   }
@@ -411,7 +470,7 @@ function setPaused(on) {
   }
   paused = on;
   firing = false;
-  $('pauseNote').textContent = (mode === 'solo' ? 'The game is frozen until you resume.' : 'Enemies keep coming in squad games.') + ` Motion: ${sensorMode ? motionSource : 'not found'}.`;
+  $('pauseNote').textContent = (mode === 'solo' ? 'The game is frozen until you resume.' : 'Enemies keep coming in squad games.') + ` Motion: ${sensorMode || flowWorks ? motionSource : 'not found'}. Version ${VERSION}.`;
   show('pauseMenu', on);
 }
 
@@ -621,7 +680,7 @@ function step(now) {
   if (session && !(paused && mode === 'solo')) {
     handleEvents(session.update());
     if (!$('hud').hidden) {
-      updateCamera();
+      updateCamera(now);
       camera.fov += ((aiming ? baseFov * 0.6 : baseFov) - camera.fov) * 0.25;
       camera.updateProjectionMatrix();
       $('cross').classList.toggle('aim', aiming);
@@ -633,7 +692,7 @@ function step(now) {
       camera.updateMatrixWorld();
       updateArrows();
       updateHud();
-      $('motion').textContent = sensorMode ? (session.n <= 1 && session.state !== 'play' ? 'Turn your phone to look around' : '') : (dragHint ? 'Motion sensor not working on this phone, so for now drag the screen to look around' : '');
+      $('motion').textContent = (sensorMode || flowWorks) ? (session.state === 'countdown' ? 'Turn your phone to look around' : '') : (dragHint ? 'Point the camera at the room and turn your phone to look around' : '');
     }
   }
   stepEffects(now, dt);
