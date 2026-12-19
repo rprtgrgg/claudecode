@@ -143,6 +143,17 @@ def main() -> int:
             sys.exit("film-look render wrote no video")
         if any("no bold system font" in w.lower() for w in WARNINGS):
             sys.exit("the film title could not be drawn (no font)")
+        # The explainer look: the clip on a floating card over a dark canvas (rotate, alphamerge,
+        # overlay with time expressions), phrase captions, checklist end card.
+        saved["settings"].update({"graphics": "explainer", "letterbox": False, "grain": False, "width": 180, "height": 320})
+        with open(proj, "w", encoding="utf-8") as f:
+            json.dump(saved, f)
+        explained = os.path.join(tmp, "explainer.mp4")
+        run([a.engine, "render", "--project", proj, "--out", explained], env)
+        size = os.path.getsize(explained) if os.path.exists(explained) else 0
+        print(f"explainer render: {size} bytes", flush=True)
+        if size < 1000:
+            sys.exit("explainer-look render wrote no video")
     print("Engine smoke test passed.")
     return 0
 

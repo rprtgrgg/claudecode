@@ -216,10 +216,20 @@ _SERIF_CANDIDATES = {
 }
 
 
+# Regular (not bold) sans fonts, for the thin explainer captions; same families as the bold ones.
+_REGULAR_CANDIDATES = {
+    "win32": [("arial.ttf", "Arial"), ("segoeui.ttf", "Segoe UI"), ("verdana.ttf", "Verdana")],
+    "darwin": [("/System/Library/Fonts/Supplemental/Arial.ttf", "Arial"), ("/Library/Fonts/Arial.ttf", "Arial")],
+    "linux": [("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "Liberation Sans"),
+              ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "DejaVu Sans")],
+}
+
+
 def find_font(kind: str = "sans") -> tuple[str, str] | None:
-    """(font file, family) of a bold sans (or, with kind="serif", a serif) system font, or None."""
+    """(font file, family) of a bold sans (kind="serif": a serif; kind="regular": a regular-weight
+    sans) system font, or None."""
     windir = os.environ.get("WINDIR") or os.environ.get("SystemRoot") or "C:\\Windows"
-    table = _SERIF_CANDIDATES if kind == "serif" else _FONT_CANDIDATES
+    table = {"serif": _SERIF_CANDIDATES, "regular": _REGULAR_CANDIDATES}.get(kind, _FONT_CANDIDATES)
     for file, family in table.get(sys.platform if sys.platform in table else "linux", []):
         path = os.path.join(windir, "Fonts", file) if sys.platform == "win32" else file
         if os.path.exists(path):
@@ -247,21 +257,23 @@ def prepare(project: dict, width: int, height: int, play_res: tuple[int, int], w
     if font is None:
         return None
     serif = find_font("serif") or font
+    regular = find_font("regular")
     fonts_dir = os.path.join(workdir, "fonts")
     os.makedirs(fonts_dir, exist_ok=True)
-    for path in {font[0], serif[0]}:
+    for path in {font[0], serif[0]} | ({regular[0]} if regular and regular[1] == font[1] else set()):
         shutil.copy(path, os.path.join(fonts_dir, os.path.basename(path)))
     margin = None
     if graphics._letterbox_on(settings) and ph < pw:
         margin = graphics.letterbox_bar(pw, ph) + ph * 0.04
     ass = os.path.join(workdir, "captions.ass")
     with open(ass, "w", encoding="utf-8") as f:
+        explained = template == "explainer"  # it draws its own phrase captions
         f.write(to_ass(
-            cues(words, pw, ph) if words else [], pw, ph, font[1],
+            cues(words, pw, ph) if words and not explained else [], pw, ph, font[1],
             "" if template else title, total,
             caption_style=template or "clean",
             extra_styles=graphics.styles(pw, ph, font[1], serif[1]) if template else None,
             extra_events=extra, margin_bottom=margin,
-            cut_after=(length - graphics.END_LEN) if end_card and template != "film" else None,
+            cut_after=(length - graphics.end_length(project, template, title, length)) if end_card and template != "film" else None,
         ))
     return ass, fonts_dir

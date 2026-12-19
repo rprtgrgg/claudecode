@@ -15,7 +15,7 @@ import time
 
 import numpy as np
 
-from . import assets, captions, graphics, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe, zoom
+from . import assets, captions, explainer, graphics, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe, zoom
 
 LEVELS_FPS = 30.0
 
@@ -288,14 +288,31 @@ def summarize(project: dict, clips: list[dict], picked: dict, all_candidates: li
         else:
             aimed = " (no faces seen, so aimed at the centre)"
         out.append(f"Added {_n(zooms, 'zoom')}{aimed}.")
-    if words and font:
+    explained = graphics.template_for(settings) == "explainer"
+    if words and font and explained:
+        out.append(f"Captions: {_n(len(words), 'word')} in {_n(len(explainer.phrases(words)), 'short phrase')}.")
+    elif words and font:
         out.append(f"Captions: {_n(len(words), 'word')} in {_n(lines_n, 'line')}.")
     elif settings.get("captions", True) and words and not font:
         out.append("No captions: no bold font was found on this computer.")
     template = graphics.template_for(settings)
     g = graphics.counts(project, template, title, length)
     counts["graphics"] = g
-    if template and font:
+    if template == "explainer" and font:
+        ex = g["explainer"]
+        parts = ["video on a floating card that slides in on each shot"]
+        if ex["hook"]:
+            parts.insert(0, f'opening line "{title}"')
+        if ex["keywords"]:
+            parts.append(f"{_n(ex['keywords'], 'key word')} boxed in the captions")
+        if ex["counter"]:
+            parts.append(f"a step counter (1/{ex['counter']} to {ex['counter']}/{ex['counter']})")
+        if ex["checklist"]:
+            parts.append(f"a checklist end card with {_n(ex['checklist'], 'tick')}")
+        elif ex["endCard"]:
+            parts.append("end card")
+        out.append("Motion graphics (Explainer): " + ", ".join(parts) + ".")
+    elif template and font:
         parts = []
         if g["title"]:
             parts.append(f'title "{title}"')

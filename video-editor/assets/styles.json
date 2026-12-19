@@ -1,5 +1,5 @@
 {
-  "_readme": "Style presets. 'settings' is merged into the project's settings when a user picks the style (they can change any of it afterwards). 'musicMood' picks the first music track tagged with that mood. 'picking' guides which clips the auto-edit chooses: 'brief' goes to Claude; the weights, 'maxPerShot' and 'order' drive the offline picker. Transition types: cut, dissolve, fadeblack, fadewhite, slideleft, wipeleft, smoothleft. Polish: 'tightenSpeech' (off|natural|tight) cuts pauses and filler words inside speech; 'zoom' (off|subtle|punchy) adds punch-ins on jump cuts and slow push-ins; 'captions' burns in word-by-word captions. Motion graphics: 'graphics' (auto|off|film|clean|bold) picks the title, label, pop-up and end-card designs; 'letterbox' and 'grain' give the film look; 'titleColor' tints film titles.",
+  "_readme": "Style presets. 'settings' is merged into the project's settings when a user picks the style (they can change any of it afterwards). 'musicMood' picks the first music track tagged with that mood. 'picking' guides which clips the auto-edit chooses: 'brief' goes to Claude; the weights, 'maxPerShot' and 'order' drive the offline picker. Transition types: cut, dissolve, fadeblack, fadewhite, slideleft, wipeleft, smoothleft. Polish: 'tightenSpeech' (off|natural|tight) cuts pauses and filler words inside speech; 'zoom' (off|subtle|punchy) adds punch-ins on jump cuts and slow push-ins; 'captions' burns in word-by-word captions. Motion graphics: 'graphics' (auto|off|film|clean|bold|explainer) picks the title, label, pop-up and end-card designs; 'letterbox' and 'grain' give the film look; 'titleColor' tints film titles.",
   "version": 1,
   "styles": [
     {
@@ -193,6 +193,40 @@
         "speech": 1.0,
         "energy": 0.1,
         "visual": 0.2,
+        "maxPerShot": 8,
+        "order": "chronological",
+        "coldOpen": false
+      }
+    },
+    {
+      "id": "explainer",
+      "name": "Explainer",
+      "tagline": "Dark, animated, key words boxed",
+      "description": "A dark, fully animated explainer: short captions with the key word in a blue selection box, your clip on a tilted floating card that slides in on every shot, a step counter when you count things, and a checklist at the end. Looks best in vertical (9:16).",
+      "musicMood": "chill",
+      "settings": {
+        "colorPreset": "natural",
+        "musicVolume": 0.14,
+        "ducking": true,
+        "beatSync": false,
+        "beatEvery": 1,
+        "minClip": 1.5,
+        "maxClip": 12,
+        "silenceMargin": 0.2,
+        "transition": { "type": "cut", "duration": 0 },
+        "fadeEnds": false,
+        "tightenSpeech": "tight",
+        "zoom": "off",
+        "captions": true,
+        "graphics": "explainer",
+        "letterbox": false,
+        "grain": false
+      },
+      "picking": {
+        "brief": "Explainer or how-to. Keep every point or step in order with each explanation complete. Remove tangents, repeated attempts (keep the clean one) and filler.",
+        "speech": 1.0,
+        "energy": 0.2,
+        "visual": 0.1,
         "maxPerShot": 8,
         "order": "chronological",
         "coldOpen": false

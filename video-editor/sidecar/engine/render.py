@@ -19,7 +19,7 @@ import tempfile
 
 import math
 
-from . import graphics, assets, captions, events, ffmpeg, styles
+from . import graphics, assets, captions, events, explainer, ffmpeg, styles
 
 AUDIO_FMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
@@ -155,20 +155,6 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
     else:
         graph.append(f"[{voice}]anull[acat]")
 
-    lut = assets.find("luts", settings.get("colorPreset"))
-    vf = [f"lut3d=file={ffmpeg.escape_filter_path(lut['path'])}:interp=tetrahedral"] if lut and lut.get("path") else []
-    if ends > 0:
-        vf += [f"fade=t=in:d={ends:.3f}", f"fade=t=out:st={total - ends:.3f}:d={ends:.3f}"]
-    vf += graphics.video_filters(settings, width, height)  # film grain and letterbox, under the text
-    want_captions = bool(settings.get("captions", True))
-    if workdir and (want_captions or captions.title_text(project) or graphics.template_for(settings)):
-        made = captions.prepare(project, width, height, (width, height), workdir, want_captions, total)
-        if made:
-            vf.append(f"subtitles=filename={ffmpeg.escape_filter_path(made[0])}:fontsdir={ffmpeg.escape_filter_path(made[1])}")
-        elif (want_captions and captions.timeline_words(project)) or captions.title_text(project):
-            events.warn("Captions and the title were skipped: no bold system font was found.")
-    graph.append(f"[vcat]{','.join(vf) or 'null'}[vout]")
-
     music = project.get("music")
     if music and music.get("path") and os.path.exists(music["path"]):
         m = len(clips)
@@ -187,6 +173,34 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
             graph.append("[acat][mus]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]")
     else:
         graph.append("[acat]anull[aout]")
+
+    # Picture: colour, then (explainer look) the floating card over the dark canvas, then fades,
+    # grain, letterbox, captions and motion graphics.
+    lut = assets.find("luts", settings.get("colorPreset"))
+    pre = [f"lut3d=file={ffmpeg.escape_filter_path(lut['path'])}:interp=tetrahedral"] if lut and lut.get("path") else []
+    vf = []
+    picture = "vcat"
+    if graphics.template_for(settings) == "explainer" and workdir:
+        geo = explainer.card_geometry(project, width, height)
+        images = explainer.write_images(workdir, width, height, geo)
+        first = inputs.count("-i")  # index of the first image input
+        inputs += explainer.image_inputs(images, fps, total)
+        graph.append(f"[vcat]{','.join(pre) or 'null'}[vgraded]")
+        graph += explainer.card_filters(project, width, height, fps, total, captions.title_text(project),
+                                        "vgraded", first, first + 1, first + 2, "vcard")
+        picture, pre = "vcard", []
+    vf += pre
+    if ends > 0:
+        vf += [f"fade=t=in:d={ends:.3f}", f"fade=t=out:st={total - ends:.3f}:d={ends:.3f}"]
+    vf += graphics.video_filters(settings, width, height)  # film grain and letterbox, under the text
+    want_captions = bool(settings.get("captions", True))
+    if workdir and (want_captions or captions.title_text(project) or graphics.template_for(settings)):
+        made = captions.prepare(project, width, height, (width, height), workdir, want_captions, total)
+        if made:
+            vf.append(f"subtitles=filename={ffmpeg.escape_filter_path(made[0])}:fontsdir={ffmpeg.escape_filter_path(made[1])}")
+        elif (want_captions and captions.timeline_words(project)) or captions.title_text(project):
+            events.warn("Captions and the title were skipped: no bold system font was found.")
+    graph.append(f"[{picture}]{','.join(vf) or 'null'}[vout]")
 
     encoder = ffmpeg.pick_video_encoder()
     graph_text = ";\n".join(graph)

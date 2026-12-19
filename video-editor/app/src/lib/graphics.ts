@@ -2,15 +2,15 @@
 // thing on export with libass). Keep the rules in step.
 import type { GraphicItem, Project, Settings } from "./types";
 
-export type Template = "film" | "clean" | "bold";
+export type Template = "film" | "clean" | "bold" | "explainer";
 export const END_LEN = 2.6;
 const BY_STYLE: Record<string, Template> = {
-  cinematic: "film", travel: "film", storytelling: "clean", tutorial: "clean", upbeat: "bold", vlog: "bold",
+  cinematic: "film", travel: "film", storytelling: "clean", tutorial: "clean", upbeat: "bold", vlog: "bold", explainer: "explainer",
 };
 
 export function templateFor(s: Settings): Template | null {
   const g = s.graphics ?? "auto";
-  if (g === "film" || g === "clean" || g === "bold") return g;
+  if (g === "film" || g === "clean" || g === "bold" || g === "explainer") return g;
   if (g === "off") return null;
   return BY_STYLE[s.stylePreset ?? ""] ?? "bold";
 }
@@ -43,5 +43,5 @@ export function endText(s: Settings, template: Template, title: string): string 
 }
 
 export function letterboxOn(s: Settings): boolean {
-  return !!s.letterbox && s.width > s.height * 1.2;
+  return !!s.letterbox && s.width > s.height * 1.2 && templateFor(s) !== "explainer";
 }

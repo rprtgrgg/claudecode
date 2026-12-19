@@ -13,6 +13,9 @@ Three looks ("templates"), chosen by the edit style:
   bold   - social video: a title that pops in on a yellow box, sliding name/step labels, words
            that pop up on a star burst, bouncy captions, a "Thanks for watching" end card.
            (Upbeat, Vlog, and the default)
+  explainer - a dark, fully animated reel: short phrase captions with the key word in a blue
+           selection box, the clip on a tilted floating card, a "2/5" list counter and a
+           checklist end card. (Explainer; see explainer.py)
 
 The auto-edit places name labels, step labels and pop-ups from the transcript (plan()); they are
 anchored to a clip, so they move with it if the user reorders the timeline. The title and end card
@@ -24,9 +27,11 @@ from __future__ import annotations
 import math
 import re
 
-TEMPLATES = ("film", "clean", "bold")
+from . import explainer
+
+TEMPLATES = ("film", "clean", "bold", "explainer")
 BY_STYLE = {"cinematic": "film", "travel": "film", "storytelling": "clean", "tutorial": "clean",
-            "upbeat": "bold", "vlog": "bold"}
+            "upbeat": "bold", "vlog": "bold", "explainer": "explainer"}
 
 TITLE_START = 0.15
 END_LEN = 2.6
@@ -110,7 +115,7 @@ def plan(project: dict, template: str | None = None) -> list[dict]:
     from . import captions
 
     template = template or template_for(project.get("settings") or {})
-    if template not in ("clean", "bold"):
+    if template not in ("clean", "bold", "explainer"):
         return []
     words = captions.timeline_words(project, with_clip=True)
     items: list[dict] = []
@@ -121,8 +126,8 @@ def plan(project: dict, template: str | None = None) -> list[dict]:
         items.append({"type": kind, "clipId": w["clipId"], "at": round(w["at"], 3), "dur": round(dur, 2),
                       "t": w["start"], **extra})
 
-    # Name label: "I'm <name> ..." once, early on.
-    for sent in _sentences(words):
+    # Name label: "I'm <name> ..." once, early on (the explainer look shows steps only).
+    for sent in (_sentences(words) if template != "explainer" else []):
         if sent[0]["start"] > 30:
             break
         text = " ".join(w["word"] for w in sent)
@@ -148,7 +153,8 @@ def plan(project: dict, template: str | None = None) -> list[dict]:
 
     # Step labels: sentences that start "Step 2 ...", "First, ...", "Tip: ..." become
     # "Step 2" with the rest of the sentence underneath.
-    for sent in _sentences(words):
+    sentences = _sentences(words)
+    for si, sent in enumerate(sentences):
         text = " ".join(w["word"] for w in sent)
         m = STEP_START.match(text.strip())
         if not m:
@@ -163,12 +169,16 @@ def plan(project: dict, template: str | None = None) -> list[dict]:
         head_n = len(m.group(0).split())
         head = " ".join(_clean(w["word"]) for w in body[:head_n])
         rest = body[head_n:]
+        if not rest and si + 1 < len(sentences):  # "Step 1. Water the plant." - the next sentence
+            nxt = sentences[si + 1]
+            if not STEP_START.match(" ".join(w["word"] for w in nxt).strip()) and nxt[0]["start"] - sent[-1]["end"] < 1.5:
+                rest = [w for w in nxt if _clean(w["word"]).lower() not in FILLERS]
         add("lower", sent[0], LOWER_LEN, text=head[:1].upper() + head[1:], sub=_phrase(rest, 7) if rest else "")
 
-    # Pop-ups: numbers and strong words.
-    gap = MIN_POP_GAP[template]
+    # Pop-ups: numbers and strong words (the explainer look boxes key words in the captions instead).
+    gap = MIN_POP_GAP.get(template, 1e9)
     last = -1e9
-    for i, w in enumerate(words):
+    for i, w in enumerate(words if template != "explainer" else []):
         before = _clean(words[i - 1]["word"]).lower() if i else ""
         if before in {"step", "number", "tip", "part", "chapter"}:
             continue  # "Step 2" is a label, not a pop-up
@@ -205,6 +215,13 @@ def resolve(project: dict) -> list[dict]:
     return out
 
 
+def end_length(project: dict, template: str | None, title: str, total: float) -> float:
+    """How long the end card is (the explainer checklist grows with its items)."""
+    if template == "explainer":
+        return explainer.counts(project, title, total)["endLen"] or END_LEN
+    return END_LEN
+
+
 def end_text(project: dict, template: str, title: str) -> str:
     settings = project.get("settings") or {}
     if not settings.get("endCard", True):
@@ -218,6 +235,13 @@ def end_text(project: dict, template: str, title: str) -> str:
 def counts(project: dict, template: str | None, title: str, total: float) -> dict:
     items = resolve(project) if template and template != "film" else []
     settings = project.get("settings") or {}
+    if template == "explainer":
+        ex = explainer.counts(project, title, total)
+        return {
+            "template": template, "title": ex["hook"], "lowerThirds": 0, "popups": 0,
+            "endCard": ex["endCard"], "letterbox": False, "grain": bool(settings.get("grain", False)),
+            "explainer": ex,
+        }
     return {
         "template": template,
         "title": bool(template and title),
@@ -281,7 +305,7 @@ def styles(width: int, height: int, sans: str, serif: str) -> list[str]:
         st("Shape", sans, 20, GOLD, BLACK, BLACK, False, 1, 0, 0, 7, 0, 0, 0),
         st("EndBold", sans, big * 0.85, BLACK, GOLD, GOLD, True, 3, u * 1.5, 0, 5, 0, 0, 0),
         st("EndClean", sans, big * 0.75, WHITE, BLACK, "&H80000000&", True, 1, 0, u * 0.3, 5, 0, 0, 0),
-    ]
+    ] + explainer.styles(width, height, sans)
 
 
 def _star(r: float, points: int = 10) -> str:
@@ -304,6 +328,8 @@ def events(project: dict, width: int, height: int, total: float, title: str) -> 
     template = template_for(settings)
     if not template:
         return []
+    if template == "explainer":
+        return explainer.events(project, width, height, total, title)
     vertical = width <= height * 1.1
     u = width / 100 if vertical else height / 100
     cx, out = width / 2, []
@@ -404,7 +430,7 @@ def video_filters(settings: dict, width: int, height: int) -> list[str]:
     vf = []
     if settings.get("grain", template == "film"):
         vf.append("noise=alls=7:allf=t")
-    if _letterbox_on(settings):
+    if _letterbox_on(settings) and template != "explainer":
         bar = letterbox_bar(width, height)
         if bar > 0:
             vf.append(f"drawbox=x=0:y=0:w=iw:h={bar}:color=black:t=fill")

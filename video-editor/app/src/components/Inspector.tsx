@@ -168,6 +168,7 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
             <option value="film">Film: serif titles, letterbox, grain</option>
             <option value="clean">Clean: tidy titles and labels</option>
             <option value="bold">Bold: pop-ups, bouncy captions</option>
+            <option value="explainer">Explainer: dark, floating card, key words boxed</option>
             <option value="off">Off</option>
           </select>
         </label>

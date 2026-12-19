@@ -82,7 +82,14 @@ function fakeDraft(project: Project): Project {
         "Sound levelled on export.",
         "Clips chosen by the built-in editor (no Claude key needed).",
       ] } },
-    analysis: Object.fromEntries(sources.map((s) => [s.id, { scenes: [], keep: [], transcript: [] }])),
+    // Demo speech: each talking clip's line, word by word, so captions show in the preview.
+    analysis: Object.fromEntries(sources.map((s) => [s.id, { scenes: [], keep: [], transcript: clips
+      .filter((c, i) => c.sourceId === s.id && i !== 5)
+      .map((c) => {
+        const ws = c.label.split(" ");
+        const step = Math.min(0.42, (c.out - c.in - 0.4) / ws.length);
+        return { start: c.in, end: c.out, text: c.label, words: ws.map((w, k) => ({ word: w, start: c.in + 0.2 + k * step, end: c.in + 0.2 + k * step + step * 0.85 })) };
+      }) }])),
   };
 }
 

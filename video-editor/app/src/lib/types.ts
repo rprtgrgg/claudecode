@@ -83,7 +83,7 @@ export interface Settings {
   grain?: boolean; // film grain
 }
 
-export type GraphicsLook = "auto" | "off" | "film" | "clean" | "bold";
+export type GraphicsLook = "auto" | "off" | "film" | "clean" | "bold" | "explainer";
 
 export interface GraphicItem {
   type: "lower" | "pop"; // name/step label, or a pop-up word

@@ -54,7 +54,7 @@ timeline before export.
     strongest line); Tutorial, Cinematic and Travel keep filmed order.
 - **Motion graphics** (`graphics.py`, offline): drawn by libass from the same ASS script as the
   captions (animation tags, vector shapes) plus FFmpeg grain/letterbox, so nothing extra ships.
-  Three looks, picked by the style or in the Inspector:
+  Four looks, picked by the style or in the Inspector:
   - *Film* (Cinematic, Travel), modelled on short-film and travel-film references: a centred serif
     title whose letter spacing slowly opens, an optional second line, an end title, 2.39:1
     letterbox, film grain, Night Film / Travel Film grades, hard cuts on the bar or every 2 beats.
@@ -63,6 +63,17 @@ timeline before export.
   - *Bold* (Upbeat, Vlog, default): title that pops in on a gold box, sliding name/step labels,
     numbers and strong words that pop up on a star burst, bouncy upper-case captions, a "Thanks for
     watching" end card.
+  - *Explainer* (Explainer style; `explainer.py`), modelled on dark animated explainer reels: the
+    clip plays on a rounded card floating over a near-black canvas with a dot grid and stacked
+    cards behind it, tilted and slowly drifting with a soft shadow, sliding in again on every new
+    shot (so no hard cuts). Captions come as 1-3 word phrases in thin light grey in the upper third,
+    the key word of each (a number, a strong word, else the longest real word) in bold white inside
+    a blue selection box with corner handles. A "2/5" counter with dots appears when the speech
+    counts steps ("Step 1", "First", "Next"…). It opens on the title with an isometric 3D block
+    before the card slides in, and ends on a checklist card whose items (the steps, else the
+    strongest sentences) tick green one by one. The card uses LGPL filters only (crop, alphamerge,
+    rotate, overlay with time expressions); FFmpeg's `perspective` filter is GPL, so the tilt is 2D
+    with a shadow rather than true 3D. The canvas, card mask and shadow are PNGs made with OpenCV.
   The auto-edit places name labels ("I'm Sam Tester…"), step labels ("Step 2, …") and pop-ups
   from the transcript, anchored to clips so they follow reordering. The preview approximates them.
 - **Auto-edit summary:** after each run the app lists what it did ("Removed 7 'um's, 2 repeated
@@ -84,6 +95,7 @@ clips the auto-edit chooses.
 | Travel | 1.5–4 s | every 2 beats | scenery, one per shot | Warm | bright | 0.35 s slide |
 | Vlog | 1–10 s | free | personality, tight jump cuts | Natural | chill, low | hard cuts |
 | Tutorial | 2–20 s | free | every step, never reordered | Natural | very quiet | hard cuts |
+| Explainer | 1.5–12 s | free | every point, in order | Natural, dark canvas | chill, quiet | card slides in per shot |
 
 How each part is driven:
 - **Pacing:** candidate segments are split to the style's min/max length, preferring sentence ends.

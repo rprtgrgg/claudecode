@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef } from "react";
 import { TITLE_END, TITLE_START, captionAt, cues, timelineWords, titleText } from "../lib/captions";
 import { END_LEN, endText, letterboxOn, resolve, templateFor } from "../lib/graphics";
+import { HOOK_END, cardBox, cardMotion, exLayout, phrases, planEnd, slideTimes, steps } from "../lib/explainer";
 import { isCut } from "../lib/styles";
 import { clipAt, layout, totalDuration, type Placed } from "../lib/timeline";
 import type { Project, Source } from "../lib/types";
+import type React from "react";
 
 /** CSS for a clip's punch-in / push-in at timeline time t. Same framing maths as the
  *  export (sidecar/engine/render.py zoom_filter): the focus point is mapped into the
@@ -179,26 +181,36 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
   const end = template ? endText(settings, template, title) : "";
   const titleWin = template === "film" ? [0.4, Math.min(total - 0.2, 4.4)] : template === "clean" ? [0.15, Math.min(total - 0.2, 3.2)] : [0.15, Math.min(total - 0.2, 2.8)];
   const bar = Math.max(0, (settings.height - settings.width / 2.39) / 2 / settings.height) * 100;
-  const underEnd = !!(template && template !== "film" && end && total >= 6 && time >= total - END_LEN);
-  const caption = underEnd ? null : captionAt(captionList, time);
+  const underEnd = !!(template && template !== "film" && template !== "explainer" && end && total >= 6 && time >= total - END_LEN);
+  const ex = template === "explainer";
+  const exEnd = useMemo(() => (ex ? planEnd(project, settings, total, title) : null), [ex, project.clips, project.analysis, project.graphics, settings.endCard, settings.endText, total, title]); // eslint-disable-line react-hooks/exhaustive-deps
+  const exPhrases = useMemo(() => (ex && settings.captions ? phrases(timelineWords(project)) : []), [ex, project.clips, project.analysis, settings.captions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const caption = underEnd || ex ? null : captionAt(captionList, time);
   const vertical = settings.width <= settings.height * 1.1;
   const transform = zoomTransform(current, current ? sources[current.clip.sourceId] : undefined, settings.width, settings.height, time);
   return (
     <div className="preview">
       <div className="preview-frame" style={{ aspectRatio: aspect }}>
+        {ex && project.clips.length > 0 && <div className="ex-canvas" />}
         {project.clips.length ? (
-          <video
-            ref={videoRef}
-            className="preview-video"
-            style={{ filter: PREVIEW_FILTER[settings.colorPreset ?? ""] ?? "none", transform, transformOrigin: "0 0" }}
-            playsInline
-            preload="auto"
-          />
+          <div className={ex ? "ex-card" : "preview-video-box"} style={ex ? exCardStyle(project, sources, settings.width, settings.height, time, total, title, exEnd) : undefined}>
+            <video
+              ref={videoRef}
+              className="preview-video"
+              style={{ filter: PREVIEW_FILTER[settings.colorPreset ?? ""] ?? "none", transform, transformOrigin: "0 0", objectFit: ex ? "cover" : undefined }}
+              playsInline
+              preload="auto"
+            />
+          </div>
         ) : null}
+        {ex && project.clips.length > 0 && (
+          <ExplainerGfx project={project} width={settings.width} height={settings.height} time={time} total={total}
+            title={title} phrases={exPhrases} end={exEnd} />
+        )}
         {project.clips.length > 0 && !template && time >= TITLE_START && time < TITLE_END && title && (
           <div className={`preview-title${vertical ? " vertical" : ""}`}><span>{title}</span></div>
         )}
-        {project.clips.length > 0 && template && (
+        {project.clips.length > 0 && template && !ex && (
           <div className={`gfx gfx-${template}${vertical ? " vertical" : ""}`}>
             {letterboxOn(settings) && <><div className="gfx-bar top" style={{ height: `${bar}%` }} /><div className="gfx-bar bottom" style={{ height: `${bar}%` }} /></>}
             {title && time >= titleWin[0] && time < titleWin[1] && (
@@ -245,6 +257,70 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
             ? " · colour and transitions are previewed approximately; export renders them exactly"
             : ""}
         </div>
+      )}
+    </div>
+  );
+}
+
+type ExEnd = ReturnType<typeof planEnd> | null;
+
+function exCardStyle(project: Project, sources: Record<string, Source>, w: number, h: number, t: number, total: number, title: string, end: ExEnd): React.CSSProperties {
+  const box = cardBox(project, sources, w, h);
+  const endStart = end?.on ? total - end.len : total + 10;
+  const hook = !!title && total >= 6;
+  const m = cardMotion(t, slideTimes(project, endStart, hook), endStart, hook);
+  const u = Math.min(w, h) / 100;
+  return {
+    left: `${((box.cx - box.w / 2) / w) * 100}%`, top: `${((box.cy - box.h / 2) / h) * 100}%`,
+    width: `${(box.w / w) * 100}%`, height: `${(box.h / h) * 100}%`,
+    borderRadius: `${((u * 3.2) / w) * 100}cqw`,
+    transform: `translate(${m.x * 100 * (w / box.w)}%, ${((m.y * u * 0.9) / box.h) * 100}%) rotate(${m.angle}rad)`,
+  };
+}
+
+function ExplainerGfx(props: { project: Project; width: number; height: number; time: number; total: number; title: string;
+  phrases: ReturnType<typeof phrases>; end: ExEnd }) {
+  const { project, width, height, time, total, title, end } = props;
+  const lay = exLayout(width, height);
+  const endStart = end?.on ? total - end.len : total;
+  const phrase = props.phrases.find((p) => time >= p.start && time < Math.min(p.end, end?.on ? endStart : Infinity));
+  const list = steps(project);
+  const stepIdx = list.length >= 2 && time < endStart ? list.findIndex((s, k) => time >= s.start && (k + 1 >= list.length || time < list[k + 1].start)) : -1;
+  const hook = !!title && total >= 6 && time >= 0.15 && time < HOOK_END + 0.15;
+  const words = title.split(/\s+/).filter(Boolean);
+  const [bx0, by0, bx1, by1] = lay.box;
+  const cardCentre = { left: `${((bx0 + bx1) / 2) * 100}%`, top: `${((by0 + by1) / 2) * 100}%` };
+  return (
+    <div className={`ex-gfx${lay.vertical ? " vertical" : ""}`}>
+      {phrase && (
+        <div key={`p${phrase.start}`} className="ex-caption" style={{ top: `${lay.capY * 100}%` }}>
+          {phrase.words.map((w, i) => (i === phrase.key ? <b key={i}><i className="h tl" /><i className="h tr" /><i className="h bl" /><i className="h br" />{w}</b> : <span key={i}>{w}</span>))}
+        </div>
+      )}
+      {stepIdx >= 0 && (
+        <div className="ex-count" style={{ top: `${lay.countY * 100}%` }}>
+          <span key={`n${stepIdx}`}><b>{stepIdx + 1}</b>/{list.length}</span>
+          {list.map((_, k) => <i key={k} className={k <= stepIdx ? "on" : undefined} />)}
+        </div>
+      )}
+      {hook && (
+        <div className="ex-hook" style={cardCentre}>
+          <div className="ex-cube"><i className="top" /><i className="left" /><i className="right" /></div>
+          <strong>{words.slice(0, -1).join(" ")} <em>{words[words.length - 1]}</em></strong>
+        </div>
+      )}
+      {end?.on && time >= endStart && (
+        end.items.length ? (
+          <div className="ex-check" style={cardCentre}>
+            {end.heading && <h4>{end.heading}</h4>}
+            {end.items.map((item, i) => {
+              const done = time >= endStart + 0.45 + 0.35 + 0.45 * i;
+              return <div key={i} className={done ? "done" : undefined}><i /><span>{item}</span></div>;
+            })}
+          </div>
+        ) : (
+          <div className="ex-hook" style={cardCentre}><strong>{end.heading}</strong></div>
+        )
       )}
     </div>
   );
