@@ -23,14 +23,19 @@ export function underCrosshair(boxes, W, H, give = 0.08) {
 
 export async function loadDetector(modelUrl, onStatus = () => {}) {
   onStatus('loading');
+  // The detector's engine prints debug notes through a global that some builds forget to define.
+  if (typeof globalThis.dbg !== 'function') globalThis.dbg = (...a) => console.debug(...a);
   const { FilesetResolver, ObjectDetector } = await import(`${LIB}/vision_bundle.mjs`);
-  const files = await FilesetResolver.forVisionTasks(`${LIB}/wasm`);
-  const make = (delegate) => ObjectDetector.createFromOptions(files, {
+  const make = async (delegate) => ObjectDetector.createFromOptions(await FilesetResolver.forVisionTasks(`${LIB}/wasm`), {
     baseOptions: { modelAssetPath: modelUrl, delegate },
     runningMode: 'VIDEO', scoreThreshold: 0.4, maxResults: 4, categoryAllowlist: ['person'],
   });
+  // Use the graphics chip when the browser has one (phones do); otherwise the main processor.
+  let gl = false;
+  try { gl = !!document.createElement('canvas').getContext('webgl2'); } catch {}
   let det;
-  try { det = await make('GPU'); } catch { det = await make('CPU'); }
+  if (gl) { try { det = await make('GPU'); } catch (e) { console.warn('GPU detector failed, using CPU', e); } }
+  if (!det) det = await make('CPU');
   onStatus('ready');
   let lastTs = 0;
   return {

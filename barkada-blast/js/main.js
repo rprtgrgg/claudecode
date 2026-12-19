@@ -1,17 +1,17 @@
 // Barkada Blast - the phone side: camera, motion sensors, 3D drawing, buttons, sound.
 import * as THREE from 'three';
-import { CFG, makeCode, cleanCode } from './core.js?v=12';
-import { Session } from './session.js?v=12';
-import { loopback, relay } from './net.js?v=12';
-import { estimateShift, YawJudge } from './flow.js?v=12';
-import { DUEL, DuelSession } from './duel.js?v=12';
-import { loadDetector, videoToScreen, underCrosshair } from './detect.js?v=12';
+import { CFG, makeCode, cleanCode } from './core.js?v=13';
+import { Session } from './session.js?v=13';
+import { loopback, relay } from './net.js?v=13';
+import { estimateShift, YawJudge } from './flow.js?v=13';
+import { DUEL, DuelSession } from './duel.js?v=13';
+import { loadDetector, videoToScreen, underCrosshair } from './detect.js?v=13';
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const VERSION = 12;
+const VERSION = 13;
 document.getElementById('ver').textContent = `Version ${VERSION}`;
 const pid = Math.random().toString(36).slice(2, 10);
 let session = null, transport = null, mode = 'solo', roomCode = '';
@@ -43,7 +43,7 @@ const playerName = () => {
 };
 $('code').addEventListener('input', (e) => { e.target.value = cleanCode(e.target.value); });
 const zombiesOn = /[?&]zombies/.test(location.search);
-if (!zombiesOn) $('modes').hidden = true;
+$('modes').hidden = !zombiesOn;
 let gameMode = zombiesOn ? 'shrine' : 'duel';
 if (zombiesOn) try { gameMode = localStorage.getItem('bb_mode') === 'portal' ? 'portal' : 'shrine'; } catch {}
 const showMode = () => { if (!zombiesOn) return; $('modeShrine').classList.toggle('on', gameMode === 'shrine'); $('modePortal').classList.toggle('on', gameMode === 'portal'); };
