@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f1a">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Barkada Blast</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Russo+One&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<video id="cam" autoplay playsinline muted></video>
+<div id="nocam" hidden><span>Training room: camera is off</span></div>
+<canvas id="gl"></canvas>
+
+<!-- Home -->
+<section id="home" class="screen">
+  <div class="card">
+    <h1>Barkada<br><em>Blast</em></h1>
+    <p class="tag">Your place is the map. Your friends are the squad.</p>
+    <label for="name">Player name</label>
+    <input id="name" maxlength="16" autocomplete="off" placeholder="Test Player 1">
+    <div class="row">
+      <button id="solo" class="big">Play solo</button>
+      <button id="host" class="big alt">Start a squad</button>
+    </div>
+    <div class="row join">
+      <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="CODE" aria-label="Room code">
+      <button id="join" class="big ghost">Join squad</button>
+    </div>
+    <p class="hint">Allow the camera, motion and location when asked. Play in landscape.</p>
+    <p id="homeErr" class="err" hidden></p>
+  </div>
+</section>
+
+<!-- Lobby -->
+<section id="lobby" class="screen" hidden>
+  <div class="card">
+    <p class="small">Squad room code</p>
+    <div id="roomCode" class="code">----</div>
+    <p id="netStatus" class="small">Connecting…</p>
+    <ul id="lobbyList" class="plist"></ul>
+    <button id="startMatch" class="big" hidden>Start match</button>
+    <p id="waitHost" class="small" hidden>Waiting for the host to start…</p>
+    <button id="leave" class="ghost">Leave</button>
+  </div>
+</section>
+
+<!-- In-game HUD -->
+<section id="hud" hidden>
+  <div id="vignette"></div>
+  <div id="arrows"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><b id="hitmark"></b></div>
+  <div class="tl">
+    <button id="pause" class="icon" aria-label="Pause">II</button>
+    <div>
+      <div class="hp"><div id="hpBar"></div><span id="hpNum">100</span></div>
+      <div id="mapName" class="map">Map: Your Spot</div>
+    </div>
+  </div>
+  <div class="tc"><div id="waveInfo">Wave 1/5</div><div id="clock">00:00</div></div>
+  <div class="tr">
+    <div id="score">0</div>
+    <ul id="squad" class="plist mini"></ul>
+  </div>
+  <div id="banner"></div>
+  <div class="bl">
+    <button id="aim" class="pad">AIM</button>
+    <button id="nade" class="pad small">GREN<br><span id="nadeNum">2</span></button>
+  </div>
+  <div class="br">
+    <div class="ammo"><span id="ammo">30</span><small>/30</small></div>
+    <button id="reload" class="pad small" aria-label="Reload">↻</button>
+    <button id="fire" class="pad fire">FIRE</button>
+  </div>
+</section>
+
+<!-- Pause -->
+<section id="pauseMenu" class="screen" hidden>
+  <div class="card">
+    <h2>Paused</h2>
+    <p class="small" id="pauseNote">Enemies keep coming in squad games.</p>
+    <button id="resume" class="big">Resume</button>
+    <button id="recenter" class="ghost">Recenter view</button>
+    <button id="quit" class="ghost">Quit to home</button>
+  </div>
+</section>
+
+<!-- End -->
+<section id="end" class="screen" hidden>
+  <div class="card">
+    <h2 id="endTitle">Victory</h2>
+    <p id="endSub" class="small"></p>
+    <ul id="endList" class="plist"></ul>
+    <button id="again" class="big">Back to home</button>
+  </div>
+</section>
+
+<div id="rotate" hidden><div>↻<p>Turn your phone sideways</p></div></div>
+
+<script src="https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
