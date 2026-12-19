@@ -1,15 +1,15 @@
 // Barkada Blast - the phone side: camera, motion sensors, 3D drawing, buttons, sound.
 import * as THREE from 'three';
-import { CFG, enemyPos, makeCode, cleanCode } from './core.js?v=9';
-import { Session } from './session.js?v=9';
-import { loopback, relay } from './net.js?v=9';
-import { estimateShift, YawJudge } from './flow.js?v=9';
+import { CFG, makeCode, cleanCode } from './core.js?v=10';
+import { Session } from './session.js?v=10';
+import { loopback, relay } from './net.js?v=10';
+import { estimateShift, YawJudge } from './flow.js?v=10';
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const VERSION = 9;
+const VERSION = 10;
 document.getElementById('ver').textContent = `Version ${VERSION}`;
 const pid = Math.random().toString(36).slice(2, 10);
 let session = null, transport = null, mode = 'solo', roomCode = '';
@@ -40,6 +40,12 @@ const playerName = () => {
   return n;
 };
 $('code').addEventListener('input', (e) => { e.target.value = cleanCode(e.target.value); });
+let gameMode = 'shrine';
+try { gameMode = localStorage.getItem('bb_mode') === 'portal' ? 'portal' : 'shrine'; } catch {}
+const showMode = () => { $('modeShrine').classList.toggle('on', gameMode === 'shrine'); $('modePortal').classList.toggle('on', gameMode === 'portal'); };
+$('modeShrine').onclick = () => { gameMode = 'shrine'; showMode(); try { localStorage.setItem('bb_mode', gameMode); } catch {} };
+$('modePortal').onclick = () => { gameMode = 'portal'; showMode(); try { localStorage.setItem('bb_mode', gameMode); } catch {} };
+showMode();
 $('solo').onclick = () => begin('solo');
 $('host').onclick = () => begin('host');
 $('join').onclick = () => {
@@ -58,6 +64,7 @@ async function begin(m, code) {
   await askMotionPermission();
   goFullscreen();
   startSensors();
+  startSteps();
   startCamera();
   findPlaceName();
   try {
@@ -74,7 +81,7 @@ async function begin(m, code) {
     ['solo', 'host', 'join'].forEach((id) => ($(id).disabled = false));
     return homeError('Could not reach the game server. Check your internet and try again.');
   }
-  session = new Session({ pid, name, host: m !== 'join', solo: m === 'solo', transport, clock });
+  session = new Session({ pid, name, host: m !== 'join', solo: m === 'solo', transport, clock, mode: gameMode });
   startLoop();
   if (m === 'solo') { show('home', false); session.startMatch(); enterGame(); }
   else renderLobby();
@@ -158,6 +165,21 @@ function startSensors() {
   };
   next();
   setTimeout(() => { if (!sensorMode) dragHint = true; }, 2500);
+}
+
+// Steps, from the phone's motion: a step is a bump in the up-and-down shake, at least a third of a second apart.
+let stepAvg = 9.8, stepHigh = false, lastStepAt = 0;
+function startSteps() {
+  window.addEventListener('devicemotion', (e) => {
+    const a = e.accelerationIncludingGravity;
+    if (!a || a.x == null) return;
+    if (session) session.stepsOk = true;
+    const mag = Math.hypot(a.x, a.y, a.z);
+    stepAvg += (mag - stepAvg) * 0.05;
+    const now = performance.now();
+    if (!stepHigh && mag > stepAvg + 1.6 && now - lastStepAt > 330) { stepHigh = true; lastStepAt = now; if (session) session.addStep(); }
+    else if (stepHigh && mag < stepAvg + 0.4) stepHigh = false;
+  }, true);
 }
 
 function goFullscreen() {
@@ -330,38 +352,135 @@ const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), new THREE.Me
 muzzle.position.set(0, 0.01, -0.42);
 muzzle.visible = false;
 blaster.add(muzzle);
+const muzzleGlow = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), new THREE.MeshBasicMaterial({ color: 0x9ffcff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }));
+muzzleGlow.position.copy(muzzle.position);
+muzzleGlow.visible = false;
+blaster.add(muzzleGlow);
 const blasterRest = new THREE.Vector3(0.2, -0.19, -0.42);
 blaster.position.copy(blasterRest);
 blaster.rotation.set(0.04, 0.12, 0);
 camera.add(blaster);
 let recoil = 0;
 
-// Enemy models
-const mats = {
-  drone: new THREE.MeshStandardMaterial({ color: 0xff3d7f, emissive: 0x6a0028, flatShading: true, metalness: 0.3, roughness: 0.4 }),
-  tank: new THREE.MeshStandardMaterial({ color: 0xff8a3d, emissive: 0x5a2000, flatShading: true, metalness: 0.4, roughness: 0.4 }),
-  boss: new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x6a4a00, flatShading: true, metalness: 0.6, roughness: 0.3 }),
-  ring: new THREE.MeshStandardMaterial({ color: 0x2ff3e0, emissive: 0x2ff3e0, emissiveIntensity: 1.2 }),
-  eye: new THREE.MeshBasicMaterial({ color: 0xffffff }),
-};
+// ---------- Zombies, shrine, portal ----------
+const skinTones = [0x7fa36b, 0x8fae7a, 0x6e9460, 0x9bb08a];
+const shirtTones = [0x5b6b8c, 0x8c5b5b, 0x6b8c5b, 0x7a6a52, 0x4f5f6f, 0x8a7a9a];
+const box = (w, h, d, mat, x, y, z, parent) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); parent.add(m); return m; };
+let zombieCount = 0;
 function buildEnemy(type) {
+  const T = CFG.types[type];
+  const k = zombieCount++;
   const g = new THREE.Group();
-  const s = CFG.types[type].r;
-  const body = new THREE.Mesh(type === 'tank' ? new THREE.OctahedronGeometry(s, 0) : type === 'boss' ? new THREE.DodecahedronGeometry(s, 0) : new THREE.IcosahedronGeometry(s, 0), mats[type].clone());
-  g.add(body);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(s * 1.45, s * 0.08, 8, 28), mats.ring);
-  ring.rotation.x = Math.PI / 2;
-  g.add(ring);
-  if (type !== 'drone') { const r2 = ring.clone(); r2.rotation.set(0, 0, 0); g.add(r2); }
-  const eye = new THREE.Mesh(new THREE.SphereGeometry(s * 0.28, 12, 12), mats.eye);
-  eye.position.z = s * 0.85;
-  g.add(eye);
-  g.userData = { body, ring, flash: 0 };
+  const rig = new THREE.Group(); // origin at the body centre; everything is built 1 unit tall-ish and scaled
+  rig.scale.setScalar(T.scale);
+  g.add(rig);
+  const skinCol = type === 'boss' ? 0x5d7a4a : skinTones[k % skinTones.length];
+  const skin = new THREE.MeshStandardMaterial({ color: skinCol, roughness: 0.9, flatShading: true });
+  const shirt = new THREE.MeshStandardMaterial({ color: type === 'boss' ? 0x3a2a2a : type === 'brute' ? 0x4a3b2b : shirtTones[k % shirtTones.length], roughness: 1 });
+  const pants = new THREE.MeshStandardMaterial({ color: 0x2f3442, roughness: 1 });
+  const eye = new THREE.MeshBasicMaterial({ color: type === 'boss' ? 0xffd23f : 0xff2a2a });
+  const wide = type === 'brute' || type === 'boss' ? 1.3 : 1;
+  const torso = box(0.42 * wide, 0.6, 0.24 * wide, shirt, 0, 0.02, 0, rig);
+  const head = new THREE.Group(); head.position.set(0, 0.48, 0.03); rig.add(head);
+  box(0.27, 0.29, 0.27, skin, 0, 0, 0, head);
+  box(0.06, 0.04, 0.02, eye, -0.065, 0.03, 0.14, head);
+  box(0.06, 0.04, 0.02, eye, 0.065, 0.03, 0.14, head);
+  box(0.12, 0.05, 0.02, new THREE.MeshBasicMaterial({ color: 0x2a0a0a }), 0, -0.07, 0.14, head); // mouth
+  if (type === 'boss') { box(0.06, 0.18, 0.06, eye, -0.1, 0.22, 0, head).rotation.z = 0.4; box(0.06, 0.18, 0.06, eye, 0.1, 0.22, 0, head).rotation.z = -0.4; }
+  const limb = (x, y, w, h, mat) => { const p = new THREE.Group(); p.position.set(x, y, 0); rig.add(p); box(w, h, w, mat, 0, -h / 2, 0, p); return p; };
+  const armL = limb(-0.27 * wide, 0.28, 0.11, 0.6, skin), armR = limb(0.27 * wide, 0.28, 0.11, 0.6, skin);
+  const legL = limb(-0.1 * wide, -0.28, 0.15, 0.66, pants), legR = limb(0.1 * wide, -0.28, 0.15, 0.66, pants);
+  g.userData = { body: torso, rig, head, armL, armR, legL, legR, mats: [skin, shirt], flash: 0, phase: k * 1.7, type };
   return g;
 }
+
+function animateZombie(m, e, p, now) {
+  const u = m.userData, T = CFG.types[e.type];
+  const walk = (now / 1000) * T.speed * 5.5 + u.phase;
+  if (!p.arrived) {
+    u.legL.rotation.x = Math.sin(walk) * 0.55; u.legR.rotation.x = -Math.sin(walk) * 0.55;
+    u.armL.rotation.x = -1.35 + Math.sin(walk) * 0.15; u.armR.rotation.x = -1.35 - Math.sin(walk) * 0.15;
+    u.rig.rotation.z = Math.sin(walk) * 0.07; u.head.rotation.z = Math.sin(walk * 0.5) * 0.25;
+  } else { // clawing at the shrine or at you
+    const a = now / 120 + u.phase;
+    u.legL.rotation.x = u.legR.rotation.x = 0;
+    u.armL.rotation.x = -1.2 + Math.sin(a) * 0.6; u.armR.rotation.x = -1.2 - Math.sin(a) * 0.6;
+    u.rig.rotation.x = 0.15;
+  }
+  const f = u.flash;
+  for (const mt of u.mats) mt.emissive.setRGB(f * 0.9, f * 0.1, f * 0.1);
+  if (f > 0) u.rig.rotation.x = -0.35 * f; // flinch back when hit
+  u.flash = Math.max(0, f - 0.08);
+}
+
 const meshes = new Map();
 
-// Short-lived effects: tracers, sparks, blasts
+// The shrine you protect: a stone base, a little gate and a glowing crystal.
+const shrine = new THREE.Group();
+{
+  const stone = new THREE.MeshStandardMaterial({ color: 0x9a948a, roughness: 0.95, flatShading: true });
+  const red = new THREE.MeshStandardMaterial({ color: 0xc8322d, roughness: 0.6 });
+  box(0.9, 0.22, 0.9, stone, 0, 0.11, 0, shrine);
+  box(0.6, 0.12, 0.6, stone, 0, 0.28, 0, shrine);
+  box(0.07, 1.1, 0.07, red, -0.42, 0.55, 0, shrine); box(0.07, 1.1, 0.07, red, 0.42, 0.55, 0, shrine);
+  box(1.15, 0.08, 0.12, red, 0, 1.12, 0, shrine); box(0.95, 0.06, 0.08, red, 0, 0.96, 0, shrine);
+  const crystalMat = new THREE.MeshStandardMaterial({ color: 0x7ffcff, emissive: 0x2ff3e0, emissiveIntensity: 1.4, flatShading: true, transparent: true, opacity: 0.92 });
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.17, 0), crystalMat);
+  crystal.position.y = 0.62; crystal.scale.y = 1.5;
+  shrine.add(crystal);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 0.95, 40), new THREE.MeshBasicMaterial({ color: 0x2ff3e0, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01;
+  shrine.add(ring);
+  shrine.userData = { crystal, crystalMat, ring, flash: 0 };
+  shrine.visible = false;
+  scene.add(shrine);
+}
+let shrinePlaced = false;
+function placeShrine() {
+  shrinePlaced = true;
+  const h = headingOf(camera.quaternion);
+  const x = Math.sin(h) * CFG.shrineDist, z = -Math.cos(h) * CFG.shrineDist;
+  session.setShrine(x, z);
+  shrine.position.set(x, CFG.floorY, z);
+  shrine.lookAt(0, CFG.floorY, 0);
+  shrine.visible = session.mode === 'shrine';
+}
+function animateShrine(now) {
+  if (!shrine.visible) return;
+  const u = shrine.userData;
+  u.crystal.rotation.y = now / 700;
+  u.crystal.position.y = 0.62 + Math.sin(now / 500) * 0.04;
+  const hp = session.shrineHp / CFG.shrineHp;
+  u.crystalMat.emissive.setRGB(0.18 + u.flash * 0.8 + (1 - hp) * 0.5, 0.95 * hp * (1 - u.flash), 0.88 * hp * (1 - u.flash));
+  u.ring.material.opacity = 0.3 + 0.25 * Math.sin(now / 300) ** 2;
+  u.flash = Math.max(0, u.flash - 0.05);
+}
+
+// The safety portal that opens when the squad has walked enough steps.
+let portal = null;
+function openPortal() {
+  if (portal) { scene.remove(portal); portal = null; }
+  const h = headingOf(camera.quaternion);
+  const g = new THREE.Group();
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.09, 12, 48), new THREE.MeshStandardMaterial({ color: 0xb07bff, emissive: 0x8a4dff, emissiveIntensity: 1.6 }));
+  const swirl = new THREE.Mesh(new THREE.CircleGeometry(0.95, 40), new THREE.MeshBasicMaterial({ color: 0x6a2dff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+  g.add(rim, swirl);
+  g.position.set(Math.sin(h) * 3.2, CFG.floorY + 1.1, -Math.cos(h) * 3.2);
+  g.lookAt(0, CFG.floorY + 1.1, 0);
+  g.scale.setScalar(0.01);
+  scene.add(g);
+  portal = g;
+  const t0 = performance.now();
+  effects.push({ obj: new THREE.Object3D(), t0, life: 5500, step(k) {
+    const s = Math.min(1, k * 6) * (k > 0.85 ? (1 - k) / 0.15 : 1);
+    g.scale.setScalar(Math.max(0.01, s));
+    swirl.rotation.z = k * 30; swirl.material.opacity = 0.35 + 0.25 * Math.sin(k * 40);
+    if (k > 0.98) { scene.remove(g); if (portal === g) portal = null; }
+  } });
+  spark(g.position, 0xb07bff, 80, 4, 1200, 0.12);
+}
+
+// Short-lived effects: shots, sparks, blasts, falling zombies
 const effects = [];
 const spark = (pos, color, n = 26, speed = 3, life = 650, size = 0.09) => {
   const geo = new THREE.BufferGeometry();
@@ -387,17 +506,30 @@ const ball = (pos, color, r, life) => {
   scene.add(m);
   effects.push({ obj: m, t0: performance.now(), life, step(k) { m.scale.setScalar(r * (0.3 + k)); m.material.opacity = 0.9 * (1 - k); } });
 };
+// A bright beam you can always see, hit or miss.
+const beamGeo = new THREE.CylinderGeometry(0.012, 0.025, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
 const tracer = (from, to) => {
-  const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
-  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x9ffcff, transparent: true, blending: THREE.AdditiveBlending }));
-  scene.add(line);
-  effects.push({ obj: line, t0: performance.now(), life: 90, step(k) { line.material.opacity = 1 - k; } });
+  const len = from.distanceTo(to);
+  const m = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xbffcff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  m.position.copy(from); m.lookAt(to); m.scale.set(1, 1, len);
+  m.isTracer = true; m.userData.to = to.clone();
+  scene.add(m);
+  effects.push({ obj: m, t0: performance.now(), life: 110, step(k) { m.material.opacity = 1 - k; m.scale.x = m.scale.y = 1 + k * 2; } });
 };
+// A zombie falls over and sinks into the floor.
+function topple(m) {
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  effects.push({ obj: m, t0: performance.now(), life: 1100, keep: false, step(k) {
+    m.userData.rig.rotation.x = -Math.min(1, k * 2.2) * 1.45 * dir;
+    m.position.y -= k > 0.55 ? 0.02 : 0;
+    for (const mt of m.userData.mats) { mt.transparent = true; mt.opacity = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1; }
+  } });
+}
 function stepEffects(now, dt) {
   for (let i = effects.length - 1; i >= 0; i--) {
     const f = effects[i];
     const k = (now - f.t0) / f.life;
-    if (k >= 1) { scene.remove(f.obj); f.obj.geometry?.dispose(); f.obj.material?.dispose(); effects.splice(i, 1); }
+    if (k >= 1) { scene.remove(f.obj); if (f.obj.geometry && f.obj.geometry !== beamGeo) f.obj.geometry.dispose(); f.obj.material?.dispose?.(); effects.splice(i, 1); }
     else f.step(k, dt);
   }
 }
@@ -423,14 +555,33 @@ function noise(dur, vol = 0.3, cutoff = 900) {
   s.connect(f).connect(g).connect(ac.destination); s.start(t);
 }
 const sfx = {
-  shot: () => { tone(1400, 260, 0.09, 'square', 0.07); noise(0.05, 0.12, 4000); },
-  hit: () => tone(900, 1200, 0.05, 'sine', 0.1),
+  shot: () => { tone(1500, 220, 0.1, 'square', 0.08); noise(0.06, 0.16, 4500); },
+  hit: () => { noise(0.07, 0.25, 1800); tone(220, 120, 0.08, 'sine', 0.12); },
   boom: () => { noise(0.5, 0.45, 700); tone(160, 40, 0.4, 'sine', 0.25); },
+  die: () => { groan(0.9, 70, 0.16); noise(0.25, 0.15, 500); },
   hurt: () => { tone(120, 50, 0.25, 'sawtooth', 0.18); },
+  shrine: () => { tone(880, 300, 0.18, 'triangle', 0.1); },
   wave: () => { tone(520, 520, 0.12, 'triangle', 0.12); setTimeout(() => tone(780, 780, 0.18, 'triangle', 0.12), 130); },
+  win: () => { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, f, 0.22, 'triangle', 0.12), i * 120)); },
+  portal: () => { tone(200, 1200, 0.9, 'sine', 0.12); setTimeout(() => tone(300, 1500, 0.7, 'triangle', 0.08), 200); },
   reload: () => { tone(300, 600, 0.12, 'triangle', 0.08); setTimeout(() => tone(600, 300, 0.1, 'triangle', 0.08), 900); },
   empty: () => tone(200, 180, 0.05, 'square', 0.05),
 };
+// A zombie groan: a low rough voice that slides down.
+function groan(len = 1.2, base = 95, vol = 0.1) {
+  if (!ac) return;
+  const t = ac.currentTime, o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), f = ac.createBiquadFilter(), g = ac.createGain();
+  o.type = 'sawtooth';
+  const b = base * (0.85 + Math.random() * 0.3);
+  o.frequency.setValueAtTime(b * 1.3, t); o.frequency.exponentialRampToValueAtTime(b * 0.8, t + len);
+  lfo.frequency.value = 7 + Math.random() * 5; lg.gain.value = b * 0.08;
+  lfo.connect(lg).connect(o.frequency);
+  f.type = 'bandpass'; f.frequency.value = 420 + Math.random() * 200; f.Q.value = 2.5;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.15); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(f).connect(g).connect(ac.destination);
+  o.start(t); lfo.start(t); o.stop(t + len); lfo.stop(t + len);
+}
+let nextGroan = 0;
 const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch {} };
 
 // ---------- Buttons ----------
@@ -484,20 +635,25 @@ function recenter() {
 function aimDir() { return new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize(); }
 const tmp = new THREE.Vector3();
 
+// Every press fires a visible shot. If no zombie is in the way, the shot hits the floor or flies off.
 function tryFire() {
   const dir = aimDir();
-  const r = session.fire(dir, aiming ? 0.12 : 0.3);
+  const r = session.fire(dir, aiming ? 0.12 : 0.28);
   if (r.empty) { sfx.empty(); sfx.reload(); return; }
   if (!r.shot) return;
   sfx.shot();
-  buzz(8);
+  buzz(10);
   recoil = 1;
-  muzzle.visible = true;
-  setTimeout(() => (muzzle.visible = false), 45);
+  muzzle.visible = true; muzzleGlow.visible = true;
+  setTimeout(() => { muzzle.visible = false; muzzleGlow.visible = false; }, 55);
   const from = muzzle.getWorldPosition(tmp).clone();
-  const to = r.point ? new THREE.Vector3(r.point.x, r.point.y, r.point.z) : from.clone().add(dir.multiplyScalar(40));
+  let to;
+  if (r.point) to = new THREE.Vector3(r.point.x, r.point.y, r.point.z);
+  else if (dir.y < -0.06 && CFG.floorY / dir.y < 25) to = dir.clone().multiplyScalar(CFG.floorY / dir.y); // floor
+  else to = dir.clone().multiplyScalar(25);
   tracer(from, to);
-  if (r.hit) { sfx.hit(); spark(to, 0x9ffcff, 10, 2, 300, 0.06); hitMark(false); }
+  if (r.hit) { sfx.hit(); spark(to, 0x8a1010, 14, 2, 400, 0.07); hitMark(false); const m = meshes.get(r.hit.id); if (m) m.userData.flash = 1; }
+  else if (to.length() < 24.9) spark(to, 0xd8d0c0, 8, 1.2, 300, 0.05); // dust where it hit the floor
 }
 
 function throwGrenade() {
@@ -523,29 +679,45 @@ function banner(text, sub = '', ms = 1800) {
   bannerUntil = ms ? performance.now() + ms : Infinity;
 }
 const fmt = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+const goalText = () => session.mode === 'shrine' ? 'Protect the shrine' : 'Walk to open the portal';
 
 function handleEvents(evs) {
   for (const e of evs) {
     switch (e.type) {
-      case 'countdown': enterGame(); break;
+      case 'countdown': enterGame(); placeShrine(); break;
       case 'joined': renderLobby(); break;
       case 'player': if (session.state === 'lobby') renderLobby(); else if (e.pid !== pid) banner(`${session.players.get(e.pid)?.name || 'A friend'} joined`, '', 1500); break;
+      case 'cleared':
+        for (const [id, m] of meshes) { meshes.delete(id); topple(m); }
+        if (e.mode === 'portal') { openPortal(); sfx.portal(); banner('Portal open!', e.n >= CFG.waves ? 'You made it out' : 'Wave cleared, get ready for the next one', 3000); }
+        else { sfx.win(); banner('Shrine held!', e.n >= CFG.waves ? 'The shrine is safe' : 'Wave cleared, get ready for the next one', 3000); }
+        break;
       case 'wave': {
         if ($('hud').hidden) enterGame();
+        if (session.mode === 'shrine' && !shrinePlaced) placeShrine();
         const wait = session.waveStart - session.now();
-        if (session.n === CFG.waves && wait <= 600) banner('Final wave', 'A boss is coming', 2500);
-        else if (wait <= 600) banner(`Wave ${session.n}`, 'Look all around you', 1800);
+        if (wait <= 600) {
+          if (session.n === CFG.waves) banner('Final wave', 'A giant zombie is coming', 2500);
+          else banner(`Wave ${session.n}`, goalText(), 2200);
+        }
         sfx.wave();
         break;
       }
       case 'kill': {
         const m = meshes.get(e.id);
-        if (m) { const big = m.userData.type === 'boss'; spark(m.position, big ? 0xffd23f : 0xff3d7f, big ? 90 : 30, big ? 6 : 3.5, 800); ball(m.position, 0xffffff, big ? 2 : 0.6, 300); sfx.boom(); }
+        if (m) {
+          meshes.delete(e.id);
+          const big = m.userData.type === 'boss';
+          spark(m.position, 0x7a0f0f, big ? 70 : 22, big ? 4 : 2.5, 700, 0.09);
+          topple(m);
+          sfx.die();
+        }
         if (e.mine) hitMark(true);
         break;
       }
       case 'hit': { const m = meshes.get(e.id); if (m) m.userData.flash = 1; break; }
-      case 'reached': { const m = meshes.get(e.id); if (m) spark(m.position, 0xff3d7f, 20, 2, 400); break; }
+      case 'arrived': if (Math.random() < 0.6) groan(1.0, 85, 0.12); break;
+      case 'shrineHit': shrine.userData.flash = 1; sfx.shrine(); break;
       case 'hurt': {
         sfx.hurt(); buzz(150);
         const v = $('vignette'); v.classList.add('on'); setTimeout(() => v.classList.remove('on'), 140);
@@ -553,7 +725,7 @@ function handleEvents(evs) {
       }
       case 'down': banner('You are down', mode === 'solo' ? '' : 'Your squad can bring you back next wave', 0); break;
       case 'revived': banner('Back in the fight', 'Revived with 50 health', 1800); break;
-      case 'end': finish(e.result); break;
+      case 'end': finish(e.result, e.why); break;
     }
   }
 }
@@ -562,12 +734,13 @@ let lastHud = '';
 function updateHud() {
   const s = session, me = s.me, t = s.now();
   const left = s.waveStart - t;
-  if (s.state === 'countdown') banner(String(Math.max(1, Math.ceil((s.startAt - t) / 1000))), 'Get ready', 300);
+  if (s.state === 'countdown') banner(String(Math.max(1, Math.ceil((s.startAt - t) / 1000))), goalText(), 300);
   else if (s.state === 'play' && left > 0 && s.n > 1) banner(`Wave ${s.n}`, `Starts in ${Math.ceil(left / 1000)}`, 300);
   if (!(me.down && s.state === 'play') && bannerUntil === Infinity) bannerUntil = 0;
   if (performance.now() > bannerUntil) $('banner').innerHTML = '';
-  const boss = s.enemies.find((e) => e.type === 'boss' && !e.dead && !e.reached && t >= e.t0);
-  const key = [me.hp, me.down, s.ammo, s.reloading(), s.grenades, me.score, s.n, Math.floor((t - s.startAt) / 1000), boss?.hp, s.team().map((p) => p.name + p.score + p.down).join()].join('|');
+  const g = s.goal();
+  const boss = s.enemies.find((e) => e.type === 'boss' && !e.dead && t >= e.t0);
+  const key = [me.hp, me.down, s.ammo, s.reloading(), s.grenades, me.score, s.n, g.label, s.shrineHp, boss?.hp, s.team().map((p) => p.name + p.score + p.down).join()].join('|');
   if (key === lastHud) return;
   lastHud = key;
   $('hpBar').style.width = `${me.hp}%`;
@@ -579,25 +752,30 @@ function updateHud() {
   $('nadeNum').textContent = s.grenades;
   $('nade').disabled = s.grenades <= 0;
   $('score').textContent = me.score.toLocaleString();
-  $('waveInfo').textContent = boss ? `Boss ${'█'.repeat(Math.ceil(boss.hp / 3))}` : `Wave ${Math.max(1, s.n)}/${CFG.waves}`;
-  $('clock').textContent = s.startAt ? fmt(t - s.startAt) : '00:00';
-  const team = s.team();
-  $('squad').innerHTML = mode === 'solo' ? '' : team.sort((a, b) => b.score - a.score).map((p) => `<li class="${p.pid === pid ? 'me' : ''} ${p.down ? 'down' : ''}"><span>${esc(p.name)}</span><span>${p.score}</span></li>`).join('');
+  $('waveInfo').textContent = boss ? `Giant zombie ${'█'.repeat(Math.ceil(boss.hp / 4))}` : `Wave ${Math.max(1, s.n)}/${CFG.waves}`;
+  $('clock').textContent = g.label || (s.mode === 'shrine' ? 'Protect the shrine' : 'Walk to open the portal');
+  $('goalBar').style.width = `${Math.round(Math.min(1, Math.max(0, g.p)) * 100)}%`;
+  show('shrineBox', s.mode === 'shrine');
+  $('shrineBar').style.width = `${Math.round((s.shrineHp / CFG.shrineHp) * 100)}%`;
+  $('shrineBar').classList.toggle('low', s.shrineHp <= 30);
+  $('squad').innerHTML = mode === 'solo' ? '' : s.team().sort((a, b) => b.score - a.score).map((p) => `<li class="${p.pid === pid ? 'me' : ''} ${p.down ? 'down' : ''}"><span>${esc(p.name)}</span><span>${p.score}</span></li>`).join('');
 }
 
-// Red arrows at the screen edge point to enemies you can't see.
+// Arrows at the screen edge point to zombies you can't see (red) and to the shrine (teal).
 const arrowPool = [];
+const vA = new THREE.Vector3(), vP = new THREE.Vector3();
 function updateArrows() {
-  const t = session.now(), list = [];
-  for (const e of session.aliveEnemies()) {
-    const m = meshes.get(e.id);
-    if (!m) continue;
-    const v = m.position.clone().applyMatrix4(camera.matrixWorldInverse);
-    const p = m.position.clone().project(camera);
-    const onScreen = v.z < 0 && Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.9;
-    if (!onScreen) list.push({ v, d: m.position.length(), boss: e.type === 'boss' });
-  }
+  const list = [];
+  const add = (pos, kind, d) => {
+    vA.copy(pos).applyMatrix4(camera.matrixWorldInverse);
+    vP.copy(pos).project(camera);
+    if (vA.z < 0 && Math.abs(vP.x) < 0.95 && Math.abs(vP.y) < 0.9) return;
+    list.push({ v: vA.clone(), d, kind });
+  };
+  for (const e of session.aliveEnemies()) { const m = meshes.get(e.id); if (m) add(m.position, e.type === 'boss' ? 'boss' : '', m.position.length()); }
   list.sort((a, b) => a.d - b.d);
+  list.splice(7);
+  if (shrine.visible) { vP.copy(shrine.position); vP.y += 0.6; add(vP.clone(), 'shrine', 0); }
   const W = window.innerWidth, H = window.innerHeight;
   for (let i = 0; i < 8; i++) {
     let el = arrowPool[i];
@@ -610,8 +788,8 @@ function updateArrows() {
     el.style.display = 'block';
     el.style.left = `${W / 2 + Math.sin(ang) * rx}px`;
     el.style.top = `${H / 2 - Math.cos(ang) * ry}px`;
-    el.style.transform = `rotate(${ang}rad) scale(${Math.max(0.7, 1.6 - a.d / 12)})`;
-    el.classList.toggle('boss', a.boss);
+    el.style.transform = `rotate(${ang}rad) scale(${a.kind === 'shrine' ? 1.2 : Math.max(0.7, 1.6 - a.d / 10)})`;
+    el.className = `arrow ${a.kind}`;
   }
 }
 
@@ -619,39 +797,41 @@ function syncEnemies(now) {
   const t = session.now();
   const live = new Set();
   for (const e of session.enemies) {
-    if (e.dead || e.reached || t < e.t0) continue;
+    if (e.dead || t < e.t0) continue;
     live.add(e.id);
+    const p = session.pos(e);
     let m = meshes.get(e.id);
     if (!m) {
       m = buildEnemy(e.type);
-      m.userData.type = e.type;
       scene.add(m);
       meshes.set(e.id, m);
-      spark(new THREE.Vector3().copy(enemyPos(e, t)), 0x2ff3e0, 16, 1.5, 500, 0.07);
+      spark(new THREE.Vector3(p.x, CFG.floorY + 0.1, p.z), 0x3a2a1a, 18, 1.2, 600, 0.08); // climbs out of the ground
+      if (Math.random() < 0.5) groan(1.3, e.type === 'boss' ? 55 : 95, e.type === 'boss' ? 0.2 : 0.09);
     }
-    const p = enemyPos(e, t);
     m.position.set(p.x, p.y, p.z);
-    m.lookAt(0, 0, 0);
-    m.userData.ring.rotation.z = now / 300;
-    m.userData.body.rotation.z = now / 900;
-    const f = m.userData.flash;
-    m.userData.body.material.emissiveIntensity = 1 + f * 4;
-    m.userData.flash = Math.max(0, f - 0.12);
+    m.lookAt(p.tx, p.y, p.tz);
+    animateZombie(m, e, p, now);
   }
-  for (const [id, m] of meshes) {
-    if (!live.has(id)) { scene.remove(m); m.userData.body.material.dispose(); meshes.delete(id); }
+  for (const [id, m] of meshes) if (!live.has(id)) { scene.remove(m); meshes.delete(id); }
+  // now and then, a nearby zombie groans
+  if (now > nextGroan && meshes.size) {
+    nextGroan = now + 1800 + Math.random() * 2500;
+    let near = null;
+    for (const m of meshes.values()) if (!near || m.position.length() < near.position.length()) near = m;
+    if (near) groan(1.1, near.userData.type === 'boss' ? 55 : 90, Math.max(0.03, 0.14 - near.position.length() * 0.008));
   }
+  animateShrine(now);
 }
 
-function finish(result) {
+function finish(result, why) {
   firing = false;
   show('hud', false); show('rotate', false);
   const team = session.team().sort((a, b) => b.score - a.score);
-  $('endTitle').textContent = result === 'won' ? 'Victory!' : 'Squad down';
+  $('endTitle').textContent = result === 'won' ? 'Victory!' : why === 'shrine' ? 'The shrine fell' : 'Squad down';
   $('endSub').textContent = result === 'won'
-    ? `${mode === 'solo' ? 'You' : 'Your squad'} cleared all ${CFG.waves} waves in ${fmt(session.now() - session.startAt)}.`
+    ? `${mode === 'solo' ? 'You' : 'Your squad'} survived all ${CFG.waves} waves in ${fmt(session.now() - session.startAt)}.`
     : `You made it to wave ${session.n} of ${CFG.waves}.`;
-  $('endList').innerHTML = team.map((p) => `<li class="${p.pid === pid ? 'me' : ''}"><span>${esc(p.name)}</span><span>${p.score.toLocaleString()} pts · ${p.kills || 0} hits</span></li>`).join('');
+  $('endList').innerHTML = team.map((p) => `<li class="${p.pid === pid ? 'me' : ''}"><span>${esc(p.name)}</span><span>${p.score.toLocaleString()} pts · ${p.kills || 0} zombies</span></li>`).join('');
   show('end');
 }
 
@@ -692,7 +872,7 @@ function step(now) {
       camera.updateMatrixWorld();
       updateArrows();
       updateHud();
-      $('motion').textContent = (sensorMode || flowWorks) ? (session.state === 'countdown' ? 'Turn your phone to look around' : '') : (dragHint ? 'Point the camera at the room and turn your phone to look around' : '');
+      $('motion').textContent = (sensorMode || flowWorks) ? (session.state === 'countdown' ? (session.mode === 'portal' ? 'Walk around to count steps' : 'Turn your phone to look around') : '') : (dragHint ? 'Point the camera at the room and turn your phone to look around' : '');
     }
   }
   stepEffects(now, dt);
@@ -717,7 +897,7 @@ function flatRenderer(cv) {
       const camInv = cam.matrixWorldInverse;
       const list = [];
       sc.traverse((o) => {
-        if (o.userData && o.userData.body) {
+        if (o.userData && o.userData.body && o.parent === sc) {
           v2.copy(o.position).applyMatrix4(camInv);
           if (v2.z < -0.1) list.push({ o, d: -v2.z });
         } else if (o.isPoints && o.visible) {
@@ -725,9 +905,8 @@ function flatRenderer(cv) {
           ctx.globalAlpha = o.material.opacity; ctx.fillStyle = css(o.material.color);
           for (let i = 0; i < a.length; i += 3) { v2.set(a[i], a[i + 1], a[i + 2]); const q = toScreen(v2, cam); if (q.front) ctx.fillRect(q.x - 2, q.y - 2, 4, 4); }
           ctx.globalAlpha = 1;
-        } else if (o.isLine) {
-          const a = o.geometry.attributes.position.array;
-          const p1 = toScreen(v2.set(a[0], a[1], a[2]), cam), p2 = toScreen(v2.set(a[3], a[4], a[5]), cam);
+        } else if (o.isTracer) {
+          const p2 = toScreen(o.userData.to, cam);
           ctx.globalAlpha = o.material.opacity; ctx.strokeStyle = '#9ffcff'; ctx.lineWidth = 3;
           ctx.beginPath(); ctx.moveTo(W * 0.62, H * 0.82); ctx.lineTo(p2.x, p2.y); ctx.stroke(); ctx.globalAlpha = 1;
         }
@@ -735,12 +914,11 @@ function flatRenderer(cv) {
       list.sort((a, b) => b.d - a.d);
       const f = H / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
       for (const { o, d } of list) {
-        const q = toScreen(o.position, cam), r = (CFG.types[o.userData.type]?.r || 0.5) * f / d;
+        const q = toScreen(o.position, cam), r = (CFG.types[o.userData.type]?.r || 0.5) * 0.7 * f / d;
         ctx.fillStyle = css(o.userData.body.material.color);
-        ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#2ff3e0'; ctx.lineWidth = Math.max(2, r * 0.15);
-        ctx.beginPath(); ctx.ellipse(q.x, q.y, r * 1.5, r * 0.45, 0, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(q.x, q.y, r * 0.3, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(q.x - r, q.y - r * 1.2, r * 2, r * 3.4);
+        ctx.fillStyle = '#7fa36b'; ctx.beginPath(); ctx.arc(q.x, q.y - r * 1.9, r * 0.75, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ff2a2a'; ctx.fillRect(q.x - r * 0.4, q.y - r * 2.05, r * 0.25, r * 0.15); ctx.fillRect(q.x + r * 0.15, q.y - r * 2.05, r * 0.25, r * 0.15);
       }
       // simple blaster shape
       ctx.fillStyle = '#dfe6ee'; ctx.fillRect(W * 0.6, H * 0.72, W * 0.1, H * 0.3);
