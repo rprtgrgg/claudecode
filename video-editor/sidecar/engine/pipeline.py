@@ -43,7 +43,7 @@ class Stages:
 def _analysis_key(path: str, settings: dict) -> str:
     st = os.stat(path)
     relevant = {k: settings.get(k) for k in ("whisperModel", "language", "sceneThreshold")}
-    raw = f"v3|{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{json.dumps(relevant, sort_keys=True)}"
+    raw = f"v4|{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{json.dumps(relevant, sort_keys=True)}"
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
@@ -66,7 +66,8 @@ def analyse_source(
     samples = ffmpeg.decode_audio(src["path"], transcribe.SAMPLE_RATE) if src.get("hasAudio") else np.zeros(0, np.float32)
     levels = silence.frame_levels(samples, transcribe.SAMPLE_RATE, LEVELS_FPS)
     np.save(levels_path, levels)
-    keep = dead_air(src, levels, settings)
+    voice = transcribe.voice_ranges(samples) if samples.size else None
+    keep = dead_air(src, levels, settings, voice)
     kept = sum(e - s for s, e in keep)
     stages.report("audio", 1.0, f"{name}: audio measured", idx)
 
@@ -108,11 +109,17 @@ def analyse_source(
         "speech": speech,
         "speechError": speech_error,
         "visual": look,
+        "voice": voice,
     }, levels, keep
 
 
-def dead_air(src: dict, levels: np.ndarray, settings: dict) -> list[tuple[float, float]]:
-    """What to keep after removing dead air, with the current threshold and padding."""
+MIN_PAUSE_CUT = 0.3  # shorter gaps are left in: cutting them saves nothing and shows as a jump
+
+
+def dead_air(src: dict, levels: np.ndarray, settings: dict, voice: list | None = None) -> list[tuple[float, float]]:
+    """What to keep after removing dead air, with the current threshold and padding.
+    `voice` (from the voice detector) protects quiet syllables and word endings that the
+    loudness threshold alone would cut."""
     external = paths.plain(os.environ.get("AIVE_AUTO_EDITOR"))
     if not src.get("hasAudio"):
         keep = [(0.0, src["duration"])]  # nothing to judge silence by: keep it all
@@ -123,6 +130,10 @@ def dead_air(src: dict, levels: np.ndarray, settings: dict) -> list[tuple[float,
         keep = silence.keep_ranges(
             levels, LEVELS_FPS, settings["silenceThreshold"], settings["silenceMargin"], total=src["duration"]
         )
+        if voice:
+            pad = float(settings["silenceMargin"])
+            keep = silence.union(keep, [(max(0.0, a - pad), min(float(src["duration"]), b + pad)) for a, b in voice])
+    keep = silence.close_gaps(keep, MIN_PAUSE_CUT)
     kept = sum(e - s for s, e in keep)
     events.log(f"{src['name']}: kept {kept:.1f} s of {src['duration']:.1f} s after removing dead air")
     return keep
@@ -154,7 +165,7 @@ def autoedit(project_path: str) -> dict:
     for i, src in enumerate(project["sources"]):
         result, levels, keep = analyse_source(src, i, settings, cache, analysis.get(src["id"]), stages)
         if keep is None:  # cached analysis: dead air depends on this run's settings
-            keep = dead_air(src, levels, settings)
+            keep = dead_air(src, levels, settings, result.get("voice"))
         if result.get("speech") == "none" and src.get("hasVideo") and src.get("duration"):
             # Nobody talks in it (a beach clip, scenery): quiet moments aren't dead air,
             # the picture is what counts, so the whole clip stays in play.
@@ -260,9 +271,11 @@ def autoedit(project_path: str) -> dict:
 
 def add_end_tail(project: dict) -> None:
     """Let the end card start after the last words: if the speaker talks right up to the end,
-    run the last clip on a little (when the footage goes on) so the card has room."""
+    run the last clip on a little (when the footage goes on), else hold its last frame, so the
+    card has room."""
     settings = project.get("settings") or {}
     clips = project.get("clips") or []
+    clips[:] = [c for c in clips if not c.get("hold")]  # a held frame from an earlier run
     template = graphics.template_for(settings)
     if not clips or not template or template == "explainer" or not settings.get("endCard", True):
         return
@@ -273,11 +286,20 @@ def add_end_tail(project: dict) -> None:
     need = graphics.END_LEN - (total - last_words - 0.15)
     if need <= 0.05:
         return
-    src = next((s for s in project.get("sources") or [] if s["id"] == clips[-1]["sourceId"]), {})
-    room = float(src.get("duration") or clips[-1]["out"]) - clips[-1]["out"]
+    last = clips[-1]
+    src = next((s for s in project.get("sources") or [] if s["id"] == last["sourceId"]), {})
+    room = float(src.get("duration") or last["out"]) - last["out"]
     extra = round(min(need, max(0.0, room - 0.05)), 3)
     if extra > 0.05:
-        clips[-1] = {**clips[-1], "out": round(clips[-1]["out"] + extra, 3)}
+        clips[-1] = last = {**last, "out": round(last["out"] + extra, 3)}
+        need -= extra
+    if need > 0.1:
+        # The footage ends while they're still talking: hold the last frame under the end card.
+        hold = round(min(need, graphics.END_LEN), 3)
+        clips.append({"id": "clip-end-hold", "sourceId": last["sourceId"], "in": last["out"],
+                      "out": round(last["out"] + hold, 3), "hold": True, "label": "Held last frame",
+                      "reason": "Room for the end card after the last words",
+                      **({"frame": last["frame"]} if last.get("frame") else {})})
 
 
 def spoken_title(project: dict) -> str:

@@ -23,6 +23,7 @@ export interface Clip {
   zoom?: Zoom; // punch-in or slow push-in; absent = none
   group?: number; // clips cut from one picked moment (tightened speech) share a group
   frame?: Frame; // a clip of another shape: cropped around the face, or on a blurred copy
+  hold?: boolean; // a held last frame (room for the end card), silent
 }
 
 /** How a clip fills the frame; box = the picture inside black bars burned into the footage [x, y, w, h] (source pixels). */
@@ -146,7 +147,7 @@ export interface Project {
   draft: Draft | null;
   graphics?: GraphicItem[];
   spokenTitle?: string; // auto-edit: a strong early line, the title when nothing better is given
-  analysis: Record<string, { scenes: number[]; keep: [number, number][]; transcript: TranscriptSegment[]; speech?: "ok" | "none" | "no-audio" | "failed"; speechError?: string | null }>;
+  analysis: Record<string, { scenes: number[]; keep: [number, number][]; transcript: TranscriptSegment[]; speech?: "ok" | "none" | "no-audio" | "failed"; speechError?: string | null; voice?: [number, number][] | null }>;
 }
 
 export interface LutPreset {

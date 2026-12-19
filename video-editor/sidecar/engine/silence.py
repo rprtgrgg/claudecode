@@ -125,3 +125,26 @@ def run_external_auto_editor(binary: str, media: str, threshold: float, margin: 
             else:
                 ranges.append((round(s, 3), round(e, 3)))
     return ranges
+
+
+def union(a: list[Range], b: list[Range]) -> list[Range]:
+    """Ranges covered by either list, merged."""
+    out: list[list[float]] = []
+    for s, e in sorted([*a, *b]):
+        if out and s <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], e)
+        else:
+            out.append([s, e])
+    return [(round(s, 3), round(e, 3)) for s, e in out]
+
+
+def close_gaps(ranges: list[Range], min_gap: float) -> list[Range]:
+    """Join ranges whose gap is shorter than min_gap: a cut that saves a few frames only
+    shows as a jump."""
+    out: list[list[float]] = []
+    for s, e in sorted(ranges):
+        if out and s - out[-1][1] < min_gap:
+            out[-1][1] = max(out[-1][1], e)
+        else:
+            out.append([s, e])
+    return [(round(s, 3), round(e, 3)) for s, e in out]

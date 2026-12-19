@@ -160,6 +160,12 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
         v.src = mediaUrl(src.path);
       }
       const go = () => {
+        if (p.clip.hold) {
+          // Held last frame: show it still and silent (the export freezes it the same way).
+          v.pause();
+          v.currentTime = Math.max(0, Math.min(p.clip.in, (src.duration || p.clip.in) - 0.05));
+          return;
+        }
         v.currentTime = p.clip.in + (at - p.start);
         void v.play().catch(() => {});
       };

@@ -38,6 +38,9 @@ def timeline_words(project: dict, with_clip: bool = False) -> list[dict]:
         dur = clip["out"] - clip["in"]
         if dur <= 0:
             continue
+        if clip.get("hold"):  # a held frame says nothing
+            t0 += dur
+            continue
         shown: set[tuple] = set()
         for seg in (analysis.get(clip["sourceId"]) or {}).get("transcript") or []:
             if seg["end"] < clip["in"] or seg["start"] > clip["out"]:

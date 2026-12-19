@@ -246,10 +246,21 @@ def end_length(project: dict, template: str | None, title: str, total: float) ->
 
 
 def last_word_end(project: dict) -> float:
-    """When the last spoken word on the timeline ends (0 when nobody speaks)."""
+    """When the last spoken word on the timeline ends (0 when nobody speaks). Without a
+    transcript (speech recognition unavailable), the voice detector's ranges are used."""
     from . import captions
     words = captions.timeline_words(project)
-    return max((w["end"] for w in words), default=0.0)
+    if words:
+        return max(w["end"] for w in words)
+    analysis = project.get("analysis") or {}
+    last, t0 = 0.0, 0.0
+    for clip in project.get("clips") or []:
+        dur = clip["out"] - clip["in"]
+        for a, b in ([] if clip.get("hold") else (analysis.get(clip["sourceId"]) or {}).get("voice") or []):
+            if b > clip["in"] and a < clip["out"]:
+                last = max(last, t0 + min(clip["out"], b) - clip["in"])
+        t0 += dur
+    return round(last, 3)
 
 
 def end_text(project: dict, template: str, title: str) -> str:

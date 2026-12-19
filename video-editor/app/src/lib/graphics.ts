@@ -10,7 +10,17 @@ export const MIN_END = 1.2;
 /** End card length: waits for the last spoken word, at least MIN_END (end_length in graphics.py). */
 export function endLength(project: Project, total: number): number {
   const words = timelineWords(project);
-  const last = words.length ? Math.max(...words.map((w) => w.end)) : 0;
+  let last = words.length ? Math.max(...words.map((w) => w.end)) : 0;
+  if (!words.length) {
+    // No transcript: the voice detector's ranges say when the talking stops (last_word_end in graphics.py).
+    let t0 = 0;
+    for (const c of project.clips) {
+      for (const [a, b] of c.hold ? [] : project.analysis?.[c.sourceId]?.voice ?? []) {
+        if (b > c.in && a < c.out) last = Math.max(last, t0 + Math.min(c.out, b) - c.in);
+      }
+      t0 += c.out - c.in;
+    }
+  }
   return total <= 0 ? END_LEN : Math.max(MIN_END, Math.min(END_LEN, total - last - 0.15));
 }
 const BY_STYLE: Record<string, Template> = {

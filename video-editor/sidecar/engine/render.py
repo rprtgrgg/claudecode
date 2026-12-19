@@ -40,6 +40,8 @@ def plan_transitions(clips: list[dict], sources: dict[str, dict], fps: float) ->
         name = styles.TRANSITIONS.get(t.get("type", "cut"), (None, None))[1]
         dur = float(t.get("duration") or 0)
         prev, cur = clips[k - 1], clips[k]
+        if cur.get("hold") or prev.get("hold"):
+            continue  # a held last frame joins with a plain cut
         sp, sc = sources[prev["sourceId"]], sources[cur["sourceId"]]
         if not name or dur < 2 * frame or not sp.get("hasVideo", True) or not sc.get("hasVideo", True):
             continue
@@ -184,6 +186,16 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
         hin, hout = plan[k]["hin"], plan[k]["hout"]
         length = round(dur + hin + hout, 4)  # video length including transition handles
         lengths.append(length)
+        if clip.get("hold"):
+            # Held last frame (room for the end card after the last words): one frame, frozen, no sound.
+            at = max(0.0, min(clip["in"], float(src.get("duration") or clip["in"])) - 0.15)
+            inputs += ["-ss", f"{at:.4f}", "-t", "0.3", "-i", src["path"]]
+            lines, placed = frame_filter(k, src, clip.get("frame"), width, height)
+            graph += lines
+            graph.append(f"[{placed}]fps={fps},trim=end_frame=1,tpad=stop_mode=clone:stop_duration={length + 0.1:.4f},"
+                         f"format=yuv420p,trim=duration={length},setpts=PTS-STARTPTS[v{k}]")
+            graph.append(f"anullsrc=r=48000:cl=stereo,{AUDIO_FMT},atrim=duration={dur}[a{k}]")
+            continue
         inputs += ["-ss", f"{clip['in'] - hin:.4f}", "-t", f"{length:.4f}", "-i", src["path"]]
         if src.get("hasVideo", True):
             if card:

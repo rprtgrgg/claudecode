@@ -130,6 +130,20 @@ def _fall_back_to_cpu(name: str, exc: BaseException):
     return _load_model(name, "cpu")
 
 
+def voice_ranges(samples: np.ndarray) -> list[list[float]] | None:
+    """Where someone is talking, in seconds, from the voice detector that ships inside
+    faster-whisper (Silero VAD; no download, works without the speech model). None if unavailable."""
+    if samples.size < SAMPLE_RATE // 4:
+        return [] if samples.size else None
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+        found = get_speech_timestamps(samples.astype(np.float32), VadOptions(
+            threshold=0.5, min_speech_duration_ms=120, min_silence_duration_ms=250, speech_pad_ms=80))
+    except Exception:
+        return None
+    return [[round(t["start"] / SAMPLE_RATE, 3), round(t["end"] / SAMPLE_RATE, 3)] for t in found]
+
+
 def heard_in_noise(seg, unsure_language: bool = False) -> bool:
     """True for a segment the speech model most likely made up from wind, waves or music.
 

@@ -138,3 +138,33 @@ def test_split_word_dash_is_dropped_from_captions():
 def test_final_mix_keeps_true_peaks_under_minus_one():
     from engine import render
     assert "level=disabled" in render.FINAL_LIMIT and "limit=0.794" in render.FINAL_LIMIT
+
+
+def test_tiny_pauses_are_not_cut_and_quiet_words_are_kept():
+    from engine import pipeline, silence
+    assert silence.close_gaps([(0.0, 1.0), (1.05, 2.0), (2.6, 3.0)], 0.3) == [(0.0, 2.0), (2.6, 3.0)]
+    assert silence.union([(0.0, 1.0)], [(0.8, 1.5), (3.0, 3.2)]) == [(0.0, 1.5), (3.0, 3.2)]
+    fps = pipeline.LEVELS_FPS
+    levels = np.full(int(10 * fps), 0.2)
+    levels[int(4 * fps):int(5 * fps)] = 0.01   # a quiet stretch the loudness check would cut...
+    src = {"name": "test.mp4", "hasAudio": True, "duration": 10.0}
+    settings = {"silenceThreshold": 0.04, "silenceMargin": 0.1}
+    assert len(pipeline.dead_air(src, levels, settings)) == 2
+    keep = pipeline.dead_air(src, levels, settings, voice=[[3.9, 4.6]])  # ...but someone speaks softly in it
+    assert keep[0][0] == 0.0 and keep[0][1] >= 4.7
+
+
+def test_held_last_frame_when_the_footage_ends_mid_sentence():
+    from engine import captions, pipeline, render
+    p = _talk_project("Three test tips that save you time every day of the week now", clip_out=7.0, source_len=7.0)
+    pipeline.add_end_tail(p)
+    hold = p["clips"][-1]
+    assert hold["hold"] and hold["in"] == 7.0 and hold["out"] > 7.5
+    total = sum(c["out"] - c["in"] for c in p["clips"])
+    assert total - graphics.end_length(p, "bold", "T", total) >= graphics.last_word_end(p)
+    assert len(captions.timeline_words(p)) == 13  # the held frame adds no words
+    pipeline.add_end_tail(p)  # running again doesn't stack holds
+    assert sum(1 for c in p["clips"] if c.get("hold")) == 1
+    plan = render.plan_transitions([{**c, "transition": {"type": "dissolve", "duration": 0.5}} for c in p["clips"]],
+                                   {"s": {"duration": 7.0, "hasVideo": True}}, 30)
+    assert plan[-1]["xfade"] is None

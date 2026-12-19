@@ -25,6 +25,7 @@ export function timelineWords(project: Project): Word[] {
   for (const clip of project.clips) {
     const dur = clip.out - clip.in;
     if (dur <= 0) continue;
+    if (clip.hold) { t0 += dur; continue; } // a held frame says nothing
     const shown = new Set<string>();
     for (const seg of project.analysis?.[clip.sourceId]?.transcript ?? []) {
       if (seg.end < clip.in || seg.start > clip.out) continue;
