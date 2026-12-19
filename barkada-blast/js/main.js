@@ -13,6 +13,22 @@ let session = null, transport = null, mode = 'solo', roomCode = '';
 let running = false, paused = false, pausedAt = 0, pausedTotal = 0;
 const clock = () => Date.now() - pausedTotal - (paused && mode === 'solo' ? Date.now() - pausedAt : 0);
 
+// Errors show on screen when the address ends with #debug (handy when testing on a phone).
+const debug = location.hash === '#debug';
+const seenErr = new Set();
+function report(e) {
+  const msg = String(e && (e.stack || e.message) || e).split('\n').slice(0, 3).join(' | ');
+  if (seenErr.has(msg)) return;
+  seenErr.add(msg);
+  console.error(e);
+  if (!debug) return;
+  let box = document.getElementById('dbg');
+  if (!box) { box = document.createElement('pre'); box.id = 'dbg'; box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;max-height:40vh;overflow:auto;margin:0;padding:6px;font:11px monospace;background:rgba(0,0,0,.8);color:#ff8;white-space:pre-wrap'; document.body.appendChild(box); }
+  box.textContent += msg + '\n';
+}
+window.addEventListener('error', (e) => report(e.error || e.message));
+window.addEventListener('unhandledrejection', (e) => report(e.reason));
+
 // ---------- Home screen ----------
 try { $('name').value = localStorage.getItem('bb_name') || ''; } catch {}
 const playerName = () => {
@@ -551,6 +567,10 @@ function startLoop() {
   requestAnimationFrame(frame);
 }
 function frame(now) {
+  requestAnimationFrame(frame);
+  try { step(now); } catch (e) { report(e); }
+}
+function step(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (session && !(paused && mode === 'solo')) {
@@ -573,7 +593,6 @@ function frame(now) {
   }
   stepEffects(now, dt);
   renderer.render(scene, camera);
-  requestAnimationFrame(frame);
 }
 renderer.render(scene, camera);
 // Lobby list refresh
