@@ -86,11 +86,12 @@ def main() -> int:
         with open(proj, "w", encoding="utf-8") as f:
             json.dump({"id": "smoke", "name": "Smoke test", "clips": [],
                        "settings": {"targetDuration": 8, "width": 320, "height": 180, "useClaude": False,
-                                    "whisperModel": "base", "musicId": music_id, "colorPreset": "warm"},
+                                    "whisperModel": "large-v3-turbo" if a.speech else "base", "musicId": music_id, "colorPreset": "warm"},
                        "sources": [{"id": "test-src", "path": clip, "name": "test-footage.mp4"}]}, f)
         doctor = run([a.engine, "doctor"], env) or {}
-        if a.speech and "base" not in (doctor.get("speechModels") or []):
-            sys.exit("the speech model for captions is not inside the app (run scripts/fetch_whisper.py)")
+        for m in ("base", "large-v3-turbo") if a.speech else ():
+            if m not in (doctor.get("speechModels") or []):
+                sys.exit(f"the '{m}' speech model for captions is not inside the app (run scripts/fetch_whisper.py)")
         if not doctor.get("faceFinder"):
             sys.exit("the face finder (used to aim zooms) did not load in the built engine")
         run([a.engine, "autoedit", "--project", proj], env)
@@ -114,6 +115,8 @@ def main() -> int:
             print(f"transcript: {text!r}", flush=True)
             if not text.strip():
                 sys.exit("speech recognition produced no transcript")
+            if "plant" not in text.lower():
+                sys.exit("the transcript of the test sentence is wrong")
         if not clips:
             sys.exit("auto-edit produced no clips")
         if any("beat" in w.lower() for w in WARNINGS):

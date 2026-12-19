@@ -66,6 +66,7 @@ export interface Settings {
   useClaude: boolean;
   whisperModel: string;
   language: string | null;
+  captionLanguage: CaptionLanguage;
   sceneThreshold: number;
   // Style and pacing (a style preset fills these in; the user can change any of them).
   stylePreset: string | null;
@@ -114,10 +115,14 @@ export interface Music {
   loop?: boolean;
 }
 
+export type CaptionLanguage = "auto" | "en" | "tl" | "taglish";
+
 export interface Word {
   word: string;
   start: number;
   end: number;
+  key?: string; // timeline words: where a correction is stored in project.wordFixes
+  heard?: string; // timeline words: what the speech model heard, before corrections
 }
 
 export interface TranscriptSegment {
@@ -146,6 +151,7 @@ export interface Project {
   music: Music | null;
   draft: Draft | null;
   graphics?: GraphicItem[];
+  wordFixes?: Record<string, string>; // caption corrections by fixKey; "" removes a word
   spokenTitle?: string; // auto-edit: a strong early line, the title when nothing better is given
   analysis: Record<string, { scenes: number[]; keep: [number, number][]; transcript: TranscriptSegment[]; speech?: "ok" | "none" | "no-audio" | "failed"; speechError?: string | null; voice?: [number, number][] | null }>;
 }
@@ -211,8 +217,9 @@ export const DEFAULT_SETTINGS: Settings = {
   silenceThreshold: 0.04,
   silenceMargin: 0.2,
   useClaude: true,
-  whisperModel: "base",
+  whisperModel: "large-v3-turbo",
   language: null,
+  captionLanguage: "auto",
   sceneThreshold: 27,
   stylePreset: null,
   minClip: 1,

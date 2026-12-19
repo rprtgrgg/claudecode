@@ -88,8 +88,30 @@ jobs:
       - name: LGPL FFmpeg
         run: sidecar/.venv/Scripts/python scripts/fetch_ffmpeg.py
 
-      - name: Speech model for captions (shipped inside the app, no download on first use)
-        run: sidecar/.venv/Scripts/python scripts/fetch_whisper.py base
+      - name: Restore the converted speech model
+        id: turbo-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: video-editor/assets/models/whisper-large-v3-turbo
+          key: whisper-large-v3-turbo-int8-ct2-4.9.3
+
+      - name: Convert the Taglish-capable speech model (large-v3-turbo, 8-bit)
+        if: steps.turbo-cache.outputs.cache-hit != 'true'
+        run: |
+          python -m venv "$RUNNER_TEMP/conv"
+          "$RUNNER_TEMP/conv/Scripts/python" -m pip install -q --index-url https://download.pytorch.org/whl/cpu torch
+          "$RUNNER_TEMP/conv/Scripts/python" -m pip install -q "ctranslate2==4.9.3" "transformers<5"
+          sidecar/.venv/Scripts/python scripts/fetch_whisper.py large-v3-turbo --converter "$RUNNER_TEMP/conv/Scripts/python"
+
+      - name: Save the converted speech model
+        if: steps.turbo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: video-editor/assets/models/whisper-large-v3-turbo
+          key: whisper-large-v3-turbo-int8-ct2-4.9.3
+
+      - name: Speech models for captions (shipped inside the app, no download on first use)
+        run: sidecar/.venv/Scripts/python scripts/fetch_whisper.py base large-v3-turbo
 
       - name: Smoke-test the built engine (synthetic test footage, offline, \\?\ assets path)
         run: |

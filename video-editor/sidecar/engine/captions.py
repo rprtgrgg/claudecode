@@ -27,10 +27,16 @@ def layout_limits(width: int, height: int) -> tuple[int, int]:
     return (3, 16) if width <= height * 1.1 else (5, 30)
 
 
+def fix_key(source_id: str, start: float) -> str:
+    """How a corrected caption word is stored in project["wordFixes"] (same in the app)."""
+    return f"{source_id}|{float(start):.3f}"
+
+
 def timeline_words(project: dict, with_clip: bool = False) -> list[dict]:
     """Every spoken word on the timeline, in timeline seconds (with_clip: also the clip id and
     the time into that clip, for graphics anchored to a clip)."""
     analysis = project.get("analysis") or {}
+    fixes = project.get("wordFixes") or {}  # the user's corrections, by fix_key
     out: list[dict] = []
     t0 = 0.0
     previous: set[tuple] = set()  # words already shown by the clip before (no doubles)
@@ -48,6 +54,9 @@ def timeline_words(project: dict, with_clip: bool = False) -> list[dict]:
             for w in seg.get("words") or []:
                 mid = (w["start"] + w["end"]) / 2
                 text = re.sub(r"^-+(?=\w)", "", (w.get("word") or "").strip())  # "-resolution" (split word)
+                fix = fixes.get(fix_key(clip["sourceId"], w["start"]))
+                if fix is not None:
+                    text = " ".join(str(fix).split())  # "" removes the word
                 key = (clip["sourceId"], w["start"], w["end"])
                 # Middle inside, or at least 0.1 s inside (Whisper stretches a first word back
                 # into the pause before it).

@@ -37,8 +37,9 @@ DEFAULT_SETTINGS = {
     "silenceThreshold": 0.04,
     "silenceMargin": 0.2,
     "useClaude": True,
-    "whisperModel": "base",
+    "whisperModel": "large-v3-turbo",
     "language": None,
+    "captionLanguage": "auto",  # auto | en | tl (Tagalog/Filipino) | taglish (mixed)
     "sceneThreshold": 27.0,
     # Style and pacing (a style preset fills these in; see styles.py).
     "stylePreset": None,
@@ -80,7 +81,10 @@ def load(path: str) -> dict:
     project.setdefault("music", None)
     project.setdefault("draft", None)
     project.setdefault("analysis", {})
-    project["settings"] = {**DEFAULT_SETTINGS, **(project.get("settings") or {})}
+    saved = project.get("settings") or {}
+    if "captionLanguage" not in saved and saved.get("whisperModel") in ("tiny", "base", "small"):
+        saved = {k: v for k, v in saved.items() if k != "whisperModel"}  # older builds' default: upgrade
+    project["settings"] = {**DEFAULT_SETTINGS, **saved}
     # Projects saved by older builds may hold "\\?\C:\...\assets\music/x.m4a" (WinError 123).
     music = project.get("music")
     if isinstance(music, dict) and music.get("path"):

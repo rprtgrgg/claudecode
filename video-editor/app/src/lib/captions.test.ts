@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captionAt, cues, timelineWords } from "./captions";
+import { captionAt, cues, fixKey, timelineWords } from "./captions";
 import { emptyProject, type Word } from "./types";
 
 const W = (word: string, start: number, end: number): Word => ({ word, start, end });
@@ -33,5 +33,24 @@ describe("captions", () => {
     const list = cues(timelineWords(project()), 1920, 1080);
     expect(captionAt(list, 0.9)).toMatchObject({ active: 2 });
     expect(captionAt(list, 5)).toBeNull();
+  });
+});
+
+describe("caption corrections", () => {
+  const project = () => {
+    const p = emptyProject("t");
+    p.clips = [{ id: "c1", sourceId: "s1", in: 0, out: 3, label: "", transition: { type: "cut", duration: 0 } } as never];
+    p.analysis = { s1: { scenes: [], keep: [], transcript: [{ start: 0.5, end: 2.4, text: "", words: [
+      { start: 0.5, end: 0.8, word: " Hindi" }, { start: 0.9, end: 1.2, word: " ako" },
+      { start: 1.3, end: 1.7, word: " madeles" }, { start: 1.8, end: 2.4, word: " conflict" }] }] } };
+    return p;
+  };
+  it("uses the corrected word, removes a cleared one, and keys match the engine", () => {
+    const p = project();
+    expect(fixKey("s1", 1.3)).toBe("s1|1.300"); // same as captions.py fix_key
+    p.wordFixes = { [fixKey("s1", 1.3)]: "madalas", [fixKey("s1", 0.9)]: "" };
+    const words = timelineWords(p);
+    expect(words.map((w) => w.word)).toEqual(["Hindi", "madalas", "conflict"]);
+    expect(words[1].heard).toBe("madeles");
   });
 });

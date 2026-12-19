@@ -17,8 +17,14 @@ export function layoutLimits(width: number, height: number): { maxWords: number;
   return width <= height * 1.1 ? { maxWords: 3, maxChars: 16 } : { maxWords: 5, maxChars: 30 };
 }
 
-/** Every spoken word on the timeline, in timeline seconds. */
-export function timelineWords(project: Project): Word[] {
+/** How a corrected caption word is stored in project.wordFixes (same as captions.py fix_key). */
+export function fixKey(sourceId: string, start: number): string {
+  return `${sourceId}|${start.toFixed(3)}`;
+}
+
+/** Every spoken word on the timeline, in timeline seconds (with the user's corrections). */
+export function timelineWords(project: Pick<Project, "clips" | "analysis" | "wordFixes">): Word[] {
+  const fixes = project.wordFixes ?? {};
   const out: Word[] = [];
   let t0 = 0;
   let previous = new Set<string>(); // words already shown by the clip before (no doubles)
@@ -31,13 +37,16 @@ export function timelineWords(project: Project): Word[] {
       if (seg.end < clip.in || seg.start > clip.out) continue;
       for (const w of seg.words ?? []) {
         const mid = (w.start + w.end) / 2;
-        const text = (w.word ?? "").trim().replace(/^-+(?=\w)/, ""); // "-resolution" (split word)
+        const fk = fixKey(clip.sourceId, w.start);
+        const fixed = fixes[fk];
+        const text = fixed !== undefined ? fixed.split(/\s+/).filter(Boolean).join(" ") // "" removes the word
+          : (w.word ?? "").trim().replace(/^-+(?=\w)/, ""); // "-resolution" (split word)
         const key = `${clip.sourceId}|${w.start}|${w.end}`;
         // Middle inside, or at least 0.1 s inside (Whisper stretches a first word back into the pause).
         const inside = Math.min(clip.out, w.end) - Math.max(clip.in, w.start);
         if (text && !previous.has(key) && ((mid >= clip.in && mid < clip.out) || inside >= 0.1)) {
           shown.add(key);
-          out.push({ word: text, start: t0 + Math.max(0, w.start - clip.in), end: t0 + Math.min(dur, w.end - clip.in) });
+          out.push({ word: text, start: t0 + Math.max(0, w.start - clip.in), end: t0 + Math.min(dur, w.end - clip.in), key: fk, heard: (w.word ?? "").trim() });
         }
       }
     }

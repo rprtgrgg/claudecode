@@ -42,7 +42,7 @@ class Stages:
 
 def _analysis_key(path: str, settings: dict) -> str:
     st = os.stat(path)
-    relevant = {k: settings.get(k) for k in ("whisperModel", "language", "sceneThreshold")}
+    relevant = {k: settings.get(k) for k in ("whisperModel", "language", "captionLanguage", "sceneThreshold")}
     raw = f"v4|{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{json.dumps(relevant, sort_keys=True)}"
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
@@ -92,6 +92,7 @@ def analyse_source(
             tr = transcribe.transcribe(
                 samples, settings["whisperModel"], settings.get("language"),
                 on_progress=lambda p: stages.report("speech", p, f"{name}: transcribing", idx),
+                caption_language=settings.get("captionLanguage"),
             )
             transcript, language = tr["segments"], tr["language"]
             speech = "ok" if transcript else "none"

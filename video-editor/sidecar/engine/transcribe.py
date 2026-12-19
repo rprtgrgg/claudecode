@@ -88,11 +88,13 @@ def _load_model(name: str, device: str | None = None):
     except Exception as exc:
         if device != "cpu" and _is_gpu_error(exc):
             return _fall_back_to_cpu(name, exc)
-        spare = next((m for m in ("base", "small", "tiny") if m != name and local_model(m, models_dir)), None)
-        if spare and not local:
-            # The chosen size isn't in the app and couldn't be downloaded: use the one that ships.
+        spare = next((m for m in FALLBACKS if m != name and local_model(m, models_dir)), None)
+        if spare and (not local or name not in FALLBACKS):
+            # The chosen model isn't in the app and couldn't be downloaded, or wouldn't load (too
+            # little memory on an old PC): use the smaller one that ships.
             from . import events
-            events.log(f"The '{name}' speech model could not be downloaded, so the built-in '{spare}' model was used.")
+            why = "could not be loaded" if local else "could not be downloaded"
+            events.log(f"The '{name}' speech model {why}, so the built-in '{spare}' model was used.")
             model = _load_model(spare, device)
             _model_cache[key] = model
             return model
@@ -106,6 +108,8 @@ def _load_model(name: str, device: str | None = None):
 
 
 MODEL_FILES = ("model.bin", "config.json", "tokenizer.json")
+DEFAULT_MODEL = "large-v3-turbo"  # 94% of words right on Tagalog/English test speech (base: 55%)
+FALLBACKS = ("base", "small", "tiny")  # smaller models that may ship, in order of preference
 
 
 def local_model(name: str, models_dir: str | None = None) -> str | None:
@@ -164,14 +168,49 @@ def heard_in_noise(seg, unsure_language: bool = False) -> bool:
     return unsure_language and (word_conf < 0.6 or logprob < -0.8)
 
 
-def _run(model, samples: np.ndarray, language, on_progress, duration: float) -> dict:
+# The caption language setting -> what the speech model is told.
+# Taglish (Tagalog and English in one sentence): decoding as Tagalog keeps the English words in
+# English ("conflict", "schedule") while a guessed "English" turns the Tagalog into nonsense.
+CAPTION_LANGUAGES = {"auto": None, "en": "en", "tl": "tl", "taglish": "tl"}
+TAGLISH_PROMPT = None  # set from the accuracy test (see docs/speech-accuracy.md)
+
+
+def speech_language(caption_language: str | None, language: str | None = None) -> tuple[str | None, str | None]:
+    """(language code or None to detect, initial prompt or None) for a caption language setting."""
+    mode = caption_language if caption_language in CAPTION_LANGUAGES else "auto"
+    if mode == "auto":
+        return language or None, None
+    return CAPTION_LANGUAGES[mode], (TAGLISH_PROMPT if mode == "taglish" else None)
+
+
+def taglish_guess(info) -> bool:
+    """Auto-detect picked another language while Tagalog is a close second: read it as Tagalog."""
+    found = getattr(info, "language", None)
+    if found in ("tl", None):
+        return False
+    tl = dict(getattr(info, "all_language_probs", None) or []).get("tl", 0.0)
+    # "English" with a fair chance of Tagalog is Taglish: decoded as English, the Tagalog parts
+    # come out translated or garbled; decoded as Tagalog, English words stay English (tested).
+    return tl >= (0.2 if found == "en" else 0.1)
+
+
+def _run(model, samples: np.ndarray, language, on_progress, duration: float, prompt: str | None = None) -> dict:
     segments_iter, info = model.transcribe(
         samples,
         language=language,
         vad_filter=True,
         word_timestamps=True,
         condition_on_previous_text=False,
+        initial_prompt=prompt or None,
     )
+    if language is None and taglish_guess(info):
+        # Mixed Tagalog/English is sometimes taken for a neighbour language (Malay, Indonesian...):
+        # decode it as Tagalog, which also keeps the English words in English. Nothing has been
+        # decoded yet (segments are lazy), so this costs nothing.
+        language = "tl"
+        segments_iter, info = model.transcribe(
+            samples, language="tl", vad_filter=True, word_timestamps=True,
+            condition_on_previous_text=False, initial_prompt=prompt or None)
     segments = []
     unsure_language = language is None and getattr(info, "language_probability", 1.0) < 0.5
     for seg in segments_iter:  # decoding happens lazily here, so GPU errors surface here too
@@ -197,20 +236,22 @@ def transcribe(
     model_name: str = "base",
     language: str | None = None,
     on_progress: Callable[[float], None] | None = None,
+    caption_language: str | None = None,
 ) -> dict:
     """Return {"language": str, "segments": [{start, end, text, words: [{start, end, word}]}]}."""
+    language, prompt = speech_language(caption_language, language)
     model = _load_model(model_name)
     duration = samples.size / SAMPLE_RATE
     audio = samples.astype(np.float32)
     try:
-        return _run(model, audio, language, on_progress, duration)
+        return _run(model, audio, language, on_progress, duration, prompt)
     except TranscriptionUnavailable:
         raise
     except Exception as exc:
         if _is_gpu_error(exc) and not _gpu_failed:
             model = _fall_back_to_cpu(model_name, exc)
             try:
-                return _run(model, audio, language, on_progress, duration)
+                return _run(model, audio, language, on_progress, duration, prompt)
             except Exception as exc2:
                 exc = exc2
         # Never let speech recognition sink the whole auto-edit.

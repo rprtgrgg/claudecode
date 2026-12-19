@@ -66,8 +66,14 @@ timeline before export.
   - *Sound effects* (`sfx.py`): whooshes into punch-ins and new shots, pops on pop-up words and
     labels, a hit under the title and a riser into the end card, all made by the app's own code
     (no sound files) and mixed under the voice. Auto / subtle / punchy / off.
-  - *Speech model ships with the app*: `scripts/fetch_whisper.py` puts Whisper "base" into
-    `assets/models/` at build time, so captions work offline from the first run.
+  - *Speech models ship with the app*: `scripts/fetch_whisper.py` puts Whisper "large-v3-turbo"
+    (8-bit, the default; 91-94% of words right on Tagalog/English test speech) and "base" (the
+    fallback for PCs that can't load it) into `assets/models/` at build time, so captions work
+    offline from the first run. See `docs/speech-accuracy.md`.
+  - *Caption language*: Auto / Taglish / Tagalog / English. Taglish is decoded as Tagalog, which
+    keeps the English words in English; Auto switches to that when it hears likely Taglish.
+  - *Fix captions*: click any caption word (in the list under the player, or on the preview) to
+    correct it; corrections (`project.wordFixes`) are used by the preview and the export.
   - *Explainer* (Explainer style; `explainer.py`), modelled on dark animated explainer reels: the
     clip plays on a rounded card floating over a near-black canvas with a dot grid and stacked
     cards behind it, tilted and slowly drifting with a soft shadow, sliding in again on every new

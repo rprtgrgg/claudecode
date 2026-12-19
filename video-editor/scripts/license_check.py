@@ -276,8 +276,9 @@ def main() -> int:
         lines += [f"- {n}: {info}" for n, _, info in ff] + [""]
         lines += [
             "## Speech model", "",
-            "Captions use OpenAI Whisper (\"base\"), converted for CTranslate2 by Systran",
-            "(https://huggingface.co/Systran/faster-whisper-base). MIT licence. Sound effects are",
+            "Captions use OpenAI Whisper \"large-v3-turbo\" (https://huggingface.co/openai/whisper-large-v3-turbo),",
+            "converted to CTranslate2 8-bit by this project's build, and Whisper \"base\" converted for",
+            "CTranslate2 by Systran (https://huggingface.co/Systran/faster-whisper-base). MIT licence. Sound effects are",
             "made by the app's own code; no third-party sound files are included.", "",
         ]
         for section, pkgs in sections.items():

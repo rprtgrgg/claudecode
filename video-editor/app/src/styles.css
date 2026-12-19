@@ -236,3 +236,16 @@ blockquote { margin: 6px 0 0; padding: 6px 10px; border-left: 2px solid var(--ac
 .ex-gfx:not(.vertical) .ex-caption { font-size: calc(var(--u) * 6.2); }
 .ex-check div span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .vertical.gfx-bold .gfx-title { top: 13cqh; } .vertical .gfx-pop { top: 15cqh; } .vertical.gfx-bold .gfx-pop span { font-size: 4.2cqh; padding: 4.5cqh; }
+.preview-captions.pickable span { pointer-events: auto; cursor: text; }
+.preview-captions.pickable span:hover { text-decoration: underline; text-decoration-thickness: 0.4cqh; }
+.caption-editor { margin-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 6px; }
+.caption-editor summary { cursor: pointer; font-weight: 600; }
+.caption-lines { max-height: 128px; overflow-y: auto; margin: 6px 0; }
+.caption-line { display: flex; gap: 8px; align-items: baseline; padding: 2px 4px; border-radius: 4px; }
+.caption-line.now { background: rgba(255, 215, 0, 0.1); }
+.caption-time { background: none; border: none; color: inherit; opacity: 0.55; padding: 0; cursor: pointer; font-size: 12px; }
+.caption-words { display: flex; flex-wrap: wrap; gap: 2px 4px; }
+.caption-word { background: none; border: 1px solid transparent; border-radius: 4px; color: inherit; padding: 0 3px; cursor: text; font: inherit; }
+.caption-word:hover { border-color: rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.06); }
+.caption-word.fixed { color: #8fe38f; }
+.caption-input { font: inherit; padding: 0 3px; border-radius: 4px; border: 1px solid #ffd700; background: #111; color: #fff; }

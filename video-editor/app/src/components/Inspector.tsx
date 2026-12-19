@@ -1,7 +1,7 @@
 import { BEAT_GRID, TRANSITIONS, isCut } from "../lib/styles";
 import { titleText } from "../lib/captions";
 import { templateFor } from "../lib/graphics";
-import type { Clip, GraphicsLook, Manifest, Project, Settings, TightenMode, Transition, TransitionType, Zoom, ZoomLevel } from "../lib/types";
+import type { CaptionLanguage, Clip, GraphicsLook, Manifest, Project, Settings, TightenMode, Transition, TransitionType, Zoom, ZoomLevel } from "../lib/types";
 
 const FORMATS = [
   { label: "Landscape 1080p (16:9)", w: 1920, h: 1080 },
@@ -135,6 +135,15 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
         <label className="check">
           <input type="checkbox" checked={s.captions ?? true} onChange={(e) => onSettings({ captions: e.target.checked })} />
           Captions (word by word, from the speech)
+        </label>
+        <label className="field">
+          <span>Language spoken</span>
+          <select value={s.captionLanguage ?? "auto"} onChange={(e) => onSettings({ captionLanguage: e.target.value as CaptionLanguage })}>
+            <option value="auto">Auto-detect</option>
+            <option value="taglish">Taglish (Tagalog + English mixed)</option>
+            <option value="tl">Tagalog / Filipino</option>
+            <option value="en">English</option>
+          </select>
         </label>
         <label className="field">
           <span>Zooms and punch-ins</span>
@@ -291,9 +300,8 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
         <label className="field">
           <span>Speech model</span>
           <select value={s.whisperModel} onChange={(e) => onSettings({ whisperModel: e.target.value })}>
-            <option value="tiny">Tiny (fastest)</option>
-            <option value="base">Base</option>
-            <option value="small">Small (more accurate)</option>
+            <option value="large-v3-turbo">Turbo (most accurate, best for Taglish)</option>
+            <option value="base">Base (faster, for older PCs; less accurate)</option>
           </select>
         </label>
       </details>

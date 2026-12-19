@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ExportDialog, SettingsDialog } from "./components/Dialogs";
 import { Inspector } from "./components/Inspector";
+import { CaptionEditor } from "./components/CaptionEditor";
 import { MediaBin } from "./components/MediaBin";
 import { Preview } from "./components/Preview";
 import { TimelinePanel } from "./components/TimelinePanel";
 import { engine, getBridge, type Bridge } from "./lib/bridge";
 import { moveClip, removeClip, resizeClip, splitAt, totalDuration } from "./lib/timeline";
 import { setAllTransitions, setTransition, styleSettings } from "./lib/styles";
-import { emptyProject, type EngineEvent, type Manifest, type Music, type Project, type Settings, type Transition, type Zoom } from "./lib/types";
+import { emptyProject, type EngineEvent, type Manifest, type Music, type Project, type Settings, type Transition, type Word, type Zoom } from "./lib/types";
 
 const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|webm|avi|mts|m2ts|3gp)$/i;
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -228,6 +229,35 @@ export default function App() {
       const { zoom: _old, ...rest } = c; // eslint-disable-line @typescript-eslint/no-unused-vars
       return z ? { ...rest, zoom: z } : rest;
     }));
+  // A corrected caption word: stored by fixKey for preview and export; the same word in a
+  // pop-up, name label or the spoken title nearby is corrected with it.
+  const fixWord = (w: Word, text: string) => {
+    if (!w.key) return;
+    const old = w.word;
+    const swap = (s: string) => {
+      if (!old.trim()) return s;
+      const esc = old.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`(^|[^\\p{L}\\p{N}])${esc}(?=$|[^\\p{L}\\p{N}])`, "giu");
+      return s.replace(re, (_m, pre: string) => pre + text).split(/\s+/).filter(Boolean).join(" ");
+    };
+    edit((p) => {
+      const fixes = { ...(p.wordFixes ?? {}) };
+      if (text === (w.heard ?? "")) delete fixes[w.key!];
+      else fixes[w.key!] = text;
+      let t0 = 0;
+      const starts: Record<string, number> = {};
+      for (const c of p.clips) { starts[c.id] = t0; t0 += c.out - c.in; }
+      const graphics = p.graphics?.map((g) => {
+        const at = (starts[g.clipId] ?? -99) + g.at;
+        return Math.abs(at - w.start) <= 2.5 && text ? { ...g, text: swap(g.text) } : g;
+      });
+      const spokenTitle = p.spokenTitle && w.start < 20 && text ? swap(p.spokenTitle) : p.spokenTitle;
+      return { ...p, wordFixes: fixes, ...(graphics ? { graphics } : {}), ...(p.spokenTitle !== undefined ? { spokenTitle } : {}) };
+    });
+  };
+  const [captionKey, setCaptionKey] = useState<string | null>(null);
+  const seekTo = (t: number) => { setPlaying(false); setTime(Math.max(0, Math.min(total, t))); };
+
   const split = () => editClips((c) => splitAt(c, time, () => `clip-${uid()}`));
   const del = () => {
     if (!selectedId) return;
@@ -272,7 +302,8 @@ export default function App() {
         <section className="stage">
           {bridge && (
             <Preview project={project} time={time} playing={playing} mediaUrl={bridge.mediaUrl}
-              onTime={setTime} onEnded={() => setPlaying(false)} />
+              onTime={setTime} onEnded={() => setPlaying(false)}
+              onPickWord={(key) => { setPlaying(false); setCaptionKey(key); }} />
           )}
           <div className="transport">
             <button onClick={() => setTime(0)} disabled={!total} title="Go to start (Home)">⏮</button>
@@ -280,6 +311,10 @@ export default function App() {
             <button onClick={split} disabled={!total} title="Split at playhead (S)">Split</button>
             <button onClick={del} disabled={!selectedId} title="Delete selected clip (Delete)">Delete</button>
           </div>
+          {project.clips.length > 0 && (
+            <CaptionEditor project={project} time={time} editKey={captionKey} onEditKey={setCaptionKey}
+              onSeek={seekTo} onFix={fixWord} />
+          )}
         </section>
         <Inspector project={project} manifest={manifest} selected={selected} busy={!!job} onSettings={changeSettings} onStyle={pickStyle} onClipTransition={onClipTransition} onClipZoom={onClipZoom} onAutoEdit={autoEdit} />
       </main>

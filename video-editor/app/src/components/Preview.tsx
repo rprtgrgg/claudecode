@@ -104,9 +104,10 @@ interface Props {
   mediaUrl: (path: string) => string;
   onTime: (t: number) => void;
   onEnded: () => void;
+  onPickWord?: (key: string) => void; // a caption word was clicked: correct it
 }
 
-export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: Props) {
+export function Preview({ project, time, playing, mediaUrl, onTime, onEnded, onPickWord }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const musicRef = useRef<HTMLAudioElement>(null);
   const timeRef = useRef(time);
@@ -214,7 +215,7 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
   const veil = transitionVeil(layout(project.clips), time, settings.fadeEnds);
   const captionList = useMemo(
     () => (settings.captions ? cues(timelineWords(project), settings.width, settings.height) : []),
-    [project.clips, project.analysis, settings.captions, settings.width, settings.height], // eslint-disable-line react-hooks/exhaustive-deps
+    [project.clips, project.analysis, project.wordFixes, settings.captions, settings.width, settings.height], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const template = templateFor(settings);
   const title = titleText(project);
@@ -226,7 +227,7 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
   const underEnd = !!(template && template !== "film" && template !== "explainer" && end && total >= 6 && time >= total - endLen);
   const ex = template === "explainer";
   const exEnd = useMemo(() => (ex ? planEnd(project, settings, total, title) : null), [ex, project.clips, project.analysis, project.graphics, settings.endCard, settings.endText, total, title]); // eslint-disable-line react-hooks/exhaustive-deps
-  const exPhrases = useMemo(() => (ex && settings.captions ? phrases(timelineWords(project)) : []), [ex, project.clips, project.analysis, settings.captions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const exPhrases = useMemo(() => (ex && settings.captions ? phrases(timelineWords(project)) : []), [ex, project.clips, project.analysis, project.wordFixes, settings.captions]); // eslint-disable-line react-hooks/exhaustive-deps
   const caption = underEnd || ex ? null : captionAt(captionList, time);
   const vertical = settings.width <= settings.height * 1.1;
   const transform = zoomTransform(current, current ? sources[current.clip.sourceId] : undefined, settings.width, settings.height, time);
@@ -277,10 +278,11 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
           </div>
         )}
         {caption && (
-          <div className={`preview-captions${vertical ? " vertical" : ""}`}>
+          <div className={`preview-captions${vertical ? " vertical" : ""}${onPickWord ? " pickable" : ""}`}>
             {caption.cue.words.map((w, i) => (
-              <span key={i} className={i === caption.active ? "on" : undefined}>{w.word} </span>
-            ))}
+              <span key={i} className={i === caption.active ? "on" : undefined} title={onPickWord ? "Click to correct this word" : undefined}
+                onClick={onPickWord && w.key ? () => onPickWord(w.key!) : undefined}>{w.word}</span>
+            )).flatMap((el, i) => (i ? [" ", el] : [el]))}
           </div>
         )}
         {project.clips.length ? (
