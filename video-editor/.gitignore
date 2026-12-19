@@ -1,0 +1,8 @@
+# Python
+sidecar/.venv/
+sidecar/build-nuitka/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Local test media and outputs
+*.local.*

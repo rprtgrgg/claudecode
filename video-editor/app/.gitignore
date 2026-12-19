@@ -1,0 +1,8 @@
+node_modules/
+dist/
+public/demo/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/*
+!src-tauri/binaries/README.md
+src-tauri/resources/engine/
