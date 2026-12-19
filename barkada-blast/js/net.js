@@ -37,7 +37,8 @@ export async function relay(code, pid, onStatus = () => {}) {
         close: () => client.end(true),
       };
     } catch (e) {
-      lastErr = e;
+      lastErr = new Error(`${url}: ${(e && e.message) || e}`);
+      console.warn(lastErr);
     }
   }
   onStatus('offline');

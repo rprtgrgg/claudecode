@@ -1,8 +1,8 @@
 // Barkada Blast - the phone side: camera, motion sensors, 3D drawing, buttons, sound.
 import * as THREE from 'three';
-import { CFG, enemyPos, makeCode, cleanCode } from './core.js';
-import { Session } from './session.js';
-import { loopback, relay } from './net.js';
+import { CFG, enemyPos, makeCode, cleanCode } from './core.js?v=6';
+import { Session } from './session.js?v=6';
+import { loopback, relay } from './net.js?v=6';
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
@@ -66,6 +66,7 @@ async function begin(m, code) {
       transport = await relay(roomCode, pid, netStatus);
     }
   } catch (e) {
+    report(e);
     show('lobby', false); show('home');
     ['solo', 'host', 'join'].forEach((id) => ($(id).disabled = false));
     return homeError('Could not reach the game server. Check your internet and try again.');
