@@ -102,7 +102,7 @@ export class DuelSession {
         this.lastHitAt = this.now();
         const dmg = m.zone === 'head' ? DUEL.headDmg : DUEL.dmg;
         this.me.hp = Math.max(0, this.me.hp - dmg);
-        this.events.push({ type: 'hurt', by: this.players.get(m.from)?.name || 'Your rival', dmg, zone: m.zone, hp: this.me.hp });
+        this.events.push({ type: 'hurt', by: this.players.get(m.from)?.name || 'Your rival', dmg, zone: m.zone, hp: this.me.hp, hd: typeof m.hd === 'number' ? m.hd : null });
         this.send({ type: 'hitc', to: m.from, hp: this.me.hp, dmg, zone: m.zone });
         break;
       case 'hitc': { // a hit confirmed by the player who took it
@@ -190,7 +190,8 @@ export class DuelSession {
 
   // onPerson: the crosshair was on a person the camera could see when FIRE was pressed. zone: 'head' or 'body'.
   // Returns { shot } and why not: 'cooldown' | 'reloading' | 'empty' | 'off'.
-  fire(onPerson, zone = 'body') {
+  // heading: the shooter's compass direction in degrees (or null), so the rival can see where the shot came from.
+  fire(onPerson, zone = 'body', heading = null) {
     const c = this.clock();
     if (!this.canShoot()) return { shot: false, tagged: false, why: 'off' };
     if (this.reloading()) return { shot: false, tagged: false, why: 'reloading' };
@@ -209,7 +210,7 @@ export class DuelSession {
         if (this.target.hp === 0) { this.target.downs++; this.events.push({ type: 'targetDown' }); this.target.hp = DUEL.hp; }
       } else {
         const r = this.rival();
-        if (r) { this.send({ type: 'tag', to: r.pid, zone }); tagged = true; }
+        if (r) { this.send({ type: 'tag', to: r.pid, zone, hd: heading }); tagged = true; }
       }
     }
     return { shot: true, tagged };

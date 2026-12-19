@@ -115,3 +115,9 @@ button:active{transform:scale(.97)}
 #rivalHp{position:absolute;inset:0;font-size:13px;font-weight:700;text-align:center;line-height:16px;text-shadow:0 1px 2px #000}
 #vignette.low{opacity:.45;animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.15}}
+#woozy{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(90,0,10,.35) 20%,rgba(60,0,6,.95) 85%);pointer-events:none}
+#hitDirs{position:absolute;inset:0;pointer-events:none}
+.hitfrom{position:absolute;width:60px;height:90px;margin:-45px 0 0 -30px;color:rgba(255,20,30,.85);filter:drop-shadow(0 0 10px rgba(255,0,20,.9));animation:hitfade 1.3s ease-out forwards}
+.hitfrom i{position:absolute;left:50%;top:50%;width:140px;height:140px;margin:-70px 0 0 -70px;border-radius:50%;border:5px solid transparent;border-top-color:rgba(255,30,40,.9);transform:rotate(var(--a))}
+@keyframes hitfade{0%{opacity:0;transform:scale(1.25)}12%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.95)}}
+#cam,#gl{transform-origin:center;will-change:transform}

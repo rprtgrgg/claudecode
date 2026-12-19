@@ -1,7 +1,7 @@
 // Barkada Blast - one player's view of a match. No browser APIs: the transport and clock are passed in.
 // The host phone decides when the match and each wave start, keeps the shrine's health and judges each wave's goal.
 // Every phone builds the same zombies from the seed.
-import { CFG, makeWave, enemyPos, reachTime, strikes, alive, pickTarget, blastTargets, defaultShrine } from './core.js?v=14';
+import { CFG, makeWave, enemyPos, reachTime, strikes, alive, pickTarget, blastTargets, defaultShrine } from './core.js?v=15';
 
 let uidCounter = 0;
 const uid = (pid) => `${pid}.${++uidCounter}.${Math.floor(Math.random() * 1e6)}`;

@@ -1,18 +1,18 @@
 // Barkada Blast - the phone side: camera, motion sensors, 3D drawing, buttons, sound.
 import * as THREE from 'three';
-import { CFG, makeCode, cleanCode } from './core.js?v=14';
-import { Session } from './session.js?v=14';
-import { loopback, relay } from './net.js?v=14';
-import { estimateShift, YawJudge } from './flow.js?v=14';
-import { DUEL, DuelSession } from './duel.js?v=14';
-import { loadDetector, videoToScreen, underCrosshair } from './detect.js?v=14';
-import { createGun } from './gun.js?v=14';
+import { CFG, makeCode, cleanCode } from './core.js?v=15';
+import { Session } from './session.js?v=15';
+import { loopback, relay } from './net.js?v=15';
+import { estimateShift, YawJudge } from './flow.js?v=15';
+import { DUEL, DuelSession } from './duel.js?v=15';
+import { loadDetector, videoToScreen, underCrosshair } from './detect.js?v=15';
+import { createGun } from './gun.js?v=15';
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const VERSION = 14;
+const VERSION = 15;
 document.getElementById('ver').textContent = `Version ${VERSION}`;
 const pid = Math.random().toString(36).slice(2, 10);
 let session = null, transport = null, mode = 'solo', roomCode = '';
@@ -925,6 +925,50 @@ const gsfx = {
 };
 let nextHeart = 0;
 
+// ---------- Where the shot came from, and getting dazed under fire ----------
+// The phone's compass direction in degrees (clockwise from north), only when the sensor knows north.
+function compassHeading() {
+  if (!/compass/.test(motionSource)) return null;
+  const t = sensorTarget();
+  if (!t) return null;
+  return (THREE.MathUtils.radToDeg(headingOf(t)) + 360) % 360;
+}
+const SILHOUETTE = '<svg viewBox="0 0 60 90" width="60" height="90" aria-hidden="true"><path d="M30 4a11 11 0 1 1 0 22a11 11 0 1 1 0-22zM14 32h32c5 0 8 3 8 8v22h-9v26H15V62H6V40c0-5 3-8 8-8z" fill="currentColor"/></svg>';
+// A red figure on the edge of the screen, on the side the shot came from. Without a compass, the whole edge flashes.
+function showHitFrom(shooterHeading) {
+  const mine = compassHeading();
+  const W = window.innerWidth, H = window.innerHeight;
+  if (shooterHeading == null || mine == null) {
+    const v = $('vignette'); v.classList.add('on'); setTimeout(() => v.classList.remove('on'), 260);
+    return null;
+  }
+  // the shooter faces me, so they stand in the direction opposite to where their phone points
+  const from = (shooterHeading + 180) % 360;
+  const rel = THREE.MathUtils.degToRad(((from - mine + 540) % 360) - 180); // 0 = in front, + = to my right
+  const el = document.createElement('div');
+  el.className = 'hitfrom';
+  el.innerHTML = SILHOUETTE + '<i></i>';
+  const rx = W / 2 - 50, ry = H / 2 - 55;
+  el.style.left = `${W / 2 + Math.sin(rel) * rx}px`;
+  el.style.top = `${H / 2 - Math.cos(rel) * ry}px`;
+  el.style.setProperty('--a', `${rel}rad`);
+  $('hitDirs').appendChild(el);
+  setTimeout(() => el.remove(), 1300);
+  return rel;
+}
+// Daze builds with each hit and fades when the shooting stops: the screen goes dark red, blurs and sways.
+let daze = 0, lastHurtAt = 0;
+function updateDaze(now, dt) {
+  if (performance.now() - lastHurtAt > 800) daze = Math.max(0, daze - dt * 0.22); // recovers once the shooting stops
+  const d = daze;
+  $('woozy').style.opacity = String(Math.min(0.85, d * 0.9));
+  const sway = d > 0.15 ? `translate(${(Math.sin(now / 520) * d * 14).toFixed(1)}px, ${(Math.cos(now / 690) * d * 8).toFixed(1)}px) rotate(${(Math.sin(now / 800) * d * 2.2).toFixed(2)}deg) scale(${(1 + d * 0.04).toFixed(3)})` : '';
+  video.style.transform = sway;
+  canvas.style.transform = sway;
+  video.style.filter = d > 0.15 ? `blur(${(d * 3.5).toFixed(1)}px) saturate(${(1 - d * 0.6).toFixed(2)})` : '';
+  if (d > 0.5 && now > nextHeart) { nextHeart = now + 1000 - d * 350; gsfx.heart(); }
+}
+
 // ---------- Duel and Practice ----------
 let detector = null, detStatus = 'off', boxes = [], boxesAt = 0, lockIdx = -1, lockZone = 'body', detBusy = false, lastDetAt = 0;
 function startDetector() {
@@ -965,7 +1009,7 @@ function detectPeople(now) {
 let lastClick = 0;
 function duelFire() {
   const onPerson = lockIdx >= 0;
-  const r = session.fire(onPerson, lockZone);
+  const r = session.fire(onPerson, lockZone, compassHeading());
   if (!r.shot) {
     if ((r.why === 'reloading' || r.why === 'empty') && performance.now() - lastClick > 250) { lastClick = performance.now(); gsfx.click(); buzz(15); }
     return r.why !== 'cooldown';
@@ -990,7 +1034,8 @@ function duelEvents(evs) {
       case 'fight': banner('Fight!', session.practice ? 'Point at a person and fire' : 'Empty your rival’s health bar', 1800); gsfx.fight(); break;
       case 'hurt': {
         gsfx.hurt(); buzz(e.zone === 'head' ? [200, 60, 200] : [120, 60, 120]);
-        const v = $('vignette'); v.classList.add('on'); setTimeout(() => v.classList.remove('on'), 220);
+        showHitFrom(e.hd);
+        daze = Math.min(1, daze + (e.zone === 'head' ? 0.45 : 0.3)); lastHurtAt = performance.now();
         banner(e.zone === 'head' ? 'Head shot!' : `Hit by ${e.by}`, `-${e.dmg} health`, 900);
         break;
       }
@@ -1047,6 +1092,7 @@ function duelStep(now, dt) {
   if ((firing || (fireTapAt && performance.now() - fireTapAt < 400)) && !paused && pullTrigger() && !firing) fireTapAt = 0;
   for (const cue of gun.update(now, dt, reloadK(), false)) gsfx[cue]();
   if (session.me.hp > 0 && session.me.hp <= 30 && session.state === 'play' && now > nextHeart) { nextHeart = now + 1000; gsfx.heart(); }
+  updateDaze(now, dt);
   camera.fov += ((aiming ? baseFov * 0.6 : baseFov) - camera.fov) * 0.25;
   camera.updateProjectionMatrix();
   $('cross').classList.toggle('aim', aiming);
