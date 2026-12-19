@@ -169,7 +169,10 @@ window.addEventListener('pointerup', () => { drag = null; });
 
 // ---------- 3D scene ----------
 const canvas = $('gl');
-const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+// 3D drawing. If this browser can't do 3D (WebGL), fall back to a simple flat drawing so the game still plays.
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true }); }
+catch (e) { renderer = flatRenderer(canvas); }
 renderer.setClearColor(0x000000, 0);
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 const scene = new THREE.Scene();
@@ -605,3 +608,50 @@ function step(now) {
 renderer.render(scene, camera);
 // Lobby list refresh
 setInterval(() => { if (session?.state === 'lobby') renderLobby(); }, 700);
+
+function flatRenderer(cv) {
+  const ctx = cv.getContext('2d');
+  let W = 1, H = 1, ratio = 1;
+  const v = new THREE.Vector3(), v2 = new THREE.Vector3();
+  const css = (c) => `#${c.getHexString()}`;
+  const toScreen = (p, cam) => { v.copy(p).project(cam); return { x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H, front: v.z < 1 }; };
+  return {
+    flat: true,
+    setClearColor() {}, setPixelRatio(r) { ratio = r; },
+    setSize(w, h) { W = w; H = h; cv.width = w * ratio; cv.height = h * ratio; ctx.setTransform(ratio, 0, 0, ratio, 0, 0); },
+    render(sc, cam) {
+      ctx.clearRect(0, 0, W, H);
+      const camInv = cam.matrixWorldInverse;
+      const list = [];
+      sc.traverse((o) => {
+        if (o.userData && o.userData.body) {
+          v2.copy(o.position).applyMatrix4(camInv);
+          if (v2.z < -0.1) list.push({ o, d: -v2.z });
+        } else if (o.isPoints && o.visible) {
+          const a = o.geometry.attributes.position.array;
+          ctx.globalAlpha = o.material.opacity; ctx.fillStyle = css(o.material.color);
+          for (let i = 0; i < a.length; i += 3) { v2.set(a[i], a[i + 1], a[i + 2]); const q = toScreen(v2, cam); if (q.front) ctx.fillRect(q.x - 2, q.y - 2, 4, 4); }
+          ctx.globalAlpha = 1;
+        } else if (o.isLine) {
+          const a = o.geometry.attributes.position.array;
+          const p1 = toScreen(v2.set(a[0], a[1], a[2]), cam), p2 = toScreen(v2.set(a[3], a[4], a[5]), cam);
+          ctx.globalAlpha = o.material.opacity; ctx.strokeStyle = '#9ffcff'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(W * 0.62, H * 0.82); ctx.lineTo(p2.x, p2.y); ctx.stroke(); ctx.globalAlpha = 1;
+        }
+      });
+      list.sort((a, b) => b.d - a.d);
+      const f = H / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+      for (const { o, d } of list) {
+        const q = toScreen(o.position, cam), r = (CFG.types[o.userData.type]?.r || 0.5) * f / d;
+        ctx.fillStyle = css(o.userData.body.material.color);
+        ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#2ff3e0'; ctx.lineWidth = Math.max(2, r * 0.15);
+        ctx.beginPath(); ctx.ellipse(q.x, q.y, r * 1.5, r * 0.45, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(q.x, q.y, r * 0.3, 0, Math.PI * 2); ctx.fill();
+      }
+      // simple blaster shape
+      ctx.fillStyle = '#dfe6ee'; ctx.fillRect(W * 0.6, H * 0.72, W * 0.1, H * 0.3);
+      ctx.fillStyle = '#2ff3e0'; ctx.fillRect(W * 0.61, H * 0.74, W * 0.01, H * 0.26);
+    },
+  };
+}
