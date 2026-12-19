@@ -18,8 +18,9 @@ const STRONG = new Set(("best worst secret never always free biggest mistake mis
   "important perfect love wow favourite favorite crazy insane only must").split(" "));
 const GREETING = /^(hi|hello|hey)\b|\b(i'm|i am|i’m|my name is)\b/i;
 const CLOSERS = ["thanks for watching", "thank you for watching", "see you next", "see you soon", "bye", "subscribe", "that's it", "that's all", "until next time"];
+const CONNECTIVES = new Set(["and", "so", "then", "but", "to", "also", "because", "or"]);
 const FILLERS = new Set(["um", "uh", "erm", "er", "ah", "hmm"]);
-const STEP_START = /^(step\s+\w+|first(ly)?|second(ly)?|third(ly)?|next|then|finally|lastly|tip(\s+\w+)?|number\s+\w+)\b/i;
+const STEP_START = /^(step\s+\w+\b|tip\s+\w+\b|number\s+\w+\b|(first(ly)?|second(ly)?|third(ly)?|next|finally|lastly)\s*[,:])/i;
 
 const clean = (w: string) => w.replace(/[^\w%$'’-]/g, "");
 
@@ -89,8 +90,10 @@ export function checklist(project: Project, endStart?: number): string[] {
     if (endStart !== undefined && sent[0].start >= endStart) continue;
     const text = sent.map((w) => w.word.trim()).join(" ");
     if (sent.length < 3 || GREETING.test(text) || CLOSERS.some((c) => text.toLowerCase().includes(c)) || text.trimEnd().endsWith("?")) continue;
-    const body = sent.filter((w) => !FILLERS.has(clean(w.word).toLowerCase()));
-    const score = body.reduce((a, w) => a + wordScore(w.word), 0) / (3 + body.length) * 4;
+    let body = sent.filter((w) => !FILLERS.has(clean(w.word).toLowerCase()));
+    const midSentence = !/^[A-Z]/.test(sent[0].word.trim()); // a fragment of run-on speech
+    while (body.length > 3 && CONNECTIVES.has(clean(body[0].word).toLowerCase())) body = body.slice(1);
+    const score = body.reduce((a, w) => a + wordScore(w.word), 0) / (3 + body.length) * 4 * (midSentence ? 0.5 : 1);
     let phrase = body.slice(0, 12).map((w) => w.word.trim()).join(" ").replace(/[.!?]+$/, "").replace(/[,;:]+$/, "");
     if (body.length > 12) phrase += "…";
     picked.push({ t: sent[0].start, score, text: short(phrase[0].toUpperCase() + phrase.slice(1)) });

@@ -51,6 +51,7 @@ STOPWORDS = {
 SAME_LINE = 0.72      # word-sequence similarity above which two candidates are the same line
 FALSE_START = 0.8     # share of a short take's words that match the start of a longer one
 JOIN_GAP = 0.6        # seconds: candidates closer than this can continue one sentence
+MAX_UNIT = 9.0        # seconds: never glue more than this (run-on speech with no full stops)
 
 
 def tokens(text: str) -> list[str]:
@@ -175,7 +176,8 @@ def units(candidates: list[dict]) -> list[list[dict]]:
         prev = out[-1][-1] if out else None
         if (prev is not None and prev["sourceId"] == c["sourceId"] and is_speech(prev) and is_speech(c)
                 and 0 <= c["start"] - prev["end"] <= JOIN_GAP
-                and not ends_sentence(prev["text"])):
+                and not ends_sentence(prev["text"])
+                and c["end"] - out[-1][0]["start"] <= MAX_UNIT):
             out[-1].append(c)
         else:
             out.append([c])

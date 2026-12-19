@@ -55,18 +55,59 @@ def _even(x: float) -> int:
     return max(2, int(round(x / 2)) * 2)
 
 
-def zoom_filter(zoom: dict | None, src: dict, width: int, height: int, fps: float, length: float) -> str:
-    """Filters (after the clip is fitted into width x height) for a punch-in or push-in.
+FILL_EYE_LINE = 0.40  # a filled (cropped) frame puts the face this far down
+
+
+def placement(src: dict, frame: dict | None, width: int, height: int) -> tuple[float, float, float]:
+    """How the source sits in the output frame: (scale, x offset, y offset) in output pixels,
+    so an output pixel = source pixel * scale + offset. "fill" crops around the face; anything
+    else fits the whole picture (with black bars, or a blurred copy behind for "blur")."""
+    sw, sh = float(src.get("width") or width), float(src.get("height") or height)
+    if (frame or {}).get("mode") == "fill":
+        fit = max(width / sw, height / sh)
+        fw, fh = sw * fit, sh * fit
+        x = min(max(float(frame.get("x", 0.5)) * fw - width / 2, 0), fw - width)
+        y = min(max(float(frame.get("y", 0.45)) * fh - height * FILL_EYE_LINE, 0), fh - height)
+        return fit, -x, -y
+    fit = min(width / sw, height / sh)
+    return fit, (width - sw * fit) / 2, (height - sh * fit) / 2
+
+
+def frame_filter(k: int, src: dict, frame: dict | None, width: int, height: int) -> tuple[list[str], str]:
+    """Graph lines and the label of clip k's picture filling width x height (before fps/zoom)."""
+    mode = (frame or {}).get("mode")
+    if mode == "fill":
+        fit, ox, oy = placement(src, frame, width, height)
+        sw, sh = float(src.get("width") or width), float(src.get("height") or height)
+        fw, fh = max(width, _even(sw * fit)), max(height, _even(sh * fit))
+        x, y = int(min(-ox, fw - width)), int(min(-oy, fh - height))
+        return [f"[{k}:v]setpts=PTS-STARTPTS,scale={fw}:{fh},crop={width}:{height}:{x}:{y},setsar=1[f{k}]"], f"f{k}"
+    if mode == "blur":
+        # Small, blurred, darkened copy behind the whole picture (gblur and colorchannelmixer are LGPL).
+        bw, bh = max(2, width // 8 // 2 * 2), max(2, height // 8 // 2 * 2)
+        return [
+            f"[{k}:v]setpts=PTS-STARTPTS,split[fb{k}][ff{k}]",
+            f"[fb{k}]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},gblur=sigma=5,"
+            f"scale={width}:{height},colorchannelmixer=rr=0.5:gg=0.5:bb=0.5,setsar=1[fbb{k}]",
+            f"[ff{k}]scale={width}:{height}:force_original_aspect_ratio=decrease,setsar=1[fff{k}]",
+            f"[fbb{k}][fff{k}]overlay=(W-w)/2:(H-h)/2,setsar=1[f{k}]",
+        ], f"f{k}"
+    return [f"[{k}:v]setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[f{k}]"], f"f{k}"
+
+
+def zoom_filter(zoom: dict | None, src: dict, width: int, height: int, fps: float, length: float,
+                frame: dict | None = None) -> str:
+    """Filters (after the clip is placed in width x height) for a punch-in or push-in.
 
     zoom["x"], zoom["y"] is the point to zoom towards as a fraction of the source frame;
-    it is mapped into the fitted, letterboxed output frame first."""
+    it is mapped into the output frame (fitted or filled) first."""
     if not zoom or zoom.get("type") not in ("punch", "push") or float(zoom.get("scale") or 1) <= 1.001:
         return ""
     sw, sh = float(src.get("width") or width), float(src.get("height") or height)
-    fit = min(width / sw, height / sh)
-    fw, fh = sw * fit, sh * fit
-    ox = ((width - fw) / 2 + float(zoom.get("x", 0.5)) * fw) / width
-    oy = ((height - fh) / 2 + float(zoom.get("y", 0.5)) * fh) / height
+    fit, offx, offy = placement(src, frame, width, height)
+    ox = min(1.0, max(0.0, (offx + float(zoom.get("x", 0.5)) * sw * fit) / width))
+    oy = min(1.0, max(0.0, (offy + float(zoom.get("y", 0.5)) * sh * fit) / height))
     scale = float(zoom["scale"])
     if zoom["type"] == "punch":
         zw, zh = _even(width * scale), _even(height * scale)
@@ -108,11 +149,10 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
         lengths.append(length)
         inputs += ["-ss", f"{clip['in'] - hin:.4f}", "-t", f"{length:.4f}", "-i", src["path"]]
         if src.get("hasVideo", True):
+            lines, placed = frame_filter(k, src, clip.get("frame"), width, height)
+            graph += lines
             graph.append(
-                f"[{k}:v]setpts=PTS-STARTPTS,"
-                f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,"
-                f"fps={fps}{zoom_filter(clip.get('zoom'), src, width, height, fps, length)},"
+                f"[{placed}]fps={fps}{zoom_filter(clip.get('zoom'), src, width, height, fps, length, clip.get('frame'))},"
                 f"format=yuv420p,trim=duration={length},setpts=PTS-STARTPTS[v{k}]"
             )
         else:

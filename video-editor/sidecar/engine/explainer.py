@@ -34,6 +34,7 @@ PANEL_EDGE = "&H00433A33&"  # #333A43
 DOT_OFF = "&H00635B4B&"     # #4B5B63
 
 BG_RGB = (11, 12, 16)
+CONNECTIVES = {"and", "so", "then", "but", "to", "also", "because", "or"}
 GREETING = re.compile(r"^(hi|hello|hey)\b|\b(i'm|i am|i’m|my name is)\b", re.I)
 
 HOOK_END = 2.4     # the card slides in after the opening line
@@ -215,7 +216,10 @@ def checklist(project: dict, ph: list[dict], end_start: float | None = None) -> 
         if len(words) < 3 or GREETING.search(text) or story._has(text.lower(), story.CLOSERS) or text.rstrip().endswith("?"):
             continue
         body = [w for w in sent if _clean(w["word"]).lower() not in graphics.FILLERS]
-        score = sum(_word_score(w["word"]) for w in body) / (3 + len(body)) * 4
+        mid_sentence = not sent[0]["word"].strip()[:1].isupper()  # a fragment of run-on speech
+        while len(body) > 3 and _clean(body[0]["word"]).lower() in CONNECTIVES:
+            body = body[1:]  # "And the teacher..." -> "The teacher..."
+        score = sum(_word_score(w["word"]) for w in body) / (3 + len(body)) * 4 * (0.5 if mid_sentence else 1)
         picked.append((sent[0]["start"], score, _short(graphics._phrase(body, 12))))
     best = sorted(sorted(picked, key=lambda k: -k[1])[:4])
     return [b[2] for b in best] if len(best) >= 2 else []

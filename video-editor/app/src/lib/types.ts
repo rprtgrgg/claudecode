@@ -22,7 +22,10 @@ export interface Clip {
   transition?: Transition; // into this clip from the previous one; absent = hard cut
   zoom?: Zoom; // punch-in or slow push-in; absent = none
   group?: number; // clips cut from one picked moment (tightened speech) share a group
+  frame?: Frame; // a clip of another shape: cropped around the face, or on a blurred copy
 }
+
+export type Frame = { mode: "fill"; x: number; y: number } | { mode: "blur" };
 
 export type ZoomType = "punch" | "push";
 
@@ -77,6 +80,7 @@ export interface Settings {
   titleSub?: string; // a second, smaller title line
   titleColor?: string; // film titles, "#RRGGBB"
   graphics?: GraphicsLook; // motion graphics: auto = by style
+  framing?: "auto" | "fit" | "fill"; // other-shaped clips: crop around the face / blurred fill, or bars
   endCard?: boolean;
   endText?: string; // empty = "Thanks for watching" (film: the title)
   letterbox?: boolean; // 2.39:1 bars
@@ -219,6 +223,7 @@ export const DEFAULT_SETTINGS: Settings = {
   titleSub: "",
   titleColor: "",
   graphics: "auto",
+  framing: "auto",
   endCard: true,
   endText: "",
   letterbox: false,

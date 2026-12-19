@@ -4,19 +4,42 @@ import { END_LEN, endText, letterboxOn, resolve, templateFor } from "../lib/grap
 import { HOOK_END, cardBox, cardMotion, exLayout, phrases, planEnd, slideTimes, steps } from "../lib/explainer";
 import { isCut } from "../lib/styles";
 import { clipAt, layout, totalDuration, type Placed } from "../lib/timeline";
-import type { Project, Source } from "../lib/types";
+import type { Frame, Project, Source } from "../lib/types";
 import type React from "react";
 
 /** CSS for a clip's punch-in / push-in at timeline time t. Same framing maths as the
  *  export (sidecar/engine/render.py zoom_filter): the focus point is mapped into the
  *  letterboxed frame, then the visible window is placed like FFmpeg's crop / zoompan. */
+/** How the source sits in the frame: output px = source px * scale + offset (render.py placement). */
+export function placement(src: Source | undefined, frame: Frame | undefined, frameW: number, frameH: number) {
+  const sw = src?.width || frameW, sh = src?.height || frameH;
+  if (frame?.mode === "fill") {
+    const fit = Math.max(frameW / sw, frameH / sh);
+    const fw = sw * fit, fh = sh * fit;
+    const x = Math.min(Math.max(frame.x * fw - frameW / 2, 0), fw - frameW);
+    const y = Math.min(Math.max(frame.y * fh - frameH * 0.4, 0), fh - frameH);
+    return { fit, ox: -x, oy: -y, fw, fh };
+  }
+  const fit = Math.min(frameW / sw, frameH / sh);
+  return { fit, ox: (frameW - sw * fit) / 2, oy: (frameH - sh * fit) / 2, fw: sw * fit, fh: sh * fit };
+}
+
+/** CSS object-fit / object-position that crop the video like the export's "fill" framing. */
+export function frameStyle(src: Source | undefined, frame: Frame | undefined, frameW: number, frameH: number): React.CSSProperties {
+  if (frame?.mode !== "fill") return {};
+  const p = placement(src, frame, frameW, frameH);
+  const px = p.fw > frameW ? (-p.ox / (p.fw - frameW)) * 100 : 50;
+  const py = p.fh > frameH ? (-p.oy / (p.fh - frameH)) * 100 : 50;
+  return { objectFit: "cover", objectPosition: `${px}% ${py}%` };
+}
+
 export function zoomTransform(p: Placed | null, src: Source | undefined, frameW: number, frameH: number, t: number): string {
   const z = p?.clip.zoom;
   if (!p || !z || z.scale <= 1.001) return "none";
   const sw = src?.width || frameW, sh = src?.height || frameH;
-  const fit = Math.min(frameW / sw, frameH / sh);
-  const ox = ((frameW - sw * fit) / 2 + z.x * sw * fit) / frameW;
-  const oy = ((frameH - sh * fit) / 2 + z.y * sh * fit) / frameH;
+  const pl = placement(src, p.clip.frame, frameW, frameH);
+  const ox = Math.min(1, Math.max(0, (pl.ox + z.x * sw * pl.fit) / frameW));
+  const oy = Math.min(1, Math.max(0, (pl.oy + z.y * sh * pl.fit) / frameH));
   const dur = Math.max(0.001, p.end - p.start);
   const s = z.type === "push" ? 1 + (z.scale - 1) * Math.min(1, Math.max(0, (t - p.start) / dur)) : z.scale;
   const clamp = (v: number) => Math.min(Math.max(v, 0), s - 1);
@@ -197,7 +220,8 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
             <video
               ref={videoRef}
               className="preview-video"
-              style={{ filter: PREVIEW_FILTER[settings.colorPreset ?? ""] ?? "none", transform, transformOrigin: "0 0", objectFit: ex ? "cover" : undefined }}
+              style={{ filter: PREVIEW_FILTER[settings.colorPreset ?? ""] ?? "none", transform, transformOrigin: "0 0",
+                ...(ex ? { objectFit: "cover" } : frameStyle(current ? sources[current.clip.sourceId] : undefined, current?.clip.frame, settings.width, settings.height)) }}
               playsInline
               preload="auto"
             />

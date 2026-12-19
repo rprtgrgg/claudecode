@@ -98,14 +98,58 @@ def find_face(img: np.ndarray) -> tuple[float, float] | None:
     return round(float(fx), 3), round(float(fy), 3)
 
 
+_FACES: dict[tuple[str, int], tuple[float, float] | None] = {}
+
+
+def face_at(src: dict, t: float) -> tuple[float, float] | None:
+    """The biggest face near time t (looked up once per 3 s of source), or None."""
+    key = (src.get("path", ""), int(t // 3))
+    if key not in _FACES:
+        img = None
+        if face_detector() is not None:
+            img = _frame(src["path"], t, int(src.get("width") or 0), int(src.get("height") or 0))
+        _FACES[key] = find_face(img) if img is not None else None
+    return _FACES[key]
+
+
 def focus_point(src: dict, t: float) -> tuple[float, float]:
     """Where to zoom towards: the biggest face in the frame at t, else the centre."""
-    if face_detector() is None:
-        return 0.5, 0.5
-    img = _frame(src["path"], t, int(src.get("width") or 0), int(src.get("height") or 0))
-    if img is None:
-        return 0.5, 0.5
-    return find_face(img) or (0.5, 0.5)
+    return face_at(src, t) or (0.5, 0.5)
+
+
+FRAMING_MODES = ("auto", "fit", "fill")
+
+
+MIN_KEPT_HEIGHT = 0.75  # auto fill only if the crop keeps this much of the picture's height
+
+
+def framing(clips: list[dict], sources: dict[str, dict], width: int, height: int, mode: str = "auto",
+            find_face_at=face_at, visible_height: float | None = None) -> list[dict]:
+    """How each clip fills the output frame when its shape differs (a square or wide clip in a
+    vertical video, say). Sets clip["frame"]:
+      {"mode": "fill", "x", "y"} - crop to fill the frame, centred on the speaker's face
+      {"mode": "blur"}           - the whole picture over a blurred, darker copy of itself
+    and removes it when the shapes match or mode is "fit" (plain black bars)."""
+    out = []
+    for clip in clips:
+        clip = {k: v for k, v in clip.items() if k != "frame"}
+        src = sources.get(clip["sourceId"], {})
+        sw, sh = float(src.get("width") or 0), float(src.get("height") or 0)
+        if mode == "fit" or not src.get("hasVideo", True) or not sw or not sh or abs(sw / sh - width / height) < 0.12 * (width / height):
+            out.append(clip)
+            continue
+        # Cropping a square or tall clip into a wide (or letterboxed) frame would cut the head
+        # off, so "auto" only crops when most of the picture's height stays in view.
+        fit = max(width / sw, height / sh)
+        kept = min(1.0, (visible_height or height) / fit / sh)
+        face = find_face_at(src, (clip["in"] + clip["out"]) / 2) if mode == "fill" or kept >= MIN_KEPT_HEIGHT else None
+        if face is not None or mode == "fill":
+            fx, fy = face or (0.5, 0.45)
+            clip["frame"] = {"mode": "fill", "x": fx, "y": fy}
+        else:
+            clip["frame"] = {"mode": "blur"}
+        out.append(clip)
+    return out
 
 
 def plan(clips: list[dict], sources: dict[str, dict], level: str = "subtle", find_focus=focus_point) -> list[dict]:
@@ -130,11 +174,16 @@ def plan(clips: list[dict], sources: dict[str, dict], level: str = "subtle", fin
                 focus_cache[key] = find_focus(src, mid)
             return focus_cache[key]
 
+        if (clip.get("frame") or {}).get("mode") == "fill":
+            # Already cropped in to fill the frame: zoom in less so the head isn't cut off.
+            punch, push = 1 + (LEVELS[level][0] - 1) * 0.55, LEVELS[level][1] * 0.55
+        else:
+            punch, push = LEVELS[level]
         prev = out[-1] if out else None
         if prev is not None and _is_jump(prev, clip):
             if not (prev.get("zoom") or {}).get("type") == "punch":
                 fx, fy = focus()
-                clip["zoom"] = {"type": "punch", "scale": punch, "x": fx, "y": fy}
+                clip["zoom"] = {"type": "punch", "scale": round(punch, 3), "x": fx, "y": fy}
         else:
             # Subtle: a slow push on every other new shot. Punchy: on every one.
             if (new_shots % 2 == 0 or level == "punchy") and clip["out"] - clip["in"] >= MIN_PUSH:

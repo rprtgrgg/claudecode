@@ -96,3 +96,12 @@ def test_tutorial_is_never_reordered_except_for_the_sign_off():
     ]
     out = picker.pick_heuristic(cands, 60.0, styles.picking("tutorial"))
     assert _ids(out) == ["c0", "c2", "c3", "c1"]
+
+
+def test_run_on_speech_is_not_glued_into_one_huge_unit():
+    # Speech with no full stops (common in transcripts) still gives pieces that fit an edit.
+    cands = [{"id": f"r{i}", "sourceId": "s", "start": i * 3.0, "end": i * 3.0 + 2.8, "duration": 2.8,
+              "text": "and then we went to the test garden", "speechRatio": 1.0} for i in range(6)]
+    groups = story.units(cands)
+    assert len(groups) > 1
+    assert all(g[-1]["end"] - g[0]["start"] <= story.MAX_UNIT for g in groups)

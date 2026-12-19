@@ -199,6 +199,15 @@ def autoedit(project_path: str) -> dict:
             events.log(f"Cuts snapped to the beat, {grid} ({info['bpm']:.0f} BPM)")
     stages.report("music", 1.0, "Done", per_source=False)
 
+    # Framing: a clip of another shape fills the frame (cropped around the face) or sits on a
+    # blurred copy of itself, instead of black bars. The explainer card crops for itself.
+    fmode = settings.get("framing", "auto")
+    if graphics.template_for(settings) == "explainer":
+        fmode = "fit"
+    fw_, fh_ = int(settings.get("width", 1920)), int(settings.get("height", 1080))
+    bar = graphics.letterbox_bar(fw_, fh_) if graphics._letterbox_on(settings) and graphics.template_for(settings) else 0
+    clips = zoom.framing(clips, {s["id"]: s for s in project["sources"]}, fw_, fh_, fmode, visible_height=fh_ - 2 * bar)
+
     # Zooms: punch-ins on jump cuts and slow push-ins, aimed at faces where found.
     level = settings.get("zoom", "subtle")
     if level in zoom.LEVELS:
@@ -288,6 +297,15 @@ def summarize(project: dict, clips: list[dict], picked: dict, all_candidates: li
         else:
             aimed = " (no faces seen, so aimed at the centre)"
         out.append(f"Added {_n(zooms, 'zoom')}{aimed}.")
+    filled = sum(1 for c in clips if (c.get("frame") or {}).get("mode") == "fill")
+    blurred = sum(1 for c in clips if (c.get("frame") or {}).get("mode") == "blur")
+    if filled or blurred:
+        bits = []
+        if filled:
+            bits.append(f"cropped {_n(filled, 'clip')} around the speaker's face")
+        if blurred:
+            bits.append(f"put {_n(blurred, 'clip')} on a blurred background")
+        out.append("Filled the frame, no black bars: " + " and ".join(bits) + ".")
     explained = graphics.template_for(settings) == "explainer"
     if words and font and explained:
         out.append(f"Captions: {_n(len(words), 'word')} in {_n(len(explainer.phrases(words)), 'short phrase')}.")

@@ -52,7 +52,9 @@ UNITS = {"%", "percent", "minutes", "minute", "seconds", "hours", "days", "weeks
 STRONG = {"best", "worst", "secret", "never", "always", "free", "biggest", "mistake", "mistakes",
           "amazing", "incredible", "easy", "fast", "simple", "huge", "important", "perfect", "love",
           "wow", "favourite", "favorite", "crazy", "insane", "only", "must"}
-STEP_START = re.compile(r"^(step\s+\w+|first(ly)?|second(ly)?|third(ly)?|next|then|finally|lastly|tip(\s+\w+)?|number\s+\w+)\b", re.I)
+# "Step 2 ...", "Tip 3", "Number 4", or "First, ..." / "Next, ..." / "Finally, ..." with the comma
+# (without it, "then", "first" or "next" are just ordinary speech).
+STEP_START = re.compile(r"^(step\s+\w+\b|tip\s+\w+\b|number\s+\w+\b|(first(ly)?|second(ly)?|third(ly)?|next|finally|lastly)\s*[,:])", re.I)
 INTRO = re.compile(r"\b(?:i'm|i am|my name is|this is|i’m)\s+(.+)", re.I)
 FILLERS = {"um", "uh", "erm", "er", "ah", "hmm"}
 
@@ -360,7 +362,7 @@ def events(project: dict, width: int, height: int, total: float, title: str) -> 
                            f"{{\\an7\\pos({x:.0f},{bar_y + u * 2:.0f})\\fad(300,300)}}{_esc(sub)}")
         else:
             t0, t1 = TITLE_START, min(total - 0.2, 2.8)
-            y = height * (0.42 if not vertical else 0.38)
+            y = height * (0.42 if not vertical else 0.17)  # vertical: above the speaker's head
             out.append(f"Dialogue: 5,{_ts(t0)},{_ts(t1)},TitleBold,,0,0,0,,"
                        f"{{\\an5\\pos({cx:.0f},{y:.0f})\\fscx40\\fscy40\\t(0,170,\\fscx112\\fscy112)\\t(170,300,\\fscx100\\fscy100)\\fad(0,250)}}{_esc(title.upper())}")
             if sub:
@@ -388,7 +390,7 @@ def events(project: dict, width: int, height: int, total: float, title: str) -> 
                     out.append(f"Dialogue: 6,{_ts(a + 0.12)},{_ts(b)},LowerSub,,0,0,0,,"
                                f"{{\\an7\\pos({x:.0f},{y + u * 2:.0f})\\fad(250,250)}}{_esc(it['sub'])}")
         elif it["type"] == "pop":
-            y = height * (0.36 if not vertical else 0.40)
+            y = height * (0.36 if not vertical else 0.63)  # vertical: below the face
             if template == "bold":
                 r = max(u * 11, u * (4 + 3.6 * len(it["text"])))
                 out.append(f"Dialogue: 7,{_ts(a)},{_ts(b)},Shape,,0,0,0,,"

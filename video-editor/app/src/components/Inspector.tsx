@@ -145,6 +145,14 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
           </select>
         </label>
         <label className="field">
+          <span>Clips of another shape (e.g. square in a vertical video)</span>
+          <select value={s.framing ?? "auto"} onChange={(e) => onSettings({ framing: e.target.value as "auto" | "fit" | "fill" })}>
+            <option value="auto">Fill the frame (crop around the face, or blur behind)</option>
+            <option value="fill">Always crop to fill</option>
+            <option value="fit">Show whole, black bars</option>
+          </select>
+        </label>
+        <label className="field">
           <span>Cut pauses and "um"s inside speech</span>
           <select value={s.tightenSpeech ?? "tight"} onChange={(e) => onSettings({ tightenSpeech: e.target.value as TightenMode })}>
             <option value="off">Off</option>
@@ -156,7 +164,7 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
           <input type="checkbox" checked={s.levelAudio ?? true} onChange={(e) => onSettings({ levelAudio: e.target.checked })} />
           Even out the sound (quiet and loud bits)
         </label>
-        <p className="hint">Captions update straight away. Zooms and pause cutting apply the next time you run the auto-edit.</p>
+        <p className="hint">Captions update straight away. Framing, zooms and pause cutting apply the next time you run the auto-edit.</p>
       </section>
 
       <section>

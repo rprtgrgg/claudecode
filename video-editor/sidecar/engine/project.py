@@ -58,6 +58,10 @@ DEFAULT_SETTINGS = {
     "titleColor": "",  # film titles: "#RRGGBB", empty = white
     # Motion graphics (graphics.py): auto = by style (film / clean / bold), or one of those, or off.
     "graphics": "auto",
+    # Framing (zoom.framing): a clip of another shape (square or wide in a vertical video) is
+    # auto = cropped around the face to fill the frame, or shown whole over a blurred copy
+    # when there is no face; fill = always crop; fit = whole picture with black bars.
+    "framing": "auto",
     "endCard": True,
     "endText": "",  # empty: "Thanks for watching" (film: the title)
     "letterbox": False,  # 2.39:1 bars (film look)
