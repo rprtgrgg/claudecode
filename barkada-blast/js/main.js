@@ -1,8 +1,8 @@
 // Barkada Blast - the phone side: camera, motion sensors, 3D drawing, buttons, sound.
 import * as THREE from 'three';
-import { CFG, enemyPos, makeCode, cleanCode } from './core.js?v=6';
-import { Session } from './session.js?v=6';
-import { loopback, relay } from './net.js?v=6';
+import { CFG, enemyPos, makeCode, cleanCode } from './core.js?v=7';
+import { Session } from './session.js?v=7';
+import { loopback, relay } from './net.js?v=7';
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
@@ -120,21 +120,41 @@ async function askMotionPermission() {
   }
 }
 
+// Motion: the phone's orientation sensor is tried first (it reports a ready-made rotation and copes with
+// sideways screens by itself). Older browsers fall back to the deviceorientation events.
 let ori = null, gotAbsolute = false, sensorMode = false, yawOffset = 0;
+let sensorQ = null, motionSource = 'none', sensorObj = null;
 function startSensors() {
   window.addEventListener('deviceorientationabsolute', (e) => {
-    if (e.alpha == null) return;
+    if (e.alpha == null || sensorQ) return;
     gotAbsolute = true;
     ori = { a: e.alpha, b: e.beta, g: e.gamma };
-    sensorMode = true;
+    sensorMode = true; motionSource = 'compass events';
   }, true);
   window.addEventListener('deviceorientation', (e) => {
-    if (gotAbsolute || e.alpha == null) return;
+    if (gotAbsolute || sensorQ || e.alpha == null) return;
     const a = typeof e.webkitCompassHeading === 'number' ? 360 - e.webkitCompassHeading : e.alpha;
     ori = { a, b: e.beta, g: e.gamma };
-    sensorMode = true;
+    sensorMode = true; motionSource = 'motion events';
   }, true);
-  setTimeout(() => { if (!sensorMode) dragHint = true; }, 2000);
+  const tries = [['AbsoluteOrientationSensor', 'compass sensor'], ['RelativeOrientationSensor', 'gyro sensor']].filter(([n]) => typeof window[n] === 'function');
+  const next = () => {
+    const t = tries.shift();
+    if (!t) return;
+    let got = false, s;
+    try { s = new window[t[0]]({ frequency: 60, referenceFrame: 'screen' }); }
+    catch (e) { report(e); return next(); }
+    s.addEventListener('reading', () => {
+      if (!s.quaternion) return;
+      got = true; sensorQ = s.quaternion; sensorMode = true; motionSource = t[1];
+    });
+    s.addEventListener('error', (e) => { report(e.error || e); if (sensorObj === s) sensorObj = null; try { s.stop(); } catch {} if (!got) next(); });
+    sensorObj = s;
+    try { s.start(); } catch (e) { report(e); return next(); }
+    setTimeout(() => { if (!got && sensorObj === s) { try { s.stop(); } catch {} sensorObj = null; next(); } }, 1500);
+  };
+  next();
+  setTimeout(() => { if (!sensorMode) dragHint = true; }, 2500);
 }
 
 function goFullscreen() {
@@ -204,8 +224,12 @@ function checkRotate() {
 const zee = new THREE.Vector3(0, 0, 1), euler = new THREE.Euler(), q0 = new THREE.Quaternion();
 const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
 const yawQ = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+const sq = new THREE.Quaternion();
 function updateCamera() {
-  if (sensorMode && ori) {
+  if (sensorQ) {
+    camera.quaternion.copy(sq.fromArray(sensorQ)).premultiply(q1);
+    camera.quaternion.premultiply(yawQ.setFromAxisAngle(up, yawOffset));
+  } else if (sensorMode && ori) {
     const R = THREE.MathUtils.DEG2RAD;
     const so = (screen.orientation?.angle ?? window.orientation ?? 0) * R;
     euler.set(ori.b * R, ori.a * R, -ori.g * R, 'YXZ');
@@ -378,7 +402,7 @@ function setPaused(on) {
   }
   paused = on;
   firing = false;
-  $('pauseNote').textContent = mode === 'solo' ? 'The game is frozen until you resume.' : 'Enemies keep coming in squad games.';
+  $('pauseNote').textContent = (mode === 'solo' ? 'The game is frozen until you resume.' : 'Enemies keep coming in squad games.') + ` Motion: ${sensorMode ? motionSource : 'not found'}.`;
   show('pauseMenu', on);
 }
 
@@ -600,7 +624,7 @@ function step(now) {
       camera.updateMatrixWorld();
       updateArrows();
       updateHud();
-      if (dragHint && !sensorMode && session.state === 'play' && performance.now() > bannerUntil) { banner('Drag to look around', 'No motion sensor found', 2500); dragHint = false; }
+      $('motion').textContent = sensorMode ? (session.n <= 1 && session.state !== 'play' ? 'Turn your phone to look around' : '') : (dragHint ? 'Motion sensor not working: drag the screen to look around' : '');
     }
   }
   stepEffects(now, dt);

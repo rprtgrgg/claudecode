@@ -87,3 +87,4 @@ button:active{transform:scale(.97)}
 #rotate{position:fixed;inset:0;z-index:9;background:#0b0f1a;display:flex;align-items:center;justify-content:center;text-align:center;font-size:56px}
 #rotate p{font-size:18px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.motion{color:var(--sun);white-space:normal;max-width:45vw}
