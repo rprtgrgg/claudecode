@@ -19,23 +19,23 @@
 <section id="home" class="screen">
   <div class="card">
     <h1>Barkada<br><em>Blast</em></h1>
-    <p class="tag">Zombies come for your place. Your friends are the squad.</p>
-    <p class="small">Game</p>
+    <p class="tag">Laser tag through your phone camera. Your friends are the targets.</p>
+    <div id="modes"><p class="small">Game</p>
     <div class="row modes">
       <button id="modeShrine" class="mode on">Protect the shrine<small>Hold off zombies until the timer ends</small></button>
       <button id="modePortal" class="mode">Step portal<small>Walk steps to open the escape portal</small></button>
-    </div>
+    </div></div>
     <label for="name">Player name</label>
     <input id="name" maxlength="16" autocomplete="off" placeholder="Test Player 1">
     <div class="row">
-      <button id="solo" class="big">Play solo</button>
-      <button id="host" class="big alt">Start a squad</button>
+      <button id="host" class="big">Start a duel</button>
+      <button id="solo" class="big alt">Practice</button>
     </div>
     <div class="row join">
       <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="CODE" aria-label="Room code">
-      <button id="join" class="big ghost">Join squad</button>
+      <button id="join" class="big ghost">Join duel</button>
     </div>
-    <p class="hint">Allow the camera, motion and location when asked. Play in landscape. <span id="ver"></span></p>
+    <p class="hint">Play with a friend in the same place: point your camera at them and fire. Practice lets you tag anyone in view. Allow the camera when asked, and play in landscape. <span id="ver"></span></p>
     <p id="homeErr" class="err" hidden></p>
   </div>
 </section>
@@ -43,7 +43,7 @@
 <!-- Lobby -->
 <section id="lobby" class="screen" hidden>
   <div class="card">
-    <p class="small">Squad room code</p>
+    <p class="small">Room code</p>
     <div id="roomCode" class="code">----</div>
     <p id="netStatus" class="small">Connecting…</p>
     <ul id="lobbyList" class="plist"></ul>
@@ -57,6 +57,7 @@
 <section id="hud" hidden>
   <div id="vignette"></div>
   <div id="arrows"></div>
+  <div id="people"></div>
   <div id="cross"><i></i><i></i><i></i><i></i><b id="hitmark"></b></div>
   <div class="tl">
     <button id="pause" class="icon" aria-label="Pause">II</button>
@@ -78,7 +79,7 @@
     <button id="nade" class="pad small">GREN<br><span id="nadeNum">2</span></button>
   </div>
   <div class="br">
-    <div class="ammo"><span id="ammo">30</span><small>/30</small></div>
+    <div class="ammo"><span id="ammo">12</span><small>/12</small><b id="reloadNote" hidden>Reloading</b></div>
     <button id="reload" class="pad small" aria-label="Reload">↻</button>
     <button id="fire" class="pad fire">FIRE</button>
   </div>

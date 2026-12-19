@@ -100,3 +100,10 @@ button:active{transform:scale(.97)}
 #shrineBar{height:100%;width:100%;background:linear-gradient(90deg,#7ffcff,var(--teal));transition:width .2s}
 #shrineBar.low{background:linear-gradient(90deg,var(--pink),#ff8a3d)}
 .arrow.shrine{border-bottom-color:var(--teal);filter:drop-shadow(0 0 4px rgba(47,243,224,.9))}
+#people{position:absolute;inset:0}
+.person{position:absolute;border:2px solid rgba(255,255,255,.65);border-radius:8px;box-shadow:0 0 6px rgba(0,0,0,.5)}
+.person.lock{border-color:var(--pink);box-shadow:0 0 14px var(--pink)}
+#cross.lock i{background:var(--pink)}
+#reloadNote{display:block;font:700 12px "Chakra Petch",sans-serif;color:var(--sun);text-align:right}
+.pad{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.br,.bl{z-index:2}

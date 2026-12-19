@@ -1,15 +1,17 @@
 // Barkada Blast - the phone side: camera, motion sensors, 3D drawing, buttons, sound.
 import * as THREE from 'three';
-import { CFG, makeCode, cleanCode } from './core.js?v=11';
-import { Session } from './session.js?v=11';
-import { loopback, relay } from './net.js?v=11';
-import { estimateShift, YawJudge } from './flow.js?v=11';
+import { CFG, makeCode, cleanCode } from './core.js?v=12';
+import { Session } from './session.js?v=12';
+import { loopback, relay } from './net.js?v=12';
+import { estimateShift, YawJudge } from './flow.js?v=12';
+import { DUEL, DuelSession } from './duel.js?v=12';
+import { loadDetector, videoToScreen, underCrosshair } from './detect.js?v=12';
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const VERSION = 11;
+const VERSION = 12;
 document.getElementById('ver').textContent = `Version ${VERSION}`;
 const pid = Math.random().toString(36).slice(2, 10);
 let session = null, transport = null, mode = 'solo', roomCode = '';
@@ -40,9 +42,11 @@ const playerName = () => {
   return n;
 };
 $('code').addEventListener('input', (e) => { e.target.value = cleanCode(e.target.value); });
-let gameMode = 'shrine';
-try { gameMode = localStorage.getItem('bb_mode') === 'portal' ? 'portal' : 'shrine'; } catch {}
-const showMode = () => { $('modeShrine').classList.toggle('on', gameMode === 'shrine'); $('modePortal').classList.toggle('on', gameMode === 'portal'); };
+const zombiesOn = /[?&]zombies/.test(location.search);
+if (!zombiesOn) $('modes').hidden = true;
+let gameMode = zombiesOn ? 'shrine' : 'duel';
+if (zombiesOn) try { gameMode = localStorage.getItem('bb_mode') === 'portal' ? 'portal' : 'shrine'; } catch {}
+const showMode = () => { if (!zombiesOn) return; $('modeShrine').classList.toggle('on', gameMode === 'shrine'); $('modePortal').classList.toggle('on', gameMode === 'portal'); };
 $('modeShrine').onclick = () => { gameMode = 'shrine'; showMode(); try { localStorage.setItem('bb_mode', gameMode); } catch {} };
 $('modePortal').onclick = () => { gameMode = 'portal'; showMode(); try { localStorage.setItem('bb_mode', gameMode); } catch {} };
 showMode();
@@ -81,7 +85,8 @@ async function begin(m, code) {
     ['solo', 'host', 'join'].forEach((id) => ($(id).disabled = false));
     return homeError('Could not reach the game server. Check your internet and try again.');
   }
-  session = new Session({ pid, name, host: m !== 'join', solo: m === 'solo', transport, clock, mode: gameMode });
+  if (zombiesOn) session = new Session({ pid, name, host: m !== 'join', solo: m === 'solo', transport, clock, mode: gameMode });
+  else { session = new DuelSession({ pid, name, host: m !== 'join', practice: m === 'solo', transport, clock }); startDetector(); }
   startLoop();
   if (m === 'solo') { show('home', false); session.startMatch(); enterGame(); }
   else renderLobby();
@@ -97,7 +102,13 @@ function renderLobby() {
   const team = session.team();
   $('lobbyList').innerHTML = team.map((p) => `<li class="${p.pid === pid ? 'me' : ''}"><span>${esc(p.name)}</span><span>${p.pid === pid ? 'you' : 'ready'}</span></li>`).join('');
   show('startMatch', mode === 'host');
-  show('waitHost', mode === 'join');
+  show('waitHost', mode === 'join' || (session.kind === 'duel' && team.length < 2));
+  if (session.kind === 'duel') {
+    $('startMatch').disabled = !session.canStart();
+    $('startMatch').textContent = session.canStart() ? 'Start duel' : 'Start duel (waiting for your friend)';
+    $('waitHost').textContent = mode === 'join' ? (session.synced ? 'Joined. Waiting for your friend to start…' : 'Looking for the duel… check the code.') : 'Ask your friend to type this code and tap Join duel.';
+    return;
+  }
   if (mode === 'join' && !session.synced) $('waitHost').textContent = 'Looking for the host… check the code.';
   else $('waitHost').textContent = 'Waiting for the host to start…';
   $('startMatch').textContent = team.length > 1 ? `Start match (${team.length} players)` : 'Start match (just you so far)';
@@ -107,6 +118,9 @@ $('leave').onclick = () => location.reload();
 
 function enterGame() {
   show('lobby', false); show('home', false); show('hud');
+  const duel = !!session?.kind;
+  show('aim', !duel); show('nade', !duel); show('shrineBox', false);
+  $('goalBar').parentElement.hidden = duel;
   checkRotate();
 }
 
@@ -586,11 +600,36 @@ const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch {} };
 
 // ---------- Buttons ----------
 let firing = false, aiming = false;
+// Buttons you hold. Works with several fingers at once (aim with one, fire with another), and a press is never
+// lost: FIRE shoots the moment the finger lands, then keeps shooting while held.
 const hold = (el, on, off) => {
-  el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture?.(e.pointerId); el.classList.add('on'); on(); });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, () => { el.classList.remove('on'); off(); });
+  const fingers = new Set();
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    fingers.add(e.pointerId);
+    try { el.setPointerCapture(e.pointerId); } catch {}
+    el.classList.add('on');
+    on();
+  });
+  const lift = (e) => {
+    if (!fingers.delete(e.pointerId)) return;
+    if (!fingers.size) { el.classList.remove('on'); off(); }
+  };
+  for (const ev of ['pointerup', 'pointercancel']) el.addEventListener(ev, lift);
+  el.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false }); // no long-press menu, zoom or scroll
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
 };
-hold($('fire'), () => { firing = true; unlockAudio(); }, () => { firing = false; });
+let fireTapAt = 0;
+hold($('fire'), () => { firing = true; unlockAudio(); fireTapAt = pullTrigger() ? 0 : performance.now(); }, () => { firing = false; });
+// One trigger pull. Returns true when there's no point retrying (shot fired, reloading, empty or not in a game).
+function pullTrigger() {
+  if (!session || $('hud').hidden || paused) return true;
+  if (session.kind) return duelFire();
+  const before = session.ammo;
+  tryFire();
+  return session.ammo !== before || session.reloading() || !session.canShoot();
+}
+document.addEventListener('contextmenu', (e) => { if (!$('hud').hidden) e.preventDefault(); });
 hold($('aim'), () => { aiming = true; }, () => { aiming = false; });
 $('reload').onclick = () => { if (session?.reload()) sfx.reload(); };
 $('nade').onclick = () => throwGrenade();
@@ -835,6 +874,139 @@ function finish(result, why) {
   show('end');
 }
 
+// ---------- Duel and Practice ----------
+let detector = null, detStatus = 'off', boxes = [], boxesAt = 0, lockIdx = -1, detBusy = false, lastDetAt = 0;
+function startDetector() {
+  if (detector || detStatus === 'loading') return;
+  loadDetector(new URL('models/efficientdet_lite0.tflite', location.href).href, (st) => { detStatus = st; })
+    .then((d) => { detector = d; })
+    .catch((e) => { detStatus = 'failed'; report(e); });
+}
+const peoplePool = [];
+function detectPeople(now) {
+  const W = window.innerWidth, H = window.innerHeight;
+  if (detector && !detBusy && now - lastDetAt > 110 && video.readyState >= 2 && video.videoWidth) {
+    lastDetAt = now;
+    detBusy = true;
+    try {
+      const found = detector.find(video, now);
+      boxes = found.map((b) => videoToScreen(b, video.videoWidth, video.videoHeight, W, H));
+      boxesAt = now;
+    } catch (e) { report(e); }
+    detBusy = false;
+  }
+  if (window.__fakePeople) { boxes = window.__fakePeople; boxesAt = now; } // used by the automated tests only
+  if (now - boxesAt > 600) boxes = [];
+  lockIdx = underCrosshair(boxes, W, H);
+  for (let i = 0; i < 4; i++) {
+    let el = peoplePool[i];
+    if (!el) { el = document.createElement('div'); el.className = 'person'; $('people').appendChild(el); peoplePool[i] = el; }
+    const b = boxes[i];
+    if (!b) { el.style.display = 'none'; continue; }
+    el.style.display = 'block';
+    el.style.left = `${b.x}px`; el.style.top = `${b.y}px`; el.style.width = `${b.w}px`; el.style.height = `${b.h}px`;
+    el.classList.toggle('lock', i === lockIdx);
+  }
+  $('cross').classList.toggle('lock', lockIdx >= 0);
+}
+
+let lastClick = 0;
+function duelFire() {
+  const onPerson = lockIdx >= 0;
+  const r = session.fire(onPerson);
+  if (!r.shot) {
+    if ((r.why === 'reloading' || r.why === 'empty') && performance.now() - lastClick > 250) { lastClick = performance.now(); sfx.empty(); buzz(20); }
+    if (r.why === 'empty') sfx.reload();
+    return r.why !== 'cooldown';
+  }
+  sfx.shot();
+  buzz(12);
+  recoil = 1;
+  muzzle.visible = true; muzzleGlow.visible = true;
+  setTimeout(() => { muzzle.visible = false; muzzleGlow.visible = false; }, 55);
+  camera.updateMatrixWorld();
+  const from = muzzle.getWorldPosition(tmp).clone();
+  const to = new THREE.Vector3(0, 0, -8).applyQuaternion(camera.quaternion);
+  tracer(from, to);
+  if (r.tagged) hitMark(false);
+  if (session.ammo === 0) sfx.reload();
+  return true;
+}
+
+function duelEvents(evs) {
+  for (const e of evs) {
+    switch (e.type) {
+      case 'countdown': enterGame(); break;
+      case 'joined': case 'player': if (session.state === 'lobby') renderLobby(); break;
+      case 'full':
+        show('lobby', false); show('home');
+        ['solo', 'host', 'join'].forEach((id) => ($(id).disabled = false));
+        homeError('That duel already has two players. Ask for a new code, or start your own duel.');
+        break;
+      case 'fight': banner('Fight!', session.practice ? 'Point at a person and fire' : `First to ${DUEL.hitsToWin} hits wins`, 1800); sfx.wave(); break;
+      case 'hurt': {
+        sfx.hurt(); buzz([120, 60, 120]);
+        const v = $('vignette'); v.classList.add('on'); setTimeout(() => v.classList.remove('on'), 220);
+        banner(`Hit by ${e.by}`, '', 900);
+        break;
+      }
+      case 'confirmed': sfx.hit(); hitMark(true); if (!session.practice) banner('Hit!', '', 500); break;
+      case 'end': finishDuel(e.result); break;
+    }
+  }
+}
+
+let lastDuelHud = '';
+function duelHud() {
+  const s = session, t = s.now();
+  if (s.state === 'countdown') banner(String(Math.max(1, Math.ceil((s.startAt - t) / 1000))), s.practice ? 'Practice' : 'Get ready', 300);
+  if (bannerUntil === Infinity) bannerUntil = 0;
+  if (performance.now() > bannerUntil) $('banner').innerHTML = '';
+  const rival = s.rival();
+  const note = detStatus === 'ready' ? (s.practice && !boxes.length ? 'Point the camera at a person' : '')
+    : detStatus === 'failed' ? 'The person finder could not load. Check your internet and reopen the game.'
+    : 'Loading the person finder…';
+  const key = [s.me.hp, s.ammo, s.reloading(), s.me.hits, Math.ceil(s.timeLeft() / 1000), rival?.hits, rival?.hp, rival?.name, note].join('|');
+  if (key === lastDuelHud) return;
+  lastDuelHud = key;
+  $('hpBar').style.width = `${s.me.hp}%`;
+  $('hpBar').classList.toggle('low', s.me.hp <= 30);
+  $('hpNum').textContent = s.me.hp;
+  $('ammo').textContent = s.reloading() ? '…' : s.ammo;
+  $('ammo').nextElementSibling.textContent = `/${DUEL.mag}`;
+  $('ammo').parentElement.classList.toggle('low', s.ammo <= 3);
+  $('reloadNote').hidden = !s.reloading();
+  $('score').textContent = s.me.hits;
+  $('waveInfo').textContent = s.practice ? 'Practice' : rival ? `You ${s.me.hits} : ${rival.hits} ${rival.name}` : 'Duel';
+  $('clock').textContent = s.practice ? `${s.me.hits} tags` : fmt(s.timeLeft());
+  $('motion').textContent = note;
+  $('squad').innerHTML = rival ? `<li><span>${esc(rival.name)}</span><span>${rival.hp} hp</span></li>` : '';
+}
+
+function duelStep(now, dt) {
+  duelEvents(session.update());
+  if ($('hud').hidden) return;
+  detectPeople(now);
+  if ((firing || (fireTapAt && performance.now() - fireTapAt < 400)) && !paused && pullTrigger() && !firing) fireTapAt = 0;
+  recoil = Math.max(0, recoil - dt * 9);
+  blaster.position.set(blasterRest.x, blasterRest.y + Math.sin(now / 400) * 0.004, blasterRest.z + recoil * 0.06);
+  camera.fov += ((aiming ? baseFov * 0.6 : baseFov) - camera.fov) * 0.25;
+  camera.updateProjectionMatrix();
+  $('cross').classList.toggle('aim', aiming);
+  camera.updateMatrixWorld();
+  duelHud();
+}
+
+function finishDuel(result) {
+  firing = false;
+  show('hud', false); show('rotate', false);
+  const s = session, rival = s.rival();
+  $('endTitle').textContent = result === 'won' ? 'You win!' : result === 'draw' ? 'It’s a draw' : 'You lost';
+  $('endSub').textContent = rival ? `You hit ${rival.name} ${s.me.hits} times, and they hit you ${rival.hits} times.` : '';
+  $('endList').innerHTML = s.team().sort((a, b) => b.hits - a.hits).map((p) => `<li class="${p.pid === pid ? 'me' : ''}"><span>${esc(p.name)}</span><span>${p.hits} hits</span></li>`).join('');
+  show('end');
+}
+
 // ---------- Main loop ----------
 let last = performance.now();
 function startLoop() {
@@ -857,14 +1029,16 @@ setInterval(() => {
 function step(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (session && !(paused && mode === 'solo')) {
+  if (session && session.kind && !(paused && mode === 'solo')) {
+    duelStep(now, dt);
+  } else if (session && !(paused && mode === 'solo')) {
     handleEvents(session.update());
     if (!$('hud').hidden) {
       updateCamera(now);
       camera.fov += ((aiming ? baseFov * 0.6 : baseFov) - camera.fov) * 0.25;
       camera.updateProjectionMatrix();
       $('cross').classList.toggle('aim', aiming);
-      if (firing && !paused) tryFire();
+      if ((firing || (fireTapAt && performance.now() - fireTapAt < 400)) && !paused && pullTrigger() && !firing) fireTapAt = 0;
       syncEnemies(now);
       recoil = Math.max(0, recoil - dt * 9);
       blaster.position.set(blasterRest.x, blasterRest.y + (aiming ? 0.04 : 0) + Math.sin(now / 400) * 0.004, blasterRest.z + recoil * 0.05);
