@@ -153,6 +153,15 @@ export function Inspector({ project, manifest, selected, busy, onSettings, onSty
           </select>
         </label>
         <label className="field">
+          <span>Sound effects (whooshes on cuts and zooms, pops on pop-ups)</span>
+          <select value={s.sfx ?? "auto"} onChange={(e) => onSettings({ sfx: e.target.value as "auto" | "subtle" | "punchy" | "off" })}>
+            <option value="auto">Auto (by style)</option>
+            <option value="subtle">Subtle</option>
+            <option value="punchy">Punchy</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+        <label className="field">
           <span>Cut pauses and "um"s inside speech</span>
           <select value={s.tightenSpeech ?? "tight"} onChange={(e) => onSettings({ tightenSpeech: e.target.value as TightenMode })}>
             <option value="off">Off</option>

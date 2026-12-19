@@ -63,6 +63,11 @@ timeline before export.
   - *Bold* (Upbeat, Vlog, default): title that pops in on a gold box, sliding name/step labels,
     numbers and strong words that pop up on a star burst, bouncy upper-case captions, a "Thanks for
     watching" end card.
+  - *Sound effects* (`sfx.py`): whooshes into punch-ins and new shots, pops on pop-up words and
+    labels, a hit under the title and a riser into the end card, all made by the app's own code
+    (no sound files) and mixed under the voice. Auto / subtle / punchy / off.
+  - *Speech model ships with the app*: `scripts/fetch_whisper.py` puts Whisper "base" into
+    `assets/models/` at build time, so captions work offline from the first run.
   - *Explainer* (Explainer style; `explainer.py`), modelled on dark animated explainer reels: the
     clip plays on a rounded card floating over a near-black canvas with a dot grid and stacked
     cards behind it, tilted and slowly drifting with a soft shadow, sliding in again on every new
@@ -89,6 +94,7 @@ clips the auto-edit chooses.
 
 | Style | Pacing (clip length) | Cuts | Picks | Look | Music | Transition |
 |---|---|---|---|---|---|---|
+| Talking head (default) | 1–10 s, 9:16 | free | hook first, clearest takes, no pauses or "um"s | Natural, face kept in frame | chill, very low | hard cuts, whooshes and pops |
 | Cinematic | 2.5–7 s | on the bar | visuals, one per shot | Teal & Orange | cinematic | 0.8 s dissolve, fade ends |
 | Storytelling | 2–15 s | free | complete thoughts, in order | Natural | calm, low | 0.35 s dissolve |
 | Upbeat | 0.8–3 s | every beat | energy, best moment first | Punchy | upbeat, loud | hard cuts |

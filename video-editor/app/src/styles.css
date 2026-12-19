@@ -235,4 +235,4 @@ blockquote { margin: 6px 0 0; padding: 6px 10px; border-left: 2px solid var(--ac
 @keyframes ex-in { from { transform: translate(10%, -50%); opacity: 0; } to { transform: translate(-50%, -50%); opacity: 1; } }
 .ex-gfx:not(.vertical) .ex-caption { font-size: calc(var(--u) * 6.2); }
 .ex-check div span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.vertical.gfx-bold .gfx-title { top: 13cqh; } .vertical .gfx-pop { top: 63cqh; }
+.vertical.gfx-bold .gfx-title { top: 13cqh; } .vertical .gfx-pop { top: 15cqh; } .vertical.gfx-bold .gfx-pop span { font-size: 4.2cqh; padding: 4.5cqh; }

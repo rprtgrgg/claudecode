@@ -84,6 +84,7 @@ export interface Settings {
   titleColor?: string; // film titles, "#RRGGBB"
   graphics?: GraphicsLook; // motion graphics: auto = by style
   framing?: "auto" | "fit" | "fill"; // other-shaped clips: crop around the face / blurred fill, or bars
+  sfx?: "auto" | "subtle" | "punchy" | "off"; // whooshes on cuts and zooms, pops on pop-ups, risers
   endCard?: boolean;
   endText?: string; // empty = "Thanks for watching" (film: the title)
   letterbox?: boolean; // 2.39:1 bars
@@ -227,6 +228,7 @@ export const DEFAULT_SETTINGS: Settings = {
   titleColor: "",
   graphics: "auto",
   framing: "auto",
+  sfx: "auto",
   endCard: true,
   endText: "",
   letterbox: false,

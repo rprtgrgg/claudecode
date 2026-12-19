@@ -62,6 +62,8 @@ DEFAULT_SETTINGS = {
     # auto = cropped around the face to fill the frame, or shown whole over a blurred copy
     # when there is no face; fill = always crop; fit = whole picture with black bars.
     "framing": "auto",
+    # Sound effects (sfx.py): auto = by style, subtle, punchy or off.
+    "sfx": "auto",
     "endCard": True,
     "endText": "",  # empty: "Thanks for watching" (film: the title)
     "letterbox": False,  # 2.39:1 bars (film look)

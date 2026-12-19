@@ -19,7 +19,7 @@ import tempfile
 
 import math
 
-from . import graphics, assets, captions, events, explainer, ffmpeg, styles
+from . import graphics, assets, captions, events, explainer, ffmpeg, sfx, styles
 
 AUDIO_FMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
@@ -250,11 +250,20 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
         if settings.get("ducking", True):
             graph.append("[acat]asplit=2[voice][key]")
             graph.append("[mus][key]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350[ducked]")
-            graph.append("[voice][ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]")
+            graph.append("[voice][ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[amix]")
         else:
-            graph.append("[acat][mus]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]")
+            graph.append("[acat][mus]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[amix]")
     else:
-        graph.append("[acat]anull[aout]")
+        graph.append("[acat]anull[amix]")
+    # Sound effects (whooshes, pops, risers) under the voice, made by sfx.py as one track.
+    effects = sfx.write(project, total, captions.title_text(project), os.path.join(workdir, "sfx.wav")) if workdir else []
+    if effects:
+        s_in = inputs.count("-i")
+        inputs += ["-i", os.path.join(workdir, "sfx.wav")]
+        graph.append(f"[{s_in}:a]{AUDIO_FMT},atrim=duration={total:.4f}[fx]")
+        graph.append("[amix][fx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]")
+    else:
+        graph.append("[amix]alimiter=limit=0.95[aout]")
 
     # Picture: colour, then (explainer look) the floating card over the dark canvas, then fades,
     # grain, letterbox, captions and motion graphics.

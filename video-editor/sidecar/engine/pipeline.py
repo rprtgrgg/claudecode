@@ -15,7 +15,7 @@ import time
 
 import numpy as np
 
-from . import assets, captions, explainer, graphics, visual, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, silence, styles, timeline, transcribe, zoom
+from . import assets, captions, explainer, graphics, visual, beats, paths, candidates, events, ffmpeg, picker, project as project_mod, scenes, sfx, silence, styles, timeline, transcribe, zoom
 
 LEVELS_FPS = 30.0
 
@@ -377,6 +377,18 @@ def summarize(project: dict, clips: list[dict], picked: dict, all_candidates: li
         out.append("No title: the file names don't give one. Type a title under Motion graphics, Title.")
     if music.get("name"):
         out.append(f"Music: {music['name']}" + (", cuts on the beat." if counts["beatSync"] else "."))
+    fx = sfx.counts(sfx.plan(project, length, title))
+    if fx:
+        bits = []
+        if fx.get("whoosh"):
+            bits.append(_n(fx["whoosh"], "whoosh on a cut or zoom", "whooshes on cuts and zooms"))
+        if fx.get("pop"):
+            bits.append(_n(fx["pop"], "pop on a pop-up or label", "pops on pop-ups and labels"))
+        if fx.get("hit"):
+            bits.append("a hit under the title")
+        if fx.get("riser"):
+            bits.append("a riser into the end card")
+        out.append("Sound effects: " + ", ".join(bits) + ", mixed under the voice.")
     if counts["levelled"]:
         out.append("Sound levelled on export.")
     if failed:

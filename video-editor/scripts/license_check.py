@@ -274,6 +274,12 @@ def main() -> int:
             "You may replace the bundled ffmpeg/ffprobe executables with your own build.", "",
         ]
         lines += [f"- {n}: {info}" for n, _, info in ff] + [""]
+        lines += [
+            "## Speech model", "",
+            "Captions use OpenAI Whisper (\"base\"), converted for CTranslate2 by Systran",
+            "(https://huggingface.co/Systran/faster-whisper-base). MIT licence. Sound effects are",
+            "made by the app's own code; no third-party sound files are included.", "",
+        ]
         for section, pkgs in sections.items():
             lines += [f"## {section}", "", "| Package | Version | Licence |", "|---|---|---|"]
             lines += [f"| {n} | {v} | {lic} |" for n, v, lic in pkgs] + [""]

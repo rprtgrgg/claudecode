@@ -49,6 +49,11 @@ export default function App() {
       try {
         const m = await engine<Manifest>(["assets"]);
         setManifest(m);
+        // New projects start in the Talking head style (the app's main use); any style can be picked.
+        const head = m.styles.find((x) => x.id === "headshot");
+        if (head) {
+          setProject((p) => (p.sources.length || p.settings.stylePreset ? p : { ...p, settings: { ...p.settings, ...styleSettings(m, head) } }));
+        }
         await b.allowMedia(m.music.map((t) => t.path));
       } catch (e) {
         notify("error", `Could not start the engine: ${(e as Error).message}`);

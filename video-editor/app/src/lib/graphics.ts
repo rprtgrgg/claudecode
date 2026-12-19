@@ -5,7 +5,7 @@ import type { GraphicItem, Project, Settings } from "./types";
 export type Template = "film" | "clean" | "bold" | "explainer";
 export const END_LEN = 2.6;
 const BY_STYLE: Record<string, Template> = {
-  cinematic: "film", travel: "film", storytelling: "clean", tutorial: "clean", upbeat: "bold", vlog: "bold", explainer: "explainer",
+  cinematic: "film", travel: "film", storytelling: "clean", tutorial: "clean", upbeat: "bold", vlog: "bold", headshot: "bold", explainer: "explainer",
 };
 
 export function templateFor(s: Settings): Template | null {

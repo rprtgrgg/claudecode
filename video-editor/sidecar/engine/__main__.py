@@ -34,6 +34,8 @@ def cmd_doctor(_args) -> dict:
     report["autoEditor"] = os.environ.get("AIVE_AUTO_EDITOR") or None
     from . import zoom
     report["faceFinder"] = zoom.face_detector() is not None
+    from . import transcribe
+    report["speechModels"] = [m for m in ("tiny", "base", "small", "medium") if transcribe.local_model(m)]
     excluded = {}
     for mod in ("soxr", "soundfile", "av"):
         try:

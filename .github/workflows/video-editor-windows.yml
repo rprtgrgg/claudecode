@@ -88,6 +88,9 @@ jobs:
       - name: LGPL FFmpeg
         run: sidecar/.venv/Scripts/python scripts/fetch_ffmpeg.py
 
+      - name: Speech model for captions (shipped inside the app, no download on first use)
+        run: sidecar/.venv/Scripts/python scripts/fetch_whisper.py base
+
       - name: Smoke-test the built engine (synthetic test footage, offline, \\?\ assets path)
         run: |
           B=app/src-tauri/binaries

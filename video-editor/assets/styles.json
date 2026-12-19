@@ -1,7 +1,45 @@
 {
-  "_readme": "Style presets. 'settings' is merged into the project's settings when a user picks the style (they can change any of it afterwards). 'musicMood' picks the first music track tagged with that mood. 'picking' guides which clips the auto-edit chooses: 'brief' goes to Claude; the weights, 'maxPerShot' and 'order' drive the offline picker. Transition types: cut, dissolve, fadeblack, fadewhite, slideleft, wipeleft, smoothleft. Polish: 'tightenSpeech' (off|natural|tight) cuts pauses and filler words inside speech; 'zoom' (off|subtle|punchy) adds punch-ins on jump cuts and slow push-ins; 'captions' burns in word-by-word captions. Motion graphics: 'graphics' (auto|off|film|clean|bold|explainer) picks the title, label, pop-up and end-card designs; 'letterbox' and 'grain' give the film look; 'titleColor' tints film titles.",
+  "_readme": "Style presets. 'settings' is merged into the project's settings when a user picks the style (they can change any of it afterwards). 'musicMood' picks the first music track tagged with that mood. 'picking' guides which clips the auto-edit chooses: 'brief' goes to Claude; the weights, 'maxPerShot' and 'order' drive the offline picker. Transition types: cut, dissolve, fadeblack, fadewhite, slideleft, wipeleft, smoothleft. Polish: 'tightenSpeech' (off|natural|tight) cuts pauses and filler words inside speech; 'zoom' (off|subtle|punchy) adds punch-ins on jump cuts and slow push-ins; 'captions' burns in word-by-word captions. Motion graphics: 'graphics' (auto|off|film|clean|bold|explainer) picks the title, label, pop-up and end-card designs; 'letterbox' and 'grain' give the film look; 'titleColor' tints film titles. Sound effects: 'sfx' (auto|off|subtle|punchy) adds whooshes on cuts and zooms, pops on pop-ups and labels, a hit under the title and a riser into the end card.",
   "version": 1,
   "styles": [
+    {
+      "id": "headshot",
+      "name": "Talking head",
+      "tagline": "Short-form, captions, motion graphics",
+      "description": "Made for someone talking to camera: every pause and \"um\" cut, bold word-by-word captions below the face, your name as a lower third, key words popping up, punch-ins on key lines, whooshes and pops under the voice and quiet music. Vertical (9:16), face kept in frame.",
+      "musicMood": "chill",
+      "settings": {
+        "width": 1080,
+        "height": 1920,
+        "colorPreset": "natural",
+        "musicVolume": 0.12,
+        "ducking": true,
+        "beatSync": false,
+        "beatEvery": 1,
+        "minClip": 1,
+        "maxClip": 10,
+        "silenceMargin": 0.1,
+        "transition": { "type": "cut", "duration": 0 },
+        "fadeEnds": false,
+        "tightenSpeech": "tight",
+        "zoom": "punchy",
+        "captions": true,
+        "graphics": "bold",
+        "framing": "auto",
+        "sfx": "subtle",
+        "letterbox": false,
+        "grain": false
+      },
+      "picking": {
+        "brief": "Talking-head short. Open on the strongest, most surprising line as a hook. Keep the speaker's clearest takes and complete thoughts in order; cut false starts, repeats, rambling and filler. Tight pacing, no dead air.",
+        "speech": 1.0,
+        "energy": 0.35,
+        "visual": 0.1,
+        "maxPerShot": 8,
+        "order": "chronological",
+        "coldOpen": true
+      }
+    },
     {
       "id": "cinematic",
       "name": "Cinematic",

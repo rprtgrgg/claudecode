@@ -76,23 +76,49 @@ def _load_model(name: str, device: str | None = None):
         from faster_whisper import WhisperModel
     except Exception as exc:  # pragma: no cover - packaging problem
         raise TranscriptionUnavailable(f"faster-whisper is not installed: {exc}") from exc
+    local = local_model(name, models_dir)
     try:
         model = WhisperModel(
-            name,
+            local or name,
             device=device,
             compute_type="int8",
-            download_root=os.path.join(models_dir, "whisper") if models_dir else None,
-            local_files_only=offline,
+            download_root=None if local else (os.path.join(models_dir, "whisper") if models_dir else None),
+            local_files_only=offline or bool(local),
         )
     except Exception as exc:
         if device != "cpu" and _is_gpu_error(exc):
             return _fall_back_to_cpu(name, exc)
+        spare = next((m for m in ("base", "small", "tiny") if m != name and local_model(m, models_dir)), None)
+        if spare and not local:
+            # The chosen size isn't in the app and couldn't be downloaded: use the one that ships.
+            from . import events
+            events.log(f"The '{name}' speech model could not be downloaded, so the built-in '{spare}' model was used.")
+            model = _load_model(spare, device)
+            _model_cache[key] = model
+            return model
         raise TranscriptionUnavailable(
-            f"Could not load the '{name}' speech model ({type(exc).__name__}: {str(exc)[:200]}). "
-            "It downloads on first use; check the internet connection or bundle the model."
+            f"The speech model for captions is missing (looked for '{name}' in the app's models folder and "
+            f"could not download it: {type(exc).__name__}: {str(exc)[:160]}). Reinstall the app, or connect "
+            "to the internet once so it can download, then run Auto-edit again."
         ) from exc
     _model_cache[key] = model
     return model
+
+
+MODEL_FILES = ("model.bin", "config.json", "tokenizer.json")
+
+
+def local_model(name: str, models_dir: str | None = None) -> str | None:
+    """Folder of a speech model that is already on this computer: one the user put in the app's
+    models folder, or the one that ships inside the app (assets/models/whisper-<name>)."""
+    from . import assets
+    for root in (models_dir, os.path.join(assets.assets_dir(), "models")):
+        if not root:
+            continue
+        folder = os.path.join(root, f"whisper-{name}")
+        if all(os.path.isfile(os.path.join(folder, f)) for f in MODEL_FILES):
+            return folder
+    return None
 
 
 def _fall_back_to_cpu(name: str, exc: BaseException):

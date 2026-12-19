@@ -31,12 +31,13 @@ from . import explainer
 
 TEMPLATES = ("film", "clean", "bold", "explainer")
 BY_STYLE = {"cinematic": "film", "travel": "film", "storytelling": "clean", "tutorial": "clean",
-            "upbeat": "bold", "vlog": "bold", "explainer": "explainer"}
+            "upbeat": "bold", "vlog": "bold", "headshot": "bold", "explainer": "explainer"}
 
 TITLE_START = 0.15
 END_LEN = 2.6
 LOWER_LEN = 3.2
 POP_LEN = 0.95
+KEYWORD_GAP = 6.0  # bold look: a key word pops up when nothing else has for this long
 MIN_POP_GAP = {"bold": 4.0, "clean": 8.0}
 LOWER_GAP = 0.4  # seconds between one label going and the next arriving
 MIN_LOWER = 1.6  # shortest time a label stays up
@@ -145,13 +146,12 @@ def plan(project: dict, template: str | None = None) -> list[dict]:
                 caps.append(c)
             else:
                 break
-        if caps and len(caps) <= 3:
-            name, sub = " ".join(caps), _phrase([{"word": w} for w in rest[len(caps):] if w.lower() not in FILLERS], 6)
-        else:
-            name, sub = _phrase([{"word": w} for w in rest if w.lower() not in FILLERS], 6), ""
+        if not caps or len(caps) > 3:
+            continue  # "this is another frame..." is not someone saying their name
+        name, sub = " ".join(caps), _phrase([{"word": w} for w in rest[len(caps):] if w.lower() not in FILLERS], 6)
         if 2 <= len(name) <= 48:
             add("lower", sent[min(idx, len(sent) - 1)], LOWER_LEN, text=name, sub=sub.strip(" ,."))
-        break
+            break
 
     # Step labels: sentences that start "Step 2 ...", "First, ...", "Tip: ..." become
     # "Step 2" with the rest of the sentence underneath.
@@ -193,6 +193,25 @@ def plan(project: dict, template: str | None = None) -> list[dict]:
             continue
         add("pop", w, POP_LEN, text=text)
         last = w["start"]
+    if template == "bold":
+        # Short-form look: when nothing has popped up for a while, the strongest key word of
+        # that stretch pops up (a long, uncommon word: "EPISTEMOLOGY", "BREAKTHROUGH").
+        from .explainer import _word_score
+        taken = sorted(it["t"] for it in items)
+        for i, w in enumerate(words):
+            t = w["start"]
+            if t < 3.0 or t > total - END_LEN - 0.5 or _word_score(w["word"]) < 1.25:
+                continue
+            if any(abs(t - x) < KEYWORD_GAP for x in taken):
+                continue
+            if any(it["type"] == "lower" and it["t"] - 0.3 <= t <= it["t"] + it["dur"] for it in items):
+                continue
+            # The best word within the next 2 seconds, so the pick is not just the first one.
+            window = [(j, v) for j, v in enumerate(words[i:i + 8], i) if v["start"] - t <= 2.0]
+            j, best = max(window, key=lambda jv: _word_score(jv[1]["word"]))
+            add("pop", best, POP_LEN, text=_clean(best["word"]).strip("-'’").upper())
+            taken.append(best["start"])
+            taken.sort()
     items.sort(key=lambda it: it["t"])
     for it in items:
         it.pop("t", None)
@@ -390,14 +409,24 @@ def events(project: dict, width: int, height: int, total: float, title: str) -> 
                     out.append(f"Dialogue: 6,{_ts(a + 0.12)},{_ts(b)},LowerSub,,0,0,0,,"
                                f"{{\\an7\\pos({x:.0f},{y + u * 2:.0f})\\fad(250,250)}}{_esc(it['sub'])}")
         elif it["type"] == "pop":
-            y = height * (0.36 if not vertical else 0.63)  # vertical: below the face
+            # Vertical: small and high (above the eyes), so it never covers the face or mouth.
+            y = height * (0.36 if not vertical else 0.15)
             if template == "bold":
-                r = max(u * 11, u * (4 + 3.6 * len(it["text"])))
+                if vertical:
+                    from .explainer import EM, text_width
+                    fs = u * 7.5
+                    tw = text_width(it["text"], fs * EM, bold=True)
+                    k = min(1.0, width * 0.62 / max(tw, 1))  # long words shrink to fit
+                    r = min(u * 28, max(u * 12, tw * k * 0.7))
+                    scale = int(round(75 * k))
+                else:
+                    r, scale = max(u * 11, u * (4 + 3.6 * len(it["text"]))), 100
                 out.append(f"Dialogue: 7,{_ts(a)},{_ts(b)},Shape,,0,0,0,,"
                            f"{{\\an5\\pos({cx:.0f},{y:.0f})\\bord0\\shad0\\alpha&H20&\\fscx0\\fscy0"
                            f"\\t(0,160,\\fscx112\\fscy112)\\t(160,260,\\fscx100\\fscy100)\\t(0,{int((b - a) * 1000)},\\frz25)\\fad(0,200)\\p1}}{_star(r)}{{\\p0}}")
                 out.append(f"Dialogue: 8,{_ts(a)},{_ts(b)},Pop,,0,0,0,,"
-                           f"{{\\an5\\pos({cx:.0f},{y:.0f})\\frz-4\\fscx30\\fscy30\\t(0,150,\\fscx118\\fscy118)\\t(150,240,\\fscx100\\fscy100)\\fad(0,180)}}{_esc(it['text'])}")
+                           f"{{\\an5\\pos({cx:.0f},{y:.0f})\\frz-4\\fscx{scale * 0.3:.0f}\\fscy{scale * 0.3:.0f}"
+                           f"\\t(0,150,\\fscx{scale * 1.18:.0f}\\fscy{scale * 1.18:.0f})\\t(150,240,\\fscx{scale}\\fscy{scale})\\fad(0,180)}}{_esc(it['text'])}")
             else:
                 out.append(f"Dialogue: 7,{_ts(a)},{_ts(b)},PopClean,,0,0,0,,"
                            f"{{\\an5\\move({cx:.0f},{y + u * 2:.0f},{cx:.0f},{y:.0f},0,250)\\fad(180,220)}}{_esc(it['text'])}")

@@ -72,7 +72,9 @@ def main() -> int:
             cmd += ["-f", "lavfi", "-i", f"color=c={c}:s=320x180:r=30:d=3"]
         if a.speech:
             cmd += ["-i", os.path.abspath(a.speech)]
+            # Captions must work with no internet: only the model that ships with the app.
             env["AIVE_MODELS_DIR"] = os.path.join(tmp, "models")
+            env["AIVE_WHISPER_OFFLINE"] = "1"
         else:
             cmd += ["-f", "lavfi", "-i", "sine=f=330:r=48000:d=12"]
         cmd += [
@@ -84,9 +86,11 @@ def main() -> int:
         with open(proj, "w", encoding="utf-8") as f:
             json.dump({"id": "smoke", "name": "Smoke test", "clips": [],
                        "settings": {"targetDuration": 8, "width": 320, "height": 180, "useClaude": False,
-                                    "whisperModel": "tiny", "musicId": music_id, "colorPreset": "warm"},
+                                    "whisperModel": "base", "musicId": music_id, "colorPreset": "warm"},
                        "sources": [{"id": "test-src", "path": clip, "name": "test-footage.mp4"}]}, f)
         doctor = run([a.engine, "doctor"], env) or {}
+        if a.speech and "base" not in (doctor.get("speechModels") or []):
+            sys.exit("the speech model for captions is not inside the app (run scripts/fetch_whisper.py)")
         if not doctor.get("faceFinder"):
             sys.exit("the face finder (used to aim zooms) did not load in the built engine")
         run([a.engine, "autoedit", "--project", proj], env)
