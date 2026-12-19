@@ -1,6 +1,9 @@
-// Barkada Blast - the first-person rifle. An original model built from simple shapes (no brand, no outside files),
-// with recoil, muzzle flash, flying shell casings and a full reload (magazine out, new magazine in, charging handle).
+// Barkada Blast - the first-person rifle, with recoil, muzzle flash, flying shell casings and a full reload
+// (magazine out, new magazine in, charging handle).
+// The detailed rifle is a free model from Quaternius's Ultimate Guns Pack (CC0, public domain: free to use, no credit
+// needed, credited anyway in the README). A simple rifle built from shapes shows until it loads, or if it can't load.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const M = {
   metal: new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.55, roughness: 0.42 }),
@@ -77,6 +80,98 @@ function buildRifle() {
   return { g, mag, charge, muzzle, port, muzzleDev };
 }
 
+
+// ---------- the detailed rifle ----------
+// Splits a mesh's triangles into connected pieces (vertices at the same spot count as joined).
+function pieces(geo) {
+  const pos = geo.attributes.position, idx = geo.index ? geo.index.array : [...Array(pos.count).keys()];
+  const key = new Map(), vid = new Int32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const k = `${pos.getX(i).toFixed(5)},${pos.getY(i).toFixed(5)},${pos.getZ(i).toFixed(5)}`;
+    if (!key.has(k)) key.set(k, key.size);
+    vid[i] = key.get(k);
+  }
+  const par = [...Array(key.size).keys()];
+  const find = (x) => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+  const tris = idx.length / 3;
+  for (let t = 0; t < tris; t++) { const a = find(vid[idx[t * 3]]); par[find(vid[idx[t * 3 + 1]])] = a; par[find(vid[idx[t * 3 + 2]])] = a; }
+  const groups = new Map();
+  for (let t = 0; t < tris; t++) { const r = find(vid[idx[t * 3]]); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(t); }
+  return [...groups.values()];
+}
+// A new geometry from some of a geometry's triangles.
+function subGeo(geo, triList) {
+  const idx = geo.index ? geo.index.array : null, out = new THREE.BufferGeometry();
+  for (const name of Object.keys(geo.attributes)) {
+    const a = geo.attributes[name], n = a.itemSize, arr = new Float32Array(triList.length * 3 * n);
+    let o = 0;
+    for (const t of triList) for (let c = 0; c < 3; c++) { const v = idx ? idx[t * 3 + c] : t * 3 + c; for (let j = 0; j < n; j++) arr[o++] = a.array[v * n + j]; }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, n));
+  }
+  return out;
+}
+const LOOK = [ // how each part of the model is painted
+  [/wood/i, { mul: 1.9, metalness: 0.0, roughness: 0.62 }],
+  [/dark.*metal|black/i, { mul: 2.0, metalness: 0.55, roughness: 0.42 }],
+  [/metal/i, { mul: 2.6, metalness: 0.8, roughness: 0.34 }],
+  [/./, { mul: 2.0, metalness: 0.4, roughness: 0.5 }],
+];
+export function fitRifle(root, envMap = null, length = 0.95) {
+  root.updateMatrixWorld(true);
+  const parts = [];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    geo.rotateY(Math.PI / 2); // the model's barrel points along +X; the game's forward is -Z
+    const src = o.material, look = LOOK.find(([re]) => re.test(src.name || ''))[1];
+    const mat = new THREE.MeshStandardMaterial({ color: src.color.clone().multiplyScalar(look.mul), metalness: look.metalness, roughness: look.roughness, envMap, envMapIntensity: 0.9 });
+    mat.name = src.name;
+    parts.push({ geo, mat });
+  });
+  if (!parts.length) throw new Error('rifle model is empty');
+  const box = new THREE.Box3();
+  for (const p of parts) { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); }
+  const size = box.getSize(new THREE.Vector3()), s = length / size.z;
+  // the bore: the height of the very front (muzzle) of the gun
+  let by = 0, bx = 0, n = 0;
+  for (const p of parts) { const a = p.geo.attributes.position; for (let i = 0; i < a.count; i++) if (a.getZ(i) < box.min.z + size.z * 0.015) { by += a.getY(i); bx += a.getX(i); n++; } }
+  by = n ? by / n : (box.min.y + box.max.y) / 2; bx = n ? bx / n : 0;
+  const m = new THREE.Matrix4().makeScale(s, s, s).premultiply(new THREE.Matrix4().makeTranslation(-bx * s, 0.026 - by * s, 0.31 - box.max.z * s));
+  for (const p of parts) { p.geo.applyMatrix4(m); p.geo.computeBoundingBox(); }
+  // the magazine is the piece that hangs lowest
+  let magPart = null, magTris = null, low = Infinity;
+  for (const p of parts) for (const tl of pieces(p.geo)) {
+    if (tl.length < 30) continue;
+    const g = subGeo(p.geo, tl); g.computeBoundingBox();
+    if (g.boundingBox.min.y < low) { low = g.boundingBox.min.y; magPart = p; magTris = tl; }
+  }
+  const g = new THREE.Group();
+  let mag = new THREE.Group(), magRock = false;
+  for (const p of parts) {
+    if (p === magPart) {
+      const set = new Set(magTris), rest = [];
+      const tris = (p.geo.index ? p.geo.index.count : p.geo.attributes.position.count) / 3;
+      for (let t = 0; t < tris; t++) if (!set.has(t)) rest.push(t);
+      const mg = subGeo(p.geo, magTris); mg.computeBoundingBox();
+      // the magazine turns around its top front corner, the way it rocks out of the gun
+      const pivot = new THREE.Vector3(0, mg.boundingBox.max.y, mg.boundingBox.min.z);
+      mg.translate(-pivot.x, -pivot.y, -pivot.z);
+      mag.position.copy(pivot);
+      mag.userData.home = pivot.clone();
+      mag.add(new THREE.Mesh(mg, p.mat));
+      magRock = true;
+      if (rest.length) g.add(new THREE.Mesh(subGeo(p.geo, rest), p.mat));
+    } else g.add(new THREE.Mesh(p.geo, p.mat));
+  }
+  g.add(mag);
+  const fb = new THREE.Box3().setFromObject(g);
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.026, fb.min.z - 0.01); g.add(muzzle);
+  const magTop = mag.userData.home || new THREE.Vector3(0, 0, -0.1);
+  const port = new THREE.Object3D(); port.position.set(fb.max.x, 0.035, magTop.z + 0.02); g.add(port);
+  const charge = new THREE.Group(); g.add(charge);
+  return { g, mag, charge, muzzle, port, magRock, size: fb.getSize(new THREE.Vector3()) };
+}
+
 // A soft star texture for the muzzle flash, drawn once.
 function flashTexture() {
   const c = document.createElement('canvas');
@@ -95,8 +190,8 @@ function flashTexture() {
 const ease = (t) => t * t * (3 - 2 * t);
 const seg = (k, a, b) => Math.min(1, Math.max(0, (k - a) / (b - a)));
 
-export function createGun(camera) {
-  const r = buildRifle();
+export function createGun(camera, { url = null, renderer = null, onLoad = () => {} } = {}) {
+  let r = buildRifle();
   const rest = new THREE.Vector3(0.15, -0.17, -0.27);
   const holder = new THREE.Group(); // recoil and reload move this
   holder.add(r.g);
@@ -120,9 +215,40 @@ export function createGun(camera) {
   const shells = [];
   const shellGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.022, 8).rotateZ(Math.PI / 2);
   let kick = 0, kickYaw = 0, flashT = 0, chargeKick = 0;
+  let model = 'basic';
+
+  // swap in the detailed rifle when it has loaded
+  const useModel = (scene, env = null) => {
+    const nr = fitRifle(scene, env);
+    holder.remove(r.g);
+    nr.g.rotation.y = 0.06;
+    nr.g.scale.x = 1.5; // a touch wider, so it reads well up close
+    nr.muzzle.add(flash); nr.muzzle.add(light);
+    holder.add(nr.g);
+    rest.set(0.12, -0.12, -0.36);
+    r = nr;
+    model = 'detailed';
+    return nr;
+  };
+  if (url) {
+    (async () => {
+      let env = null;
+      try {
+        if (renderer && renderer.capabilities) {
+          const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
+          env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+        }
+      } catch (e) { console.warn('no reflections for the rifle', e); }
+      const gltf = await new GLTFLoader().loadAsync(url);
+      onLoad(null, useModel(gltf.scene, env));
+    })().catch((e) => { console.warn('rifle model did not load, keeping the simple one', e); onLoad(e); });
+  }
 
   return {
     group: holder,
+    get model() { return model; },
+    get parts() { return r; },
+    useModel,
     set visible(v) { holder.visible = v; },
     fire() {
       kick = 1;
@@ -156,13 +282,14 @@ export function createGun(camera) {
       pz += kick * 0.045;
       if (aiming) { px = 0.0; py = -0.115; }
       // reload: tilt, magazine out, new magazine in, pull the charging handle, back to ready
-      let magY = 0, magVis = true, ch = chargeKick * 0.02;
+      let magY = 0, magRot = 0, magVis = true, ch = chargeKick * 0.02;
       if (k >= 0) {
         const tilt = ease(seg(k, 0, 0.12)) * (1 - ease(seg(k, 0.86, 1)));
-        rz = 0.5 * tilt; rx += -0.25 * tilt; py += 0.03 * tilt; px -= 0.04 * tilt;
-        if (k < 0.34) magY = -0.3 * ease(seg(k, 0.12, 0.32));
+        // roll the gun to show the magazine, muzzle up a little so the stock stays out of view
+        rz = -0.55 * tilt; rx += 0.12 * tilt; py += 0.02 * tilt; px -= 0.05 * tilt; pz -= 0.04 * tilt;
+        if (k < 0.34) { magRot = 0.45 * ease(seg(k, 0.12, 0.2)); magY = -0.3 * ease(seg(k, 0.18, 0.32)); }
         else if (k < 0.42) magVis = false;
-        else magY = -0.3 * (1 - ease(seg(k, 0.42, 0.62)));
+        else { magY = -0.3 * (1 - ease(seg(k, 0.42, 0.55))); magRot = 0.45 * (1 - ease(seg(k, 0.52, 0.6))); }
         if (k > 0.62 && k < 0.7) { rx += 0.08 * Math.sin(seg(k, 0.62, 0.7) * Math.PI); } // seat the magazine with a tap
         const c = seg(k, 0.74, 0.86);
         ch = 0.055 * Math.sin(c * Math.PI);
@@ -170,7 +297,9 @@ export function createGun(camera) {
         for (const [at, name] of [[0.12, 'magOut'], [0.6, 'magIn'], [0.76, 'charge']]) if (this.lastK < at && k >= at) cues.push(name);
       }
       this.lastK = k;
-      r.mag.position.y = magY; r.mag.visible = magVis;
+      const home = r.mag.userData.home;
+      r.mag.position.y = (home ? home.y : 0) + magY; r.mag.visible = magVis;
+      r.mag.rotation.x = r.magRock ? magRot : 0;
       r.charge.position.z = ch;
       holder.position.set(px, py, pz);
       holder.rotation.set(rx, ry, rz);

@@ -8,7 +8,7 @@
 <title>Barkada Blast</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Russo+One&display=swap" rel="stylesheet">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
 <body>
 <video id="cam" autoplay playsinline muted></video>
@@ -61,6 +61,8 @@
   <div id="arrows"></div>
   <div id="people"></div>
   <div id="cross"><i></i><i></i><i></i><i></i><b id="hitmark"></b></div>
+  <div id="partTag"></div>
+  <div id="hitText"></div>
   <div class="tl">
     <button id="pause" class="icon" aria-label="Pause">II</button>
     <div>

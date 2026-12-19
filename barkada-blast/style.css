@@ -121,3 +121,13 @@ button:active{transform:scale(.97)}
 .hitfrom i{position:absolute;left:50%;top:50%;width:140px;height:140px;margin:-70px 0 0 -70px;border-radius:50%;border:5px solid transparent;border-top-color:rgba(255,30,40,.9);transform:rotate(var(--a))}
 @keyframes hitfade{0%{opacity:0;transform:scale(1.25)}12%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.95)}}
 #cam,#gl{transform-origin:center;will-change:transform}
+
+/* body part under the crosshair, and the damage pop when a shot lands */
+#partTag{position:absolute;left:50%;top:calc(50% + 30px);transform:translateX(-50%);font:700 11px/1 system-ui,sans-serif;letter-spacing:.08em;color:#fff;text-shadow:0 0 3px #000,0 0 6px #000;pointer-events:none;opacity:.85}
+#hitText{position:absolute;left:50%;top:calc(50% - 46px);transform:translate(-50%,0);font:900 22px/1 system-ui,sans-serif;letter-spacing:.04em;color:#fff;text-shadow:0 2px 4px #000,0 0 10px rgba(0,0,0,.6);pointer-events:none;white-space:nowrap;opacity:0}
+#hitText.pop{animation:hitpop .9s ease-out forwards}
+@keyframes hitpop{0%{opacity:0;transform:translate(-50%,8px) scale(.7)}12%{opacity:1;transform:translate(-50%,0) scale(1.15)}30%{transform:translate(-50%,-4px) scale(1)}100%{opacity:0;transform:translate(-50%,-22px) scale(1)}}
+.part-head{color:#ff3b3b!important}#hitText.part-head{font-size:28px}
+.part-body{color:#ffd23b!important}
+.part-arm,.part-leg{color:#ffffff!important}
+.part-foot{color:#b8c4cc!important}
