@@ -1,15 +1,16 @@
 // Barkada Blast - Duel and Practice rules (no browser APIs, so they can be tested in Node).
 // Duel: two friends in the same place. A shot counts when the shooter's crosshair is on a person the phone can see.
+// Each hit takes health off the rival's bar (more for a head shot); a player is out when their bar is empty.
 // The player who gets hit is the judge of their own health and confirms each hit back to the shooter.
-// Practice: one phone, tag any person in view to check that hits register.
+// Practice: one phone, shoot any person in view to empty a practice target's bar.
 
 export const DUEL = {
   hp: 100,
-  dmg: 10,
-  hitsToWin: 10,
+  dmg: 10, // body shot
+  headDmg: 20, // head shot (crosshair on the top part of the person)
   matchMs: 180000,
   mag: 12,
-  reloadMs: 1500,
+  reloadMs: 2000,
   fireMs: 280,
   immuneMs: 500, // after a hit, a short moment where you can't be hit again
   countdownMs: 3000,
@@ -37,6 +38,7 @@ export class DuelSession {
     this.reloadUntil = 0;
     this.lastShot = 0;
     this.lastHitAt = -1e12;
+    this.target = { hp: DUEL.hp, downs: 0 }; // practice target
     this.seen = new Set();
     this.events = [];
     this.lastSent = 0;
@@ -98,16 +100,17 @@ export class DuelSession {
         if (m.to !== this.pid || this.state !== 'play' || this.me.hp <= 0) break;
         if (this.now() - this.lastHitAt < DUEL.immuneMs) break;
         this.lastHitAt = this.now();
-        this.me.hp = Math.max(0, this.me.hp - DUEL.dmg);
-        this.events.push({ type: 'hurt', by: this.players.get(m.from)?.name || 'Your rival' });
-        this.send({ type: 'hitc', to: m.from, hp: this.me.hp });
+        const dmg = m.zone === 'head' ? DUEL.headDmg : DUEL.dmg;
+        this.me.hp = Math.max(0, this.me.hp - dmg);
+        this.events.push({ type: 'hurt', by: this.players.get(m.from)?.name || 'Your rival', dmg, zone: m.zone, hp: this.me.hp });
+        this.send({ type: 'hitc', to: m.from, hp: this.me.hp, dmg, zone: m.zone });
         break;
       case 'hitc': { // a hit confirmed by the player who took it
         const shooter = this.players.get(m.to), victim = this.players.get(m.from);
         if (shooter) shooter.hits++;
         if (victim) victim.hp = m.hp;
-        if (m.to === this.pid) { this.me.hits++; this.events.push({ type: 'confirmed', hp: m.hp }); }
-        if (this.host && (m.hp <= 0 || (shooter && shooter.hits >= DUEL.hitsToWin))) this.end(m.to);
+        if (m.to === this.pid) { this.me.hits++; this.events.push({ type: 'confirmed', hp: m.hp, dmg: m.dmg, zone: m.zone }); }
+        if (this.host && m.hp <= 0) this.end(m.to);
         break;
       }
       case 'state': {
@@ -148,8 +151,9 @@ export class DuelSession {
     this.players.set(this.pid, { ...this.players.get(this.pid), ...this.me, seen: this.clock() });
     if (this.state === 'countdown' && t >= this.startAt) { this.state = 'play'; this.events.push({ type: 'fight' }); }
     if (this.host && !this.practice && this.state === 'play' && this.timeLeft() <= 0) {
-      const ps = this.team().sort((a, b) => b.hits - a.hits);
-      if (ps.length > 1 && ps[0].hits === ps[1].hits) this.end(null, true);
+      // time's up: whoever has more health left wins
+      const ps = this.team().sort((a, b) => b.hp - a.hp);
+      if (ps.length > 1 && ps[0].hp === ps[1].hp) this.end(null, true);
       else this.end(ps[0].pid);
     }
     if (!this.host && !this.synced && this.state !== 'full' && this.clock() - (this.lastHello || 0) > 2000) {
@@ -184,9 +188,9 @@ export class DuelSession {
 
   canShoot() { return (this.state === 'countdown' || this.state === 'play') && this.me.hp > 0; }
 
-  // onPerson: the crosshair was on a person the camera could see when FIRE was pressed.
+  // onPerson: the crosshair was on a person the camera could see when FIRE was pressed. zone: 'head' or 'body'.
   // Returns { shot } and why not: 'cooldown' | 'reloading' | 'empty' | 'off'.
-  fire(onPerson) {
+  fire(onPerson, zone = 'body') {
     const c = this.clock();
     if (!this.canShoot()) return { shot: false, tagged: false, why: 'off' };
     if (this.reloading()) return { shot: false, tagged: false, why: 'reloading' };
@@ -197,10 +201,15 @@ export class DuelSession {
     if (this.ammo === 0) this.reload();
     let tagged = false;
     if (onPerson && this.state === 'play') {
-      if (this.practice) { this.me.hits++; tagged = true; this.events.push({ type: 'confirmed', practice: true }); }
-      else {
+      if (this.practice) {
+        const dmg = zone === 'head' ? DUEL.headDmg : DUEL.dmg;
+        this.me.hits++; tagged = true;
+        this.target.hp = Math.max(0, this.target.hp - dmg);
+        this.events.push({ type: 'confirmed', practice: true, dmg, zone, hp: this.target.hp });
+        if (this.target.hp === 0) { this.target.downs++; this.events.push({ type: 'targetDown' }); this.target.hp = DUEL.hp; }
+      } else {
         const r = this.rival();
-        if (r) { this.send({ type: 'tag', to: r.pid }); tagged = true; }
+        if (r) { this.send({ type: 'tag', to: r.pid, zone }); tagged = true; }
       }
     }
     return { shot: true, tagged };

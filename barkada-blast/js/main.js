@@ -1,17 +1,18 @@
 // Barkada Blast - the phone side: camera, motion sensors, 3D drawing, buttons, sound.
 import * as THREE from 'three';
-import { CFG, makeCode, cleanCode } from './core.js?v=13';
-import { Session } from './session.js?v=13';
-import { loopback, relay } from './net.js?v=13';
-import { estimateShift, YawJudge } from './flow.js?v=13';
-import { DUEL, DuelSession } from './duel.js?v=13';
-import { loadDetector, videoToScreen, underCrosshair } from './detect.js?v=13';
+import { CFG, makeCode, cleanCode } from './core.js?v=14';
+import { Session } from './session.js?v=14';
+import { loopback, relay } from './net.js?v=14';
+import { estimateShift, YawJudge } from './flow.js?v=14';
+import { DUEL, DuelSession } from './duel.js?v=14';
+import { loadDetector, videoToScreen, underCrosshair } from './detect.js?v=14';
+import { createGun } from './gun.js?v=14';
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const VERSION = 13;
+const VERSION = 14;
 document.getElementById('ver').textContent = `Version ${VERSION}`;
 const pid = Math.random().toString(36).slice(2, 10);
 let session = null, transport = null, mode = 'solo', roomCode = '';
@@ -120,6 +121,8 @@ function enterGame() {
   show('lobby', false); show('home', false); show('hud');
   const duel = !!session?.kind;
   show('aim', !duel); show('nade', !duel); show('shrineBox', false);
+  blaster.visible = !duel; gun.visible = duel;
+  show('rivalBox', duel); show('score', !duel);
   $('goalBar').parentElement.hidden = duel;
   checkRotate();
 }
@@ -375,6 +378,8 @@ blaster.position.copy(blasterRest);
 blaster.rotation.set(0.04, 0.12, 0);
 camera.add(blaster);
 let recoil = 0;
+const gun = createGun(camera);
+gun.visible = false;
 
 // ---------- Zombies, shrine, portal ----------
 const skinTones = [0x7fa36b, 0x8fae7a, 0x6e9460, 0x9bb08a];
@@ -631,7 +636,7 @@ function pullTrigger() {
 }
 document.addEventListener('contextmenu', (e) => { if (!$('hud').hidden) e.preventDefault(); });
 hold($('aim'), () => { aiming = true; }, () => { aiming = false; });
-$('reload').onclick = () => { if (session?.reload()) sfx.reload(); };
+$('reload').onclick = () => { if (session?.reload() && !session.kind) sfx.reload(); };
 $('nade').onclick = () => throwGrenade();
 $('pause').onclick = () => setPaused(true);
 $('resume').onclick = () => setPaused(false);
@@ -874,8 +879,54 @@ function finish(result, why) {
   show('end');
 }
 
+// Gun and duel sounds, all made in code (original, no sound files).
+function bandNoise(dur, vol, freq, q = 1.5, delay = 0, type = 'bandpass') {
+  if (!ac) return;
+  const t = ac.currentTime + delay, len = Math.max(1, Math.floor(ac.sampleRate * dur)), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = buf; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = vol;
+  s.connect(f).connect(g).connect(ac.destination); s.start(t);
+}
+function thump(freq, to, dur, vol, delay = 0) {
+  if (!ac) return;
+  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function gunshot() {
+  if (!ac) return;
+  // sharp crack, body blast with a falling filter, low boom, and a short room tail
+  bandNoise(0.035, 0.9, 3500, 0.7, 0, 'highpass');
+  const t = ac.currentTime, len = Math.floor(ac.sampleRate * 0.22), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ac.sampleRate * 0.045));
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(7000, t); f.frequency.exponentialRampToValueAtTime(600, t + 0.2); g.gain.value = 0.75;
+  s.connect(f).connect(g).connect(ac.destination); s.start(t);
+  thump(150, 42, 0.18, 0.55);
+  bandNoise(0.35, 0.08, 700, 0.8, 0.05, 'lowpass');
+  bandNoise(0.02, 0.12, 5000, 3, 0.07); // the bolt cycling
+}
+const gsfx = {
+  shot: gunshot,
+  click: () => { bandNoise(0.012, 0.35, 4200, 4); bandNoise(0.01, 0.2, 2500, 4, 0.03); },
+  magOut: () => { bandNoise(0.02, 0.4, 3000, 5); bandNoise(0.12, 0.18, 1400, 2, 0.03); },
+  magIn: () => { bandNoise(0.05, 0.55, 1200, 2.5); thump(320, 180, 0.05, 0.2); bandNoise(0.015, 0.35, 3600, 5, 0.06); },
+  charge: () => { bandNoise(0.07, 0.4, 2200, 3); bandNoise(0.04, 0.55, 1600, 3, 0.13); thump(260, 140, 0.05, 0.2, 0.13); },
+  hit: () => { tone(1900, 1900, 0.035, 'square', 0.06); tone(2600, 2600, 0.03, 'sine', 0.08); },
+  headshot: () => { tone(1500, 1500, 0.06, 'triangle', 0.14); setTimeout(() => tone(2300, 2300, 0.12, 'triangle', 0.14), 60); },
+  hurt: () => { thump(110, 45, 0.25, 0.5); bandNoise(0.12, 0.3, 500, 1.2); },
+  heart: () => { thump(70, 40, 0.12, 0.45); thump(65, 38, 0.12, 0.35, 0.18); },
+  elim: () => { tone(900, 120, 0.6, 'sawtooth', 0.08); thump(120, 30, 0.5, 0.5, 0.05); bandNoise(0.5, 0.2, 400, 0.8, 0.05, 'lowpass'); },
+  win: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone(f, f, 0.25, 'triangle', 0.12), i * 110)); },
+  lose: () => { [392, 330, 262, 196].forEach((f, i) => setTimeout(() => tone(f, f * 0.98, 0.35, 'triangle', 0.12), i * 180)); },
+  fight: () => { tone(440, 440, 0.12, 'square', 0.06); setTimeout(() => tone(880, 880, 0.25, 'square', 0.07), 140); },
+};
+let nextHeart = 0;
+
 // ---------- Duel and Practice ----------
-let detector = null, detStatus = 'off', boxes = [], boxesAt = 0, lockIdx = -1, detBusy = false, lastDetAt = 0;
+let detector = null, detStatus = 'off', boxes = [], boxesAt = 0, lockIdx = -1, lockZone = 'body', detBusy = false, lastDetAt = 0;
 function startDetector() {
   if (detector || detStatus === 'loading') return;
   loadDetector(new URL('models/efficientdet_lite0.tflite', location.href).href, (st) => { detStatus = st; })
@@ -898,6 +949,7 @@ function detectPeople(now) {
   if (window.__fakePeople) { boxes = window.__fakePeople; boxesAt = now; } // used by the automated tests only
   if (now - boxesAt > 600) boxes = [];
   lockIdx = underCrosshair(boxes, W, H);
+  lockZone = lockIdx >= 0 && (H / 2 - boxes[lockIdx].y) / boxes[lockIdx].h < 0.2 ? 'head' : 'body';
   for (let i = 0; i < 4; i++) {
     let el = peoplePool[i];
     if (!el) { el = document.createElement('div'); el.className = 'person'; $('people').appendChild(el); peoplePool[i] = el; }
@@ -913,23 +965,15 @@ function detectPeople(now) {
 let lastClick = 0;
 function duelFire() {
   const onPerson = lockIdx >= 0;
-  const r = session.fire(onPerson);
+  const r = session.fire(onPerson, lockZone);
   if (!r.shot) {
-    if ((r.why === 'reloading' || r.why === 'empty') && performance.now() - lastClick > 250) { lastClick = performance.now(); sfx.empty(); buzz(20); }
-    if (r.why === 'empty') sfx.reload();
+    if ((r.why === 'reloading' || r.why === 'empty') && performance.now() - lastClick > 250) { lastClick = performance.now(); gsfx.click(); buzz(15); }
     return r.why !== 'cooldown';
   }
-  sfx.shot();
-  buzz(12);
-  recoil = 1;
-  muzzle.visible = true; muzzleGlow.visible = true;
-  setTimeout(() => { muzzle.visible = false; muzzleGlow.visible = false; }, 55);
-  camera.updateMatrixWorld();
-  const from = muzzle.getWorldPosition(tmp).clone();
-  const to = new THREE.Vector3(0, 0, -8).applyQuaternion(camera.quaternion);
-  tracer(from, to);
+  gsfx.shot();
+  buzz(18);
+  gun.fire();
   if (r.tagged) hitMark(false);
-  if (session.ammo === 0) sfx.reload();
   return true;
 }
 
@@ -943,20 +987,26 @@ function duelEvents(evs) {
         ['solo', 'host', 'join'].forEach((id) => ($(id).disabled = false));
         homeError('That duel already has two players. Ask for a new code, or start your own duel.');
         break;
-      case 'fight': banner('Fight!', session.practice ? 'Point at a person and fire' : `First to ${DUEL.hitsToWin} hits wins`, 1800); sfx.wave(); break;
+      case 'fight': banner('Fight!', session.practice ? 'Point at a person and fire' : 'Empty your rival’s health bar', 1800); gsfx.fight(); break;
       case 'hurt': {
-        sfx.hurt(); buzz([120, 60, 120]);
+        gsfx.hurt(); buzz(e.zone === 'head' ? [200, 60, 200] : [120, 60, 120]);
         const v = $('vignette'); v.classList.add('on'); setTimeout(() => v.classList.remove('on'), 220);
-        banner(`Hit by ${e.by}`, '', 900);
+        banner(e.zone === 'head' ? 'Head shot!' : `Hit by ${e.by}`, `-${e.dmg} health`, 900);
         break;
       }
-      case 'confirmed': sfx.hit(); hitMark(true); if (!session.practice) banner('Hit!', '', 500); break;
-      case 'end': finishDuel(e.result); break;
+      case 'confirmed':
+        hitMark(true);
+        if (e.zone === 'head') { gsfx.headshot(); banner('Head shot!', `-${e.dmg}`, 600); } else gsfx.hit();
+        if (e.hp === 0 && !session.practice) gsfx.elim();
+        break;
+      case 'targetDown': gsfx.elim(); banner('Target down!', 'The practice target is back to full health', 1500); break;
+      case 'end': if (e.result === 'won') setTimeout(gsfx.win, 500); else if (e.result === 'lost') { gsfx.elim(); setTimeout(gsfx.lose, 600); } else setTimeout(gsfx.lose, 300); finishDuel(e.result); break;
     }
   }
 }
 
 let lastDuelHud = '';
+function reloadK() { return session.reloading() ? Math.min(1, Math.max(0, 1 - (session.reloadUntil - session.clock()) / DUEL.reloadMs)) : -1; }
 function duelHud() {
   const s = session, t = s.now();
   if (s.state === 'countdown') banner(String(Math.max(1, Math.ceil((s.startAt - t) / 1000))), s.practice ? 'Practice' : 'Get ready', 300);
@@ -966,21 +1016,28 @@ function duelHud() {
   const note = detStatus === 'ready' ? (s.practice && !boxes.length ? 'Point the camera at a person' : '')
     : detStatus === 'failed' ? 'The person finder could not load. Check your internet and reopen the game.'
     : 'Loading the person finder…';
-  const key = [s.me.hp, s.ammo, s.reloading(), s.me.hits, Math.ceil(s.timeLeft() / 1000), rival?.hits, rival?.hp, rival?.name, note].join('|');
+  const k = reloadK();
+  const shownAmmo = k >= 0 ? (k >= 0.62 ? DUEL.mag : 0) : s.ammo;
+  const other = s.practice ? { name: 'Practice target', hp: s.target.hp } : rival ? { name: rival.name, hp: rival.hp } : { name: 'Waiting for rival', hp: DUEL.hp };
+  const key = [s.me.hp, shownAmmo, k >= 0, Math.ceil(s.timeLeft() / 1000), other.name, other.hp, note].join('|');
   if (key === lastDuelHud) return;
   lastDuelHud = key;
   $('hpBar').style.width = `${s.me.hp}%`;
   $('hpBar').classList.toggle('low', s.me.hp <= 30);
   $('hpNum').textContent = s.me.hp;
-  $('ammo').textContent = s.reloading() ? '…' : s.ammo;
+  $('vignette').classList.toggle('low', s.me.hp > 0 && s.me.hp <= 30);
+  $('ammo').textContent = shownAmmo;
   $('ammo').nextElementSibling.textContent = `/${DUEL.mag}`;
-  $('ammo').parentElement.classList.toggle('low', s.ammo <= 3);
-  $('reloadNote').hidden = !s.reloading();
-  $('score').textContent = s.me.hits;
-  $('waveInfo').textContent = s.practice ? 'Practice' : rival ? `You ${s.me.hits} : ${rival.hits} ${rival.name}` : 'Duel';
-  $('clock').textContent = s.practice ? `${s.me.hits} tags` : fmt(s.timeLeft());
+  $('ammo').parentElement.classList.toggle('low', shownAmmo <= 3);
+  $('reloadNote').hidden = k < 0;
+  $('waveInfo').textContent = s.practice ? 'Practice' : 'Duel';
+  $('clock').textContent = s.practice ? `${s.target.downs} targets down` : fmt(s.timeLeft());
   $('motion').textContent = note;
-  $('squad').innerHTML = rival ? `<li><span>${esc(rival.name)}</span><span>${rival.hp} hp</span></li>` : '';
+  $('rivalName').textContent = other.name;
+  $('rivalBar').style.width = `${other.hp}%`;
+  $('rivalBar').classList.toggle('low', other.hp <= 30);
+  $('rivalHp').textContent = other.hp;
+  $('squad').innerHTML = '';
 }
 
 function duelStep(now, dt) {
@@ -988,8 +1045,8 @@ function duelStep(now, dt) {
   if ($('hud').hidden) return;
   detectPeople(now);
   if ((firing || (fireTapAt && performance.now() - fireTapAt < 400)) && !paused && pullTrigger() && !firing) fireTapAt = 0;
-  recoil = Math.max(0, recoil - dt * 9);
-  blaster.position.set(blasterRest.x, blasterRest.y + Math.sin(now / 400) * 0.004, blasterRest.z + recoil * 0.06);
+  for (const cue of gun.update(now, dt, reloadK(), false)) gsfx[cue]();
+  if (session.me.hp > 0 && session.me.hp <= 30 && session.state === 'play' && now > nextHeart) { nextHeart = now + 1000; gsfx.heart(); }
   camera.fov += ((aiming ? baseFov * 0.6 : baseFov) - camera.fov) * 0.25;
   camera.updateProjectionMatrix();
   $('cross').classList.toggle('aim', aiming);
@@ -1002,8 +1059,8 @@ function finishDuel(result) {
   show('hud', false); show('rotate', false);
   const s = session, rival = s.rival();
   $('endTitle').textContent = result === 'won' ? 'You win!' : result === 'draw' ? 'It’s a draw' : 'You lost';
-  $('endSub').textContent = rival ? `You hit ${rival.name} ${s.me.hits} times, and they hit you ${rival.hits} times.` : '';
-  $('endList').innerHTML = s.team().sort((a, b) => b.hits - a.hits).map((p) => `<li class="${p.pid === pid ? 'me' : ''}"><span>${esc(p.name)}</span><span>${p.hits} hits</span></li>`).join('');
+  $('endSub').textContent = rival ? `You finished with ${s.me.hp} health; ${rival.name} finished with ${rival.hp}.` : '';
+  $('endList').innerHTML = s.team().sort((a, b) => b.hp - a.hp).map((p) => `<li class="${p.pid === pid ? 'me' : ''}"><span>${esc(p.name)}</span><span>${p.hp} health · ${p.hits} hits</span></li>`).join('');
   show('end');
 }
 
@@ -1094,7 +1151,8 @@ function flatRenderer(cv) {
         ctx.fillStyle = '#7fa36b'; ctx.beginPath(); ctx.arc(q.x, q.y - r * 1.9, r * 0.75, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#ff2a2a'; ctx.fillRect(q.x - r * 0.4, q.y - r * 2.05, r * 0.25, r * 0.15); ctx.fillRect(q.x + r * 0.15, q.y - r * 2.05, r * 0.25, r * 0.15);
       }
-      // simple blaster shape
+      // simple gun shape
+      if (!blaster.visible) { ctx.fillStyle = '#2b2e33'; ctx.fillRect(W * 0.58, H * 0.66, W * 0.12, H * 0.36); ctx.fillRect(W * 0.53, H * 0.6, W * 0.08, H * 0.05); return; }
       ctx.fillStyle = '#dfe6ee'; ctx.fillRect(W * 0.6, H * 0.72, W * 0.1, H * 0.3);
       ctx.fillStyle = '#2ff3e0'; ctx.fillRect(W * 0.61, H * 0.74, W * 0.01, H * 0.26);
     },

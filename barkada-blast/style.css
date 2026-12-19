@@ -107,3 +107,11 @@ button:active{transform:scale(.97)}
 #reloadNote{display:block;font:700 12px "Chakra Petch",sans-serif;color:var(--sun);text-align:right}
 .pad{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .br,.bl{z-index:2}
+#rivalBox{display:flex;flex-direction:column;align-items:flex-end;font-size:13px;text-shadow:0 1px 3px #000}
+#rivalBox[hidden]{display:none}
+.hp.rival{margin-top:2px}
+#rivalBar{height:100%;width:100%;background:linear-gradient(90deg,#ff8a3d,var(--pink));transition:width .2s;margin-left:auto}
+#rivalBar.low{background:linear-gradient(90deg,#ff3d3d,#b0002a)}
+#rivalHp{position:absolute;inset:0;font-size:13px;font-weight:700;text-align:center;line-height:16px;text-shadow:0 1px 2px #000}
+#vignette.low{opacity:.45;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.15}}
