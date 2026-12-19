@@ -155,7 +155,7 @@ def autoedit(project_path: str) -> dict:
         result, levels, keep = analyse_source(src, i, settings, cache, analysis.get(src["id"]), stages)
         if keep is None:  # cached analysis: dead air depends on this run's settings
             keep = dead_air(src, levels, settings)
-        if not result["transcript"] and src.get("hasVideo") and src.get("duration"):
+        if result.get("speech") == "none" and src.get("hasVideo") and src.get("duration"):
             # Nobody talks in it (a beach clip, scenery): quiet moments aren't dead air,
             # the picture is what counts, so the whole clip stays in play.
             keep = [(0.0, float(src["duration"]))]
@@ -236,7 +236,13 @@ def autoedit(project_path: str) -> dict:
     stages.report("polish", 1.0, "Done", per_source=False)
 
     project["clips"] = clips
-    project["graphics"] = graphics.plan(project)  # name/step labels and pop-ups from the words
+    add_end_tail(project)
+    project["graphics"] = graphics.plan(project)
+    spoken = spoken_title(project)
+    if spoken:
+        project["spokenTitle"] = spoken
+    else:
+        project.pop("spokenTitle", None)  # name/step labels and pop-ups from the words
     summary = summarize(project, clips, picked, all_candidates, settings)
     for line in summary["lines"]:
         events.log(line)
@@ -250,6 +256,55 @@ def autoedit(project_path: str) -> dict:
     }
     project_mod.save(project_path, project)
     return project
+
+
+def add_end_tail(project: dict) -> None:
+    """Let the end card start after the last words: if the speaker talks right up to the end,
+    run the last clip on a little (when the footage goes on) so the card has room."""
+    settings = project.get("settings") or {}
+    clips = project.get("clips") or []
+    template = graphics.template_for(settings)
+    if not clips or not template or template == "explainer" or not settings.get("endCard", True):
+        return
+    last_words = graphics.last_word_end(project)
+    if last_words <= 0:
+        return
+    total = sum(c["out"] - c["in"] for c in clips)
+    need = graphics.END_LEN - (total - last_words - 0.15)
+    if need <= 0.05:
+        return
+    src = next((s for s in project.get("sources") or [] if s["id"] == clips[-1]["sourceId"]), {})
+    room = float(src.get("duration") or clips[-1]["out"]) - clips[-1]["out"]
+    extra = round(min(need, max(0.0, room - 0.05)), 3)
+    if extra > 0.05:
+        clips[-1] = {**clips[-1], "out": round(clips[-1]["out"] + extra, 3)}
+
+
+def spoken_title(project: dict) -> str:
+    """No typed title, no useful file name: a short, strong line from the first seconds of
+    speech ("Three mistakes everyone makes"), in title case without the full stop."""
+    settings = project.get("settings") or {}
+    if not settings.get("titleCard", True) or " ".join(str(settings.get("titleText") or "").split()):
+        return ""
+    if captions.title_text({**project, "spokenTitle": "", "sources": [
+            s for s in project.get("sources") or [] if not captions.dated_name(s)]}):
+        return ""  # a project name or a real file name wins
+    from . import story
+    best, best_score = "", 0.55
+    for sent in graphics._sentences(captions.timeline_words(project)):
+        if sent[0]["start"] > 15:
+            break
+        words = [w["word"].strip() for w in sent if graphics._clean(w["word"]).lower() not in graphics.FILLERS]
+        text = " ".join(words).strip(" ,.;:-")
+        if not 3 <= len(words) <= 8 or explainer.GREETING.search(text):
+            continue
+        score = story.hook_score({"text": text, "speechRatio": 1.0})
+        if score > best_score:
+            best, best_score = text, score
+    if not best:
+        return ""
+    best = best.rstrip(".,;:")
+    return (best[:1].upper() + best[1:])[:60]
 
 
 def _n(count: int, one: str, many: str | None = None) -> str:

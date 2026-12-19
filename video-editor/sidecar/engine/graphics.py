@@ -35,6 +35,8 @@ BY_STYLE = {"cinematic": "film", "travel": "film", "storytelling": "clean", "tut
 
 TITLE_START = 0.15
 END_LEN = 2.6
+MIN_END = 1.2  # the end card waits for the last words, but shows for at least this long
+END_Y = 0.74  # end card text: low in the frame, under the speaker's face
 LOWER_LEN = 3.2
 POP_LEN = 0.95
 KEYWORD_GAP = 6.0  # bold look: a key word pops up when nothing else has for this long
@@ -240,7 +242,14 @@ def end_length(project: dict, template: str | None, title: str, total: float) ->
     """How long the end card is (the explainer checklist grows with its items)."""
     if template == "explainer":
         return explainer.counts(project, title, total)["endLen"] or END_LEN
-    return END_LEN
+    return END_LEN if total <= 0 else max(MIN_END, min(END_LEN, total - last_word_end(project) - 0.15))
+
+
+def last_word_end(project: dict) -> float:
+    """When the last spoken word on the timeline ends (0 when nobody speaks)."""
+    from . import captions
+    words = captions.timeline_words(project)
+    return max((w["end"] for w in words), default=0.0)
 
 
 def end_text(project: dict, template: str, title: str) -> str:
@@ -434,7 +443,7 @@ def events(project: dict, width: int, height: int, total: float, title: str) -> 
     # --- end card
     end = end_text(project, template, title)
     if end and total >= 6:
-        a, b = total - END_LEN, total
+        a, b = total - end_length(project, template, title, total), total
         if template == "film":
             out.append(f"Dialogue: 5,{_ts(a + 0.2)},{_ts(b - 0.1)},TitleFilm,,0,0,0,,"
                        f"{{\\an5\\pos({cx:.0f},{height * 0.47:.0f})\\1c{colour}\\fscx70\\fscy70\\fsp{u * 1.2:.1f}\\fad(700,500)}}{_esc(end.upper())}")
@@ -443,13 +452,13 @@ def events(project: dict, width: int, height: int, total: float, title: str) -> 
                        f"{{\\an7\\pos(0,0)\\bord0\\shad0\\1c{BLACK}\\alpha&H{'50' if template == 'bold' else '40'}&\\fad(350,0)\\p1}}{_rect(width, height)}{{\\p0}}")
             if template == "bold":
                 out.append(f"Dialogue: 5,{_ts(a + 0.2)},{_ts(b)},EndBold,,0,0,0,,"
-                           f"{{\\an5\\pos({cx:.0f},{height * 0.45:.0f})\\fscx40\\fscy40\\t(0,170,\\fscx110\\fscy110)\\t(170,300,\\fscx100\\fscy100)}}{_esc(end.upper())}")
+                           f"{{\\an5\\pos({cx:.0f},{height * END_Y:.0f})\\fscx40\\fscy40\\t(0,170,\\fscx110\\fscy110)\\t(170,300,\\fscx100\\fscy100)}}{_esc(end.upper())}")
             else:
                 out.append(f"Dialogue: 5,{_ts(a + 0.2)},{_ts(b)},EndClean,,0,0,0,,"
-                           f"{{\\an5\\move({cx:.0f},{height * 0.48:.0f},{cx:.0f},{height * 0.45:.0f},0,400)\\fad(350,0)}}{_esc(end)}")
+                           f"{{\\an5\\move({cx:.0f},{height * (END_Y + 0.03):.0f},{cx:.0f},{height * END_Y:.0f},0,400)\\fad(350,0)}}{_esc(end)}")
             if title and end != title:
                 out.append(f"Dialogue: 5,{_ts(a + 0.45)},{_ts(b)},TitleBoldSub,,0,0,0,,"
-                           f"{{\\an5\\pos({cx:.0f},{height * 0.45 + u * 10:.0f})\\fad(250,0)}}{_esc(title)}")
+                           f"{{\\an5\\pos({cx:.0f},{height * END_Y + u * 10:.0f})\\fad(250,0)}}{_esc(title)}")
     return out
 
 

@@ -21,6 +21,9 @@ import math
 
 from . import graphics, assets, captions, events, explainer, ffmpeg, sfx, styles
 
+# Music and effects add a little on top of the -16 LUFS voice: take 1 dB back and keep true
+# peaks under -1 dBTP (sample peaks held at -2 dBFS, 4x oversampled limiter).
+FINAL_LIMIT = "volume=-1dB,alimiter=limit=0.794:level=disabled"
 AUDIO_FMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
 
@@ -261,9 +264,9 @@ def build_command(project: dict, out_path: str, quality: str = "high", workdir: 
         s_in = inputs.count("-i")
         inputs += ["-i", os.path.join(workdir, "sfx.wav")]
         graph.append(f"[{s_in}:a]{AUDIO_FMT},atrim=duration={total:.4f}[fx]")
-        graph.append("[amix][fx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]")
+        graph.append(f"[amix][fx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,{FINAL_LIMIT}[aout]")
     else:
-        graph.append("[amix]alimiter=limit=0.95[aout]")
+        graph.append(f"[amix]{FINAL_LIMIT}[aout]")
 
     # Picture: colour, then (explainer look) the floating card over the dark canvas, then fades,
     # grain, letterbox, captions and motion graphics.

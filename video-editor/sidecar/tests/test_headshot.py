@@ -96,3 +96,45 @@ def test_key_words_pop_up_in_the_bold_look_and_names_need_capitals():
     assert not any(it["type"] == "lower" for it in items)  # "this is another frame" is not a name
     pops = [it for it in items if it["type"] == "pop"]
     assert pops and all(p["text"].isupper() and not p["text"].startswith("-") for p in pops)
+
+
+def _talk_project(text, clip_out=10.0, source_len=30.0, name="Untitled edit"):
+    ws = _words(text, start=0.5)
+    return {"name": name, "settings": {"graphics": "bold", "captions": True, "endCard": True, "titleCard": True},
+            "clips": [{"id": "c1", "sourceId": "s", "in": 0.0, "out": clip_out}],
+            "sources": [{"id": "s", "name": "VID-20261219-WA0001.mp4", "duration": source_len}],
+            "analysis": {"s": {"transcript": [{"start": 0.5, "end": ws[-1]["end"], "text": text, "words": ws}]}}}
+
+
+def test_end_card_waits_for_the_last_words_and_the_clip_runs_on():
+    from engine import pipeline
+    p = _talk_project("Three test tips that save you time every day of the week now", clip_out=7.0)
+    last = graphics.last_word_end(p)
+    assert last > 6.4
+    pipeline.add_end_tail(p)
+    total = p["clips"][0]["out"] - p["clips"][0]["in"]
+    assert total - graphics.end_length(p, "bold", "T", total) >= last  # card starts after the words
+    q = _talk_project("Three test tips that save you time every day of the week now", clip_out=7.0, source_len=7.0)
+    pipeline.add_end_tail(q)  # no more footage: the card is short instead
+    assert q["clips"][0]["out"] == 7.0 and graphics.end_length(q, "bold", "T", 7.0) == graphics.MIN_END
+
+
+def test_title_from_the_first_strong_line():
+    from engine import captions, pipeline
+    p = _talk_project("Three mistakes everyone makes with test plants. Let me show you.")
+    p["spokenTitle"] = pipeline.spoken_title(p)
+    assert p["spokenTitle"] == "Three mistakes everyone makes with test plants"
+    assert captions.title_text(p) == p["spokenTitle"]
+    named = _talk_project("Three mistakes everyone makes with test plants.", name="Test Project")
+    assert pipeline.spoken_title(named) == ""  # a typed project name wins
+
+
+def test_split_word_dash_is_dropped_from_captions():
+    from engine import captions
+    p = _talk_project("conflict -resolution view")
+    assert [w["word"] for w in captions.timeline_words(p)] == ["conflict", "resolution", "view"]
+
+
+def test_final_mix_keeps_true_peaks_under_minus_one():
+    from engine import render
+    assert "level=disabled" in render.FINAL_LIMIT and "limit=0.794" in render.FINAL_LIMIT

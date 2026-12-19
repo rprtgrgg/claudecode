@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { TITLE_END, TITLE_START, captionAt, cues, timelineWords, titleText } from "../lib/captions";
-import { END_LEN, endText, letterboxOn, resolve, templateFor } from "../lib/graphics";
+import { endLength, endText, letterboxOn, resolve, templateFor } from "../lib/graphics";
 import { HOOK_END, cardBox, cardMotion, exLayout, phrases, planEnd, slideTimes, steps } from "../lib/explainer";
 import { isCut } from "../lib/styles";
 import { clipAt, layout, totalDuration, type Placed } from "../lib/timeline";
@@ -216,7 +216,8 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
   const end = template ? endText(settings, template, title) : "";
   const titleWin = template === "film" ? [0.4, Math.min(total - 0.2, 4.4)] : template === "clean" ? [0.15, Math.min(total - 0.2, 3.2)] : [0.15, Math.min(total - 0.2, 2.8)];
   const bar = Math.max(0, (settings.height - settings.width / 2.39) / 2 / settings.height) * 100;
-  const underEnd = !!(template && template !== "film" && template !== "explainer" && end && total >= 6 && time >= total - END_LEN);
+  const endLen = useMemo(() => endLength(project, total), [project.clips, project.analysis, total]); // eslint-disable-line react-hooks/exhaustive-deps
+  const underEnd = !!(template && template !== "film" && template !== "explainer" && end && total >= 6 && time >= total - endLen);
   const ex = template === "explainer";
   const exEnd = useMemo(() => (ex ? planEnd(project, settings, total, title) : null), [ex, project.clips, project.analysis, project.graphics, settings.endCard, settings.endText, total, title]); // eslint-disable-line react-hooks/exhaustive-deps
   const exPhrases = useMemo(() => (ex && settings.captions ? phrases(timelineWords(project)) : []), [ex, project.clips, project.analysis, settings.captions]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -261,7 +262,7 @@ export function Preview({ project, time, playing, mediaUrl, onTime, onEnded }: P
               ) : (
                 <div key={`p${g.start}`} className="gfx-pop"><span>{g.text}</span></div>
               ))}
-            {end && total >= 6 && time >= total - END_LEN && (
+            {end && total >= 6 && time >= total - endLen && (
               <div className="gfx-end" style={template === "film" && settings.titleColor ? { color: settings.titleColor } : undefined}>
                 <span>{template === "clean" ? end : end.toUpperCase()}</span>
                 {template !== "film" && title && end !== title ? <small>{title}</small> : null}

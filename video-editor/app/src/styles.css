@@ -171,7 +171,7 @@ blockquote { margin: 6px 0 0; padding: 6px 10px; border-left: 2px solid var(--ac
 .gfx-film .gfx-title, .gfx-film .gfx-end { color: #f4efe6; }
 .gfx-film .gfx-title small { font-family: "Times New Roman", Georgia, serif; font-weight: 400; color: inherit; text-shadow: none; }
 .gfx-end { top: 40cqh; animation: gfx-fade-in 0.4s ease-out both; }
-.gfx-bold .gfx-end, .gfx-clean .gfx-end { inset: 0; padding-top: 38cqh; background: rgba(0,0,0,.6); left: 0; right: 0; }
+.gfx-bold .gfx-end, .gfx-clean .gfx-end { inset: 0; padding-top: 69cqh; background: rgba(0,0,0,.6); left: 0; right: 0; }
 .gfx-clean .gfx-end span { color: #fff; font-weight: 800; font-size: 6.8cqh; }
 .gfx-film .gfx-end span { font-size: 6.6cqh; letter-spacing: 1.2cqh; animation: none; }
 .gfx-lower { position: absolute; left: 6%; bottom: 30cqh; display: flex; flex-direction: column; align-items: flex-start; gap: 0.6cqh; animation: gfx-slide 0.3s ease-out both; }

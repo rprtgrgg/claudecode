@@ -1,9 +1,18 @@
 // Motion graphics for the preview: mirrors sidecar/engine/graphics.py (which draws the real
 // thing on export with libass). Keep the rules in step.
 import type { GraphicItem, Project, Settings } from "./types";
+import { timelineWords } from "./captions";
 
 export type Template = "film" | "clean" | "bold" | "explainer";
 export const END_LEN = 2.6;
+export const MIN_END = 1.2;
+
+/** End card length: waits for the last spoken word, at least MIN_END (end_length in graphics.py). */
+export function endLength(project: Project, total: number): number {
+  const words = timelineWords(project);
+  const last = words.length ? Math.max(...words.map((w) => w.end)) : 0;
+  return total <= 0 ? END_LEN : Math.max(MIN_END, Math.min(END_LEN, total - last - 0.15));
+}
 const BY_STYLE: Record<string, Template> = {
   cinematic: "film", travel: "film", storytelling: "clean", tutorial: "clean", upbeat: "bold", vlog: "bold", headshot: "bold", explainer: "explainer",
 };

@@ -30,7 +30,7 @@ export function timelineWords(project: Project): Word[] {
       if (seg.end < clip.in || seg.start > clip.out) continue;
       for (const w of seg.words ?? []) {
         const mid = (w.start + w.end) / 2;
-        const text = (w.word ?? "").trim();
+        const text = (w.word ?? "").trim().replace(/^-+(?=\w)/, ""); // "-resolution" (split word)
         const key = `${clip.sourceId}|${w.start}|${w.end}`;
         // Middle inside, or at least 0.1 s inside (Whisper stretches a first word back into the pause).
         const inside = Math.min(clip.out, w.end) - Math.max(clip.in, w.start);
@@ -82,7 +82,7 @@ export const TITLE_END = 2.9;
 const CAMERA_NAME = /^(img|vid|video|dsc|dscn|mov|mvi|pxl|gopr|gp|dji|wa|screen ?recording|clip|untitled)[\s_-]*\d*/i;
 const DEFAULT_NAMES = new Set(["", "untitled edit", "untitled", "new project"]);
 
-export function titleText(project: Pick<Project, "settings" | "name" | "sources">): string {
+export function titleText(project: Pick<Project, "settings" | "name" | "sources" | "spokenTitle">): string {
   const s = project.settings;
   if (s.titleCard === false) return "";
   const typed = (s.titleText ?? "").split(/\s+/).filter(Boolean).join(" ");
@@ -97,6 +97,9 @@ export function titleText(project: Pick<Project, "settings" | "name" | "sources"
     if (CAMERA_NAME.test(stem) || !letters.length || letters.join("").length < 0.6 * words.join("").length) continue;
     return words.map((w) => (w === w.toUpperCase() ? w : w[0].toUpperCase() + w.slice(1).toLowerCase())).join(" ").slice(0, 60);
   }
+  // A strong line from the first seconds of speech (set by auto-edit).
+  const spoken = (project.spokenTitle ?? "").split(/\s+/).filter(Boolean).join(" ");
+  if (spoken) return spoken.slice(0, 60);
   // Phone / WhatsApp names carry the filming date: a month and year makes a soft title.
   for (const src of project.sources ?? []) {
     const m = /(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)/.exec((src.name || src.path || "").split(/[\\/]/).pop() ?? "");

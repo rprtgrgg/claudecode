@@ -145,6 +145,7 @@ export interface Project {
   music: Music | null;
   draft: Draft | null;
   graphics?: GraphicItem[];
+  spokenTitle?: string; // auto-edit: a strong early line, the title when nothing better is given
   analysis: Record<string, { scenes: number[]; keep: [number, number][]; transcript: TranscriptSegment[]; speech?: "ok" | "none" | "no-audio" | "failed"; speechError?: string | null }>;
 }
 

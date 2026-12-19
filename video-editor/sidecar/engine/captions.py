@@ -44,7 +44,7 @@ def timeline_words(project: dict, with_clip: bool = False) -> list[dict]:
                 continue
             for w in seg.get("words") or []:
                 mid = (w["start"] + w["end"]) / 2
-                text = (w.get("word") or "").strip()
+                text = re.sub(r"^-+(?=\w)", "", (w.get("word") or "").strip())  # "-resolution" (split word)
                 key = (clip["sourceId"], w["start"], w["end"])
                 # Middle inside, or at least 0.1 s inside (Whisper stretches a first word back
                 # into the pause before it).
@@ -119,12 +119,24 @@ def title_text(project: dict) -> str:
         if _CAMERA_NAME.match(stem) or not letters or sum(len(w) for w in letters) < 0.6 * len("".join(words)):
             continue
         return " ".join(w if w.isupper() else w.capitalize() for w in words)[:60]
+    # A strong line from the first seconds of speech (set by auto-edit, pipeline.spoken_title).
+    spoken = " ".join(str(project.get("spokenTitle") or "").split())
+    if spoken:
+        return spoken[:60]
     # Phone and WhatsApp names carry the date they were filmed ("VID-20261219-WA0001",
     # "WhatsApp Video 2026-12-19 at ..."): a month and year makes a soft title.
     for src in project.get("sources") or []:
-        m = _DATE.search(os.path.basename(src.get("name") or src.get("path") or ""))
-        if m and 1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(3)) <= 31:
-            return f"{_MONTHS[int(m.group(2)) - 1]} {m.group(1)}"
+        d = dated_name(src)
+        if d:
+            return d
+    return ""
+
+
+def dated_name(src: dict) -> str:
+    """"December 2026" from a phone or WhatsApp file name with the filming date, else ""."""
+    m = _DATE.search(os.path.basename(src.get("name") or src.get("path") or ""))
+    if m and 1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(3)) <= 31:
+        return f"{_MONTHS[int(m.group(2)) - 1]} {m.group(1)}"
     return ""
 
 
