@@ -1,8 +1,8 @@
 // Barkada Blast - the phone side: camera, motion sensors, 3D drawing, buttons, sound.
 import * as THREE from 'three';
-import { CFG, enemyPos, makeCode, cleanCode } from './core.js?v=7';
-import { Session } from './session.js?v=7';
-import { loopback, relay } from './net.js?v=7';
+import { CFG, enemyPos, makeCode, cleanCode } from './core.js?v=8';
+import { Session } from './session.js?v=8';
+import { loopback, relay } from './net.js?v=8';
 
 const $ = (id) => document.getElementById(id);
 const show = (id, on = true) => { $(id).hidden = !on; };
@@ -224,19 +224,28 @@ function checkRotate() {
 const zee = new THREE.Vector3(0, 0, 1), euler = new THREE.Euler(), q0 = new THREE.Quaternion();
 const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
 const yawQ = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-const sq = new THREE.Quaternion();
+const sq = new THREE.Quaternion(), target = new THREE.Quaternion();
+let aimStarted = false;
+// Moving the phone is the aim. A light smoothing takes out sensor jitter without adding lag.
+function smoothTo(q) {
+  if (!aimStarted) { camera.quaternion.copy(q); aimStarted = true; return; }
+  const gap = camera.quaternion.angleTo(q);
+  camera.quaternion.slerp(q, gap > 0.35 ? 1 : 0.55);
+}
 function updateCamera() {
   if (sensorQ) {
-    camera.quaternion.copy(sq.fromArray(sensorQ)).premultiply(q1);
-    camera.quaternion.premultiply(yawQ.setFromAxisAngle(up, yawOffset));
+    target.copy(sq.fromArray(sensorQ)).premultiply(q1);
+    target.premultiply(yawQ.setFromAxisAngle(up, yawOffset));
+    smoothTo(target);
   } else if (sensorMode && ori) {
     const R = THREE.MathUtils.DEG2RAD;
     const so = (screen.orientation?.angle ?? window.orientation ?? 0) * R;
     euler.set(ori.b * R, ori.a * R, -ori.g * R, 'YXZ');
-    camera.quaternion.setFromEuler(euler);
-    camera.quaternion.multiply(q1);
-    camera.quaternion.multiply(q0.setFromAxisAngle(zee, -so));
-    camera.quaternion.premultiply(yawQ.setFromAxisAngle(up, yawOffset));
+    target.setFromEuler(euler);
+    target.multiply(q1);
+    target.multiply(q0.setFromAxisAngle(zee, -so));
+    target.premultiply(yawQ.setFromAxisAngle(up, yawOffset));
+    smoothTo(target);
   } else {
     euler.set(look.pitch, look.yaw, 0, 'YXZ');
     camera.quaternion.setFromEuler(euler);
@@ -624,7 +633,7 @@ function step(now) {
       camera.updateMatrixWorld();
       updateArrows();
       updateHud();
-      $('motion').textContent = sensorMode ? (session.n <= 1 && session.state !== 'play' ? 'Turn your phone to look around' : '') : (dragHint ? 'Motion sensor not working: drag the screen to look around' : '');
+      $('motion').textContent = sensorMode ? (session.n <= 1 && session.state !== 'play' ? 'Turn your phone to look around' : '') : (dragHint ? 'Motion sensor not working on this phone, so for now drag the screen to look around' : '');
     }
   }
   stepEffects(now, dt);
