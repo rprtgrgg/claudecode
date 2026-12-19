@@ -566,10 +566,18 @@ function startLoop() {
   running = true;
   requestAnimationFrame(frame);
 }
+let lastFrameAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  lastFrameAt = performance.now();
   try { step(now); } catch (e) { report(e); }
 }
+// Some browsers pause animation frames (for example when the screen is not being painted).
+// Keep the game ticking anyway so timers and waves stay right.
+setInterval(() => {
+  const now = performance.now();
+  if (running && now - lastFrameAt > 400) { try { step(now); } catch (e) { report(e); } }
+}, 100);
 function step(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
