@@ -2,14 +2,14 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt } from './world.js?v=4';
-import { Match, SNOW, COLORS, TEAMS } from './rules.js?v=4';
-import { Bot } from './bots.js?v=4';
-import { buildCharacter, animate } from './character.js?v=4';
-import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE } from './characters.js?v=4';
-import { loopback, relay, tabs } from './net.js?v=4';
+import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt } from './world.js?v=5';
+import { Match, SNOW, COLORS, TEAMS, POWERUPS } from './rules.js?v=5';
+import { Bot } from './bots.js?v=5';
+import { buildCharacter, animate } from './character.js?v=5';
+import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE } from './characters.js?v=5';
+import { loopback, relay, tabs } from './net.js?v=5';
 
-const VERSION = 4;
+const VERSION = 5;
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const debug = location.hash.includes('debug');
@@ -424,7 +424,7 @@ function buildAvatar(p) {
 function avatarState(p, a, dt, mine) {
   return {
     speed: a.speed, air: (p.y || 0) > 0.03, vy: p.vy || 0, slide: !!p.slide, crouch: !!p.crouch,
-    scoop: mine ? !!input.scoopDown && p.ammo < SNOW.maxBalls : false,
+    scoop: mine ? !!input.scoopDown && p.ammo < match.maxBalls(p) : false,
     charge: mine && input.throwDown ? Math.max(0.05, charge()) : 0,
     sinceThrow: (performance.now() - a.throwAt) / 1000, hit: a.hit, dead: a.dead, t: performance.now() / 1000,
     hasBall: (p.ammo ?? 1) > 0, back: a.back,
@@ -438,6 +438,17 @@ function syncAvatars(dt) {
     let a = avatars.get(p.pid);
     if (!a || a.name !== p.name || a.color !== p.color || a.char !== p.char || a.rel !== relOf(p)) { if (a) scene.remove(a.g); a = buildAvatar(p); avatars.set(p.pid, a); }
     a.mark.visible = a.rel === 'ally' && p.alive;
+    // a glowing ring for a power-up, and a bubble for a shield
+    const kinds = Object.keys(POWERUPS).filter((k) => POWERUPS[k].ms && match.boosted(p, k));
+    if (!a.aura) {
+      a.aura = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.85, 32), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
+      a.aura.rotation.x = -Math.PI / 2; a.aura.position.y = 0.04; a.g.add(a.aura);
+      a.bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: POWERUPS.shield.color, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
+      a.bubble.scale.set(0.75, 1.05, 0.75); a.bubble.position.y = 0.95; a.g.add(a.bubble);
+    }
+    a.aura.visible = p.alive && kinds.length > 0;
+    if (a.aura.visible) { const k = kinds[Math.floor(performance.now() / 700) % kinds.length]; a.aura.material.color.setHex(POWERUPS[k].color); a.aura.scale.setScalar(1 + Math.sin(performance.now() / 150) * 0.1); }
+    a.bubble.visible = p.alive && kinds.includes('shield') && !(mine && view === 1);
     const fresh = p.local || match.clock() - p.seen < 8000;
     a.g.visible = fresh && (!mine || view === 3) && (p.alive || a.dead < 2.5);
     a.tag.visible = !mine && p.alive;
@@ -584,12 +595,70 @@ function stepFx(dt) {
     if (f.age > f.life) { scene.remove(f.m); if (f.mark || f.ring) { if (!f.own && !f.ring) f.m.geometry.dispose(); f.m.material.dispose(); } if (f.rise || f.star) { f.m.material.map.dispose(); f.m.material.dispose(); } puffs.splice(i, 1); }
   }
 }
+const powerBallMat = new THREE.MeshStandardMaterial({ color: 0xffc9a0, emissive: 0xff5a10, emissiveIntensity: 0.9, roughness: 0.4 });
+// ---------- power-ups on the field ----------
+const puMeshes = new Map();
+const puGeo = new THREE.OctahedronGeometry(0.32, 0);
+const puRingGeo = new THREE.RingGeometry(0.55, 0.75, 32);
+const beamGeo = new THREE.CylinderGeometry(0.25, 0.45, 6, 16, 1, true);
+const iconTex = new Map();
+function puIcon(kind) {
+  if (iconTex.has(kind)) return iconTex.get(kind);
+  const d = POWERUPS[kind], c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#' + d.color.toString(16).padStart(6, '0'); x.beginPath(); x.arc(64, 64, 56, 0, 7); x.fill();
+  x.lineWidth = 8; x.strokeStyle = '#fff'; x.stroke();
+  x.font = '64px system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#fff'; x.fillText(d.icon, 64, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  iconTex.set(kind, t);
+  return t;
+}
+function makePowerUp(u) {
+  const d = POWERUPS[u.kind], g = new THREE.Group();
+  const gem = new THREE.Mesh(puGeo, new THREE.MeshStandardMaterial({ color: d.color, emissive: d.color, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.2 }));
+  gem.position.y = 0.75; gem.castShadow = true; g.add(gem);
+  const ring = new THREE.Mesh(puRingGeo, new THREE.MeshBasicMaterial({ color: d.color, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; g.add(ring);
+  const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: d.color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  beam.position.y = 3; g.add(beam);
+  const icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: puIcon(u.kind), transparent: true, depthWrite: false }));
+  icon.scale.set(0.7, 0.7, 1); icon.position.y = 1.55; g.add(icon);
+  g.position.set(u.x, 0, u.z);
+  g.userData = { gem, ring, icon, born: performance.now() };
+  scene.add(g);
+  return g;
+}
+function syncPowerUps(now) {
+  for (const u of match.pus.values()) if (!puMeshes.has(u.id)) puMeshes.set(u.id, makePowerUp(u));
+  for (const [id, g] of puMeshes) {
+    if (!match.pus.has(id)) { scene.remove(g); puMeshes.delete(id); continue; }
+    const { gem, ring, icon, born } = g.userData, t = now / 1000, grow = Math.min(1, (now - born) / 400);
+    gem.rotation.y = t * 2; gem.position.y = 0.75 + Math.sin(t * 3) * 0.12; gem.scale.setScalar(grow);
+    icon.position.y = 1.55 + Math.sin(t * 3) * 0.12; icon.scale.setScalar(0.7 * grow);
+    ring.scale.setScalar(1 + Math.sin(t * 4) * 0.08);
+  }
+}
+function clearPowerUps() { for (const g of puMeshes.values()) scene.remove(g); puMeshes.clear(); }
+// coloured sparks (power-up pickup, double-damage trail)
+function sparkle(at, color, n = 24, life = 0.8) {
+  const m0 = new THREE.MeshBasicMaterial({ color });
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(puffGeo, m0);
+    m.position.set(at.x, at.y ?? 0.8, at.z);
+    const a = Math.random() * Math.PI * 2, sp = 1 + Math.random() * 3.5;
+    puffs.push({ m, v: new THREE.Vector3(Math.cos(a) * sp, 1.5 + Math.random() * 4, Math.sin(a) * sp), age: 0, life: life * (0.6 + Math.random() * 0.6) });
+    m.scale.setScalar(0.6 + Math.random());
+    scene.add(m);
+  }
+}
 function syncBalls() {
   const t = match.now();
   for (const b of match.balls.values()) {
     let m = ballMeshes.get(b.id);
     if (b.done || t < b.t0) { if (m) { scene.remove(m); ballMeshes.delete(b.id); } continue; }
-    if (!m) { m = new THREE.Mesh(ballGeo, mat.ball); m.castShadow = true; scene.add(m); ballMeshes.set(b.id, m); }
+    if (!m) { m = new THREE.Mesh(ballGeo, b.pw ? powerBallMat : mat.ball); m.castShadow = true; if (b.pw) m.scale.setScalar(1.35); scene.add(m); ballMeshes.set(b.id, m); }
+    if (b.pw && Math.random() < 0.5) { const q = ballAt(b.o, b.v, (t - b.t0) / 1000); sparkle(q, 0xff7a2a, 1, 0.35); }
     const p = ballAt(b.o, b.v, (t - b.t0) / 1000);
     m.position.set(p.x, p.y, p.z);
   }
@@ -666,6 +735,8 @@ const sfx = {
   jump: () => { burst({ dur: 0.18, f0: 500, f1: 1500, type: 'bandpass', q: 1, vol: 0.22 }); tone({ f: 330, f1: 520, dur: 0.14, type: 'sine', vol: 0.06 }); },
   land: () => { burst({ dur: 0.12, f0: 900, f1: 200, vol: 0.35 }); burst({ dur: 0.06, f0: 300, f1: 90, vol: 0.3 }); },
   slide: () => burst({ dur: 0.6, f0: 2200, f1: 600, type: 'bandpass', q: 0.8, vol: 0.28 }),
+  chime: (v = 0.3) => [1318, 1760].forEach((f, i) => tone({ f, dur: 0.18, type: 'sine', vol: 0.12 * v / 0.3, at: i * 0.07 })),
+  powerUp: () => [523, 784, 1046, 1568].forEach((f, i) => tone({ f, dur: 0.16, type: 'triangle', vol: 0.16, at: i * 0.06 })),
   win: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone({ f, dur: 0.22, type: 'triangle', vol: 0.18, at: i * 0.12 })),
   lose: () => [392, 349, 311, 262].forEach((f, i) => tone({ f, dur: 0.3, type: 'triangle', vol: 0.16, at: i * 0.18 })),
 };
@@ -890,7 +961,7 @@ function showHitFrom(by) {
   setTimeout(() => el.remove(), 2300);
 }
 let frost = 0, dizzy = 0;
-let lastHud = '';
+let lastHud = '', lastBoosts = '';
 function hud() {
   const m = match, p = me();
   if (performance.now() > bannerUntil) $('banner').innerHTML = '';
@@ -902,13 +973,13 @@ function hud() {
   const t = Math.ceil(m.timeLeft() / 1000);
   const board = m.standings();
   const ts = m.teamScores();
-  const key = [p.hp, p.ammo, t, p.alive, ts.join(':'), board.map((b) => `${b.name}:${b.kos}:${m.players.get(b.pid)?.alive}`).join(',')].join('|');
+  const key = [p.hp, p.ammo, m.maxBalls(p), t, p.alive, ts.join(':'), board.map((b) => `${b.name}:${b.kos}:${m.players.get(b.pid)?.alive}`).join(',')].join('|');
   if (key !== lastHud) {
     lastHud = key;
     $('hpBar').style.width = `${(p.hp / SNOW.hp) * 100}%`;
     $('hpBar').classList.toggle('low', p.hp <= 40);
     $('hpNum').textContent = `${p.hp}`;
-    $('balls').innerHTML = Array.from({ length: SNOW.maxBalls }, (_, i) => `<i class="${i < p.ammo ? '' : 'gone'}"></i>`).join('');
+    $('balls').innerHTML = Array.from({ length: Math.max(m.maxBalls(p), p.ammo) }, (_, i) => `<i class="${i < p.ammo ? '' : 'gone'}"></i>`).join('');
     $('throw').classList.toggle('empty', p.ammo <= 0);
     $('clock').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
     $('mySplats').textContent = `${p.kos} ${p.kos === 1 ? 'splat' : 'splats'}`;
@@ -916,10 +987,17 @@ function hud() {
     const shown = board.length > 6 ? board.slice(0, 6) : board; // keep the list short on a phone
     $('board').innerHTML = shown.map((b) => `<li class="t${b.team} ${b.pid === m.pid ? 'me' : ''} ${m.players.get(b.pid)?.alive ? '' : 'down'}"><i></i>${esc(b.name)}<b>${b.kos}</b></li>`).join('');
   }
+  // power-ups I have, with the seconds left
+  const bl = Object.keys(POWERUPS).filter((k) => POWERUPS[k].ms && m.boosted(p, k));
+  const bkey = bl.map((k) => `${k}${Math.ceil(m.boostLeft(p, k) / 1000)}${k === 'shield' ? p.shieldLeft : ''}`).join(',');
+  if (bkey !== lastBoosts) {
+    lastBoosts = bkey;
+    $('boosts').innerHTML = bl.map((k) => { const d = POWERUPS[k], left = m.boostLeft(p, k); return `<li style="--c:#${d.color.toString(16).padStart(6, '0')};--f:${(left / d.ms).toFixed(3)}"><span>${d.icon}</span>${k === 'shield' ? `Shield ${p.shieldLeft}` : esc(d.text)}<b>${Math.ceil(left / 1000)}</b></li>`; }).join('');
+  }
   // power ring and scoop ring
   const c = charge();
   $('powerRing').style.strokeDashoffset = String(106.8 * (1 - c));
-  const sc = input.scoopDown && p.ammo < SNOW.maxBalls ? Math.min(1, (performance.now() - scoopFrom) / SNOW.scoopMs) : 0;
+  const sc = input.scoopDown && p.ammo < m.maxBalls(p) ? Math.min(1, (performance.now() - scoopFrom) / SNOW.scoopMs) : 0;
   $('scoopRing').style.strokeDashoffset = String(106.8 * (1 - sc));
   $('scoop').classList.toggle('on', !!input.scoopDown);
   // being splatted
@@ -1058,6 +1136,7 @@ $('home2').onclick = () => { if (transport) transport.close(); match = null; sho
 
 function enterGame() {
   show('hud');
+  clearPowerUps(); lastBoosts = '';
   myCoat.color.setHex(me().color);
   $('view').textContent = view === 3 ? '1st' : '3rd';
   input.duck = false; $('duck').classList.remove('on');
@@ -1086,13 +1165,23 @@ function events(evs) {
           if (e.head) { const f = $('faceSplat'); f.classList.add('on'); setTimeout(() => f.classList.remove('on'), 60); }
           showHitFrom(e.by);
           if (e.ko) { sfx.out(); myOutBy = by?.name || 'someone'; $('outBy').textContent = `${myOutBy} got you`; input.throwDown = 0; hideArc(); }
-          else banner(e.head ? 'Snow in the face!' : '', `${by?.name || 'Someone'} hit you  -${e.dmg}`, 900);
+          else if (e.blocked && !e.dmg) banner('', `Your shield blocked ${e.blocked}`, 900);
+          else banner(e.head ? 'Snow in the face!' : '', `${by?.name || 'Someone'} hit you  -${e.dmg}${e.pw ? ' (double damage)' : ''}`, 900);
         } else if (e.mine) {
           hitMark();
           if (e.ko) { sfx.ko(); pop(`SPLAT! ${victim?.name || ''}`, 'ko'); }
+          else if (e.blocked && !e.dmg) { sfx.hit(); pop('BLOCKED'); }
           else if (e.head) { sfx.head(); pop(`HEADSHOT +${e.dmg}`, 'head'); }
           else { sfx.hit(); pop(`HIT +${e.dmg}`); }
         } else if (e.ko && victim && by) banner('', `${by.name} splatted ${victim.name}`, 1200);
+        break;
+      }
+      case 'pu': { const u = match.pus.get(e.id); if (u) { sparkle({ x: u.x, y: 0.6, z: u.z }, POWERUPS[u.kind].color, 14, 0.7); const d = Math.hypot(u.x - me().x, u.z - me().z); if (d < 25) sfx.chime(0.35 * Math.max(0.3, 1 - d / 25)); } break; }
+      case 'power': {
+        const d = POWERUPS[e.kind], who = match.players.get(e.pid);
+        sparkle({ x: e.at.x, y: 0.8, z: e.at.z }, d.color, 30, 0.9);
+        if (e.me) { sfx.powerUp(); buzz([30, 40, 30]); banner(`${d.icon} ${d.name}!`, d.ms ? `${d.text} for ${d.ms / 1000} seconds` : d.text, 1500); }
+        else if (who) { const d2 = Math.hypot(e.at.x - me().x, e.at.z - me().z); if (d2 < 20) sfx.chime(0.25); if (performance.now() > bannerUntil) banner('', `${who.name} got ${d.name}`, 1100); }
         break;
       }
       case 'back': if (e.pid === match.pid) { banner('You\u2019re back!', 'Get them', 900); frost = 0; dizzy = 0; } break;
@@ -1122,10 +1211,10 @@ function controlMe(dt, rawDt = dt) {
   match.stepBody(match.pid, rawDt);
   if (!p.alive || match.state !== 'play') { p.crouch = false; return; }
   // make snowballs while holding MAKE (you crouch while you do it)
-  const scooping = !!input.scoopDown && p.ammo < SNOW.maxBalls;
+  const scooping = !!input.scoopDown && p.ammo < match.maxBalls(p);
   if (scooping) {
     if (!scoopFrom) { scoopFrom = performance.now(); sfx.scoop(); }
-    if (performance.now() - scoopFrom >= SNOW.scoopMs) { if (match.scoop(match.pid)) sfx.made(); scoopFrom = performance.now(); if (p.ammo < SNOW.maxBalls) sfx.scoop(); }
+    if (performance.now() - scoopFrom >= SNOW.scoopMs) { if (match.scoop(match.pid)) sfx.made(); scoopFrom = performance.now(); if (p.ammo < match.maxBalls(p)) sfx.scoop(); }
   } else scoopFrom = 0;
   p.crouch = input.duck || scooping;
   // move
@@ -1138,7 +1227,7 @@ function controlMe(dt, rawDt = dt) {
   if (l > 0.12 && !scooping && !p.slide) {
     if (l > 1) { mx /= l; mz /= l; }
     // walk by the real time passed (so a slow computer doesn't make you slow), in small steps so walls still stop you
-    const sp = (p.crouch ? SNOW.crouchWalk : SNOW.walk) * rawDt;
+    const sp = (p.crouch ? SNOW.crouchWalk : SNOW.walk) * match.speedMul(match.pid) * rawDt;
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
     const n = Math.max(1, Math.ceil(sp / 0.2));
     for (let i = 0; i < n; i++) match.walk(match.pid, (fx * -mz + rx * mx) * sp / n, (fz * -mz + rz * mx) * sp / n);
@@ -1207,6 +1296,7 @@ function frame() {
       }
       syncAvatars(dt);
       syncBalls();
+      syncPowerUps(now);
     }
     stepFx(dt);
     if (quality < 2 || Math.floor(now / 50) % 2) stepSnow(dt, now / 1000);

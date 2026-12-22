@@ -152,3 +152,7 @@ export function rng(seed) {
   let s = seed >>> 0 || 1;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
+
+// Open spots where power-ups can appear (mirror pairs, so neither team is closer to more of them).
+export const PU_SPOTS = [[0, 0], [-5, 0], [5, 0], [-13, 0], [13, 0], [-8, -5], [8, 5], [-8, 5], [8, -5], [-15, -9], [15, 9], [-15, 9], [15, -9],
+  [-4, -12], [4, 12], [4, -12], [-4, 12], [-17, 0], [17, 0]].map(([x, z]) => ({ x, z }));

@@ -25,6 +25,12 @@ Version 4 (Dec 22): computer controls (mouse aim with a grabbed pointer, keys fo
 your team in green (outline, ring, name tag, arrow over their heads) and the other team in red, a red arrow on the
 side a hit came from, red screen edges that darken as hits keep coming, and a short dizzy wobble.
 
+Version 5 (Dec 22): power-ups. The host puts one on a free spot every 8 s (first at 6 s, at most 4 on the field);
+walk over one to take it. Snow Sack (carry 10 snowballs), Ice Blast (double damage), Speed Boots (run 45% faster),
+Snow Shield (blocks 60 damage), each for 15 s, and Hot Cocoa (full health). A splat loses them. The phone that moves a
+player decides its pickup and tells everyone; double damage travels with the snowball; the victim's phone applies the
+shield. Bots walk to power-ups close by.
+
 ## Credits
 - Characters and animations: KayKit Adventurers by Kay Lousberg (kaylousberg.com), CC0 (free to use, no credit
   needed, given anyway). Trimmed for phones: weapons removed, one shared `models/moves.glb` for the animations.

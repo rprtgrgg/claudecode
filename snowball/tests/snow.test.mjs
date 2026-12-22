@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { move, clearLine, flyBall, aimAt, OBSTACLES, SPAWNS, insideObstacle, BODY, yawTo, lookDir, bodyShape } from '../js/world.js';
-import { Match, SNOW } from '../js/rules.js';
+import { Match, SNOW, POWERUPS } from '../js/rules.js';
 import { Bot } from '../js/bots.js';
 
 // ---------- the arena ----------
@@ -293,4 +293,88 @@ test('sliding moves you fast and low for a moment, then you have to wait a bit',
   // sliding makes you a small target
   const sl = { pid: 's', x: 0, z: 0, slide: true, alive: true };
   assert.ok(bodyShape(sl).headY < 0.7);
+});
+
+// ---------- power-ups ----------
+function playing(t0) {
+  const r = room(t0);
+  run(r.clock, 1500, 50, r.all); r.host.startMatch(); run(r.clock, SNOW.countdownMs + 200, 50, r.all);
+  const [g] = r.guests;
+  g.me.x = 12; g.me.z = -14; r.host.me.x = 12; r.host.me.z = 4;
+  r.host.nextPu = Infinity; // no surprise power-ups in the way unless a test wants them
+  run(r.clock, 300, 50, r.all);
+  return { ...r, g };
+}
+test('power-ups appear on the field for everyone, and the one who walks over it gets it', () => {
+  const { clock, host, g, all } = playing(5_000_000);
+  host.nextPu = host.now();
+  run(clock, 300, 50, all);
+  assert.ok(host.pus.size >= 1, 'the host put one out');
+  const u = [...host.pus.values()][0];
+  assert.ok(g.pus.has(u.id), 'the friend sees it too');
+  g.me.x = u.x; g.me.z = u.z + 0.5; // the friend walks onto it
+  const ev = run(clock, 300, 50, all);
+  assert.ok(!host.pus.has(u.id) && !g.pus.has(u.id), 'gone for both');
+  assert.ok(ev[1].some((e) => e.type === 'power' && e.me && e.kind === u.kind), 'the friend got it');
+  assert.ok(ev[0].some((e) => e.type === 'power' && e.pid === 'b'), 'the host saw who got it');
+  if (POWERUPS[u.kind].ms) assert.ok(host.boosted(host.players.get('b'), u.kind) && g.boosted(g.me, u.kind), 'both phones know the boost');
+});
+test('power-ups keep coming, at most 4 at a time', () => {
+  const { clock, host, all } = playing(5_500_000);
+  host.nextPu = host.now();
+  host.me.x = -19; host.me.z = 19; // out of the way, so nobody walks over one
+  run(clock, SNOW.puEvery * 8, 100, all);
+  assert.equal(host.pus.size, SNOW.puMax);
+});
+test('double damage: an Ice Blast snowball takes twice the health, then it wears off after 15 s', () => {
+  const { clock, host, g, all } = playing(6_000_000);
+  host.applyPowerUp(host.me, 'power');
+  assert.ok(throwAt(host, 'a', 'b').thrown);
+  run(clock, 2000, 20, all);
+  assert.equal(g.me.hp, SNOW.hp - SNOW.body * 2);
+  run(clock, POWERUPS.power.ms, 100, all);
+  assert.ok(throwAt(host, 'a', 'b').thrown);
+  run(clock, 2000, 20, all);
+  assert.equal(g.me.hp, SNOW.hp - SNOW.body * 3, 'back to normal damage');
+});
+test('the shield soaks up 60 damage, then hits hurt again', () => {
+  const { clock, host, g, all } = playing(6_500_000);
+  g.applyPowerUp(g.me, 'shield'); host.applyPowerUp(host.players.get('b'), 'shield');
+  for (let i = 0; i < 4; i++) { host.me.lastThrow = 0; assert.ok(throwAt(host, 'a', 'b').thrown); run(clock, 2000, 20, all); }
+  assert.equal(g.me.hp, SNOW.hp - (4 * SNOW.body - SNOW.shieldHp), '3 hits blocked, the 4th hurts');
+  assert.equal(host.players.get('b').hp, g.me.hp, 'both phones agree');
+});
+test('the snow sack lets you carry 10, back to 5 when it ends; cocoa heals; speed boots make you faster', () => {
+  const { clock, host, all } = playing(7_000_000);
+  host.applyPowerUp(host.me, 'ammo');
+  assert.equal(host.me.ammo, SNOW.bigBag);
+  assert.equal(host.maxBalls(host.me), SNOW.bigBag);
+  run(clock, POWERUPS.ammo.ms + 200, 100, all);
+  assert.equal(host.me.ammo, SNOW.maxBalls);
+  host.me.hp = 25; host.applyPowerUp(host.me, 'heal'); assert.equal(host.me.hp, SNOW.hp);
+  assert.equal(host.speedMul('a'), 1); host.applyPowerUp(host.me, 'speed'); assert.equal(host.speedMul('a'), SNOW.speedBoost);
+});
+test('getting splatted loses your power-ups', () => {
+  const { clock, host, g, all } = playing(7_500_000);
+  g.applyPowerUp(g.me, 'speed'); host.applyPowerUp(host.players.get('b'), 'speed');
+  g.me.hp = 20; host.players.get('b').hp = 20;
+  assert.ok(throwAt(host, 'a', 'b').thrown);
+  run(clock, 2000, 20, all);
+  assert.ok(!g.me.alive);
+  assert.ok(!g.boosted(g.me, 'speed') && !host.boosted(host.players.get('b'), 'speed'));
+});
+test('bots walk over to a power-up close by and take it', () => {
+  const clock = { t: 8_000_000 };
+  const loop = { publish() {}, onMessage() {} };
+  const m = new Match({ pid: 'me', name: 'Test Player 1', practice: true, bots: 1, botTeams: [1], transport: loop, clock: () => clock.t });
+  const bot = new Bot('bot1', () => 0.5);
+  m.startMatch();
+  for (let i = 0; i < 80; i++) { clock.t += 50; m.update(); }
+  m.me.x = -15; m.me.z = 15; m.me.alive = true;
+  const b = m.players.get('bot1'); b.x = 13; b.z = -3;
+  m.pus.clear(); m.pus.set('u1', { id: 'u1', kind: 'speed', x: 13, z: 0 });
+  m.nextPu = Infinity;
+  let got = false;
+  for (let i = 0; i < 60 && !got; i++) { clock.t += 50; bot.update(m, 0.05); got = m.update().some((e) => e.type === 'power' && e.pid === 'bot1'); }
+  assert.ok(got, 'the bot took it');
 });

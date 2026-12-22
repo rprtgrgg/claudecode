@@ -59,6 +59,15 @@ export class Bot {
       const d = Math.hypot(p.x - me.x, p.z - me.z) + (seen ? 0 : 12);
       if (d < best) { best = d; target = { p, seen }; }
     }
+    // a power-up close by is worth a detour, unless an enemy is right on top of me
+    let pu = null, puD = 9;
+    for (const u of match.pus?.values?.() || []) { const d = Math.hypot(u.x - me.x, u.z - me.z); if (d < puD) { puD = d; pu = u; } }
+    if (pu && (!target || Math.hypot(target.p.x - me.x, target.p.z - me.z) > 6 || puD < 3)) {
+      const sp = SNOW.walk * 0.85 * match.speedMul(this.pid) * dt;
+      me.yaw = yawTo(me.x, me.z, pu.x, pu.z);
+      match.walk(this.pid, ((pu.x - me.x) / puD) * Math.min(sp, puD), ((pu.z - me.z) / puD) * Math.min(sp, puD));
+      return;
+    }
     if (!target) return;
     const t = target.p, dist = Math.hypot(t.x - me.x, t.z - me.z);
     me.yaw = yawTo(me.x, me.z, t.x, t.z);
@@ -68,7 +77,7 @@ export class Bot {
     let mx = 0, mz = 0;
     if (dist > 13 || !target.seen) { mx += fx; mz += fz; } else if (dist < 6) { mx -= fx; mz -= fz; }
     mx += -fz * this.side * 0.8; mz += fx * this.side * 0.8;
-    const ml = Math.hypot(mx, mz) || 1, sp = SNOW.walk * 0.75 * dt;
+    const ml = Math.hypot(mx, mz) || 1, sp = SNOW.walk * 0.75 * match.speedMul(this.pid) * dt;
     match.walk(this.pid, (mx / ml) * sp, (mz / ml) * sp);
     // throw
     if (!target.seen) { this.seenAt.delete(t.pid); return; }

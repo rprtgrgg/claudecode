@@ -5,7 +5,7 @@
 // When time runs out, the team with the most splats wins.
 // Fairness: each phone judges hits on its own player (and on its bots in practice), then tells everyone.
 
-import { flyBall, TEAM_SPAWNS, move, BODY } from './world.js';
+import { flyBall, TEAM_SPAWNS, move, BODY, PU_SPOTS } from './world.js';
 
 export const SNOW = {
   hp: 100,
@@ -24,7 +24,18 @@ export const SNOW = {
   walk: 4.2, crouchWalk: 1.8, // m/s
   jumpSpeed: 5.4, gravity: 15, // a jump about 1 m high
   slideMs: 650, slideSpeed: 9, slideEvery: 1100, // a quick low dash
+  puFirst: 6000, puEvery: 8000, puMax: 4, puReach: 1.15, // power-ups: first one 6 s in, then every 8 s, at most 4 on the field
+  bigBag: 10, shieldHp: 60, speedBoost: 1.45,
 };
+// Power-ups that appear around the field. Walk over one to take it.
+export const POWERUPS = {
+  ammo: { name: 'Snow Sack', text: 'Carry 10 snowballs', ms: 15000, color: 0x5fd3ff, icon: '❄', weight: 3 },
+  power: { name: 'Ice Blast', text: 'Double damage', ms: 15000, color: 0xff6a2a, icon: '💥', weight: 3 },
+  speed: { name: 'Speed Boots', text: 'Run faster', ms: 15000, color: 0xffd23f, icon: '⚡', weight: 2 },
+  shield: { name: 'Snow Shield', text: 'Blocks 60 damage', ms: 15000, color: 0x9b7bff, icon: '🛡', weight: 2 },
+  heal: { name: 'Hot Cocoa', text: 'Full health', ms: 0, color: 0x3ee07f, icon: '♥', weight: 2 },
+};
+export const PU_KINDS = Object.keys(POWERUPS);
 export const TEAMS = [{ name: 'Red', color: 0xe8424f }, { name: 'Blue', color: 0x2f7de1 }];
 export const COLORS = TEAMS.map((t) => t.color);
 
@@ -54,6 +65,11 @@ export class Match {
     this.lastThrow = -1e12;
     this.ammo = SNOW.maxBalls;
     this.players = new Map();
+    this.pus = new Map(); // power-ups on the field: id -> { id, kind, x, z }
+    this.taken = new Set();
+    this.nextPu = 0;
+    this.lastPuList = 0;
+    this.rand = Math.random;
     this.judge = new Set([pid]); // players whose hits this phone decides
     this.addPlayer(pid, name, true).char = char;
     for (let i = 0; i < bots; i++) {
@@ -167,16 +183,20 @@ export class Match {
         break;
       }
       case 'throw':
-        if (!this.balls.has(m.id)) this.balls.set(m.id, { id: m.id, owner: m.from, o: m.o, v: m.v, t0: m.t0, done: false });
+        if (!this.balls.has(m.id)) this.balls.set(m.id, { id: m.id, owner: m.from, o: m.o, v: m.v, t0: m.t0, done: false, pw: m.pw ? 1 : 0 });
         if (m.from !== this.pid) this.events.push({ type: 'thrown', pid: m.from, id: m.id });
         break;
       case 'hit': { // a hit decided by the victim's phone
         const ball = this.balls.get(m.ball);
         if (ball) ball.done = true;
         const victim = this.players.get(m.victim), by = this.players.get(m.by);
-        if (victim) { victim.hp = m.hp; if (m.ko) { victim.alive = false; victim.outs++; victim.respawnAt = m.respawnAt; } }
+        if (victim) {
+          victim.hp = m.hp;
+          if (typeof m.sh === 'number') { victim.shieldLeft = m.sh; if (m.sh <= 0 && victim.boost) victim.boost.shield = 0; }
+          if (m.ko) { victim.alive = false; victim.outs++; victim.respawnAt = m.respawnAt; victim.boost = {}; victim.shieldLeft = 0; } // a splat loses your power-ups
+        }
         if (by && m.ko) by.kos++;
-        this.events.push({ type: 'hit', victim: m.victim, by: m.by, dmg: m.dmg, head: m.head, hp: m.hp, ko: !!m.ko, at: m.at, mine: m.by === this.pid, me: m.victim === this.pid });
+        this.events.push({ type: 'hit', victim: m.victim, by: m.by, dmg: m.dmg, head: m.head, hp: m.hp, ko: !!m.ko, at: m.at, mine: m.by === this.pid, me: m.victim === this.pid, blocked: m.blocked || 0, pw: !!m.pw });
         break;
       }
       case 'splat': { // a ball hit the snow or a wall
@@ -187,6 +207,24 @@ export class Match {
         if (!own && !ball.done && typeof m.t === 'number' && this.judgeBall(ball, ball.t0 + m.t * 1000)) break;
         ball.splat = true; ball.done = true;
         this.events.push({ type: 'splat', at: m.at, what: m.what, id: m.ball });
+        break;
+      }
+      case 'pu': // a new power-up on the field (sent by the host)
+        if (this.state !== 'play' || this.taken.has(m.id) || !POWERUPS[m.kind]) break;
+        if (!this.pus.has(m.id)) { this.pus.set(m.id, { id: m.id, kind: m.kind, x: m.x, z: m.z }); this.events.push({ type: 'pu', id: m.id, kind: m.kind }); }
+        break;
+      case 'pus': // the host's list of power-ups, now and then, in case a message got lost
+        if (this.host || this.state !== 'play') break;
+        for (const [id, kind, x, z] of m.list || []) if (!this.taken.has(id) && !this.pus.has(id) && POWERUPS[kind]) this.pus.set(id, { id, kind, x, z });
+        for (const id of [...this.pus.keys()]) if (!(m.list || []).some((u) => u[0] === id)) this.pus.delete(id);
+        break;
+      case 'take': { // someone picked up a power-up
+        const u = this.pus.get(m.id);
+        if (!u || this.taken.has(m.id)) break;
+        this.pus.delete(m.id); this.taken.add(m.id);
+        const p = this.players.get(m.pid);
+        this.applyPowerUp(p, u.kind);
+        this.events.push({ type: 'power', pid: m.pid, kind: u.kind, at: { x: u.x, z: u.z }, me: m.pid === this.pid, id: m.id });
         break;
       }
       case 'back': { // came back after a splat
@@ -225,9 +263,40 @@ export class Match {
     if (this.state !== 'lobby') return;
     this.startAt = at;
     this.state = 'countdown';
-    for (const p of this.players.values()) { p.hp = SNOW.hp; p.alive = true; p.kos = 0; p.outs = 0; if (p.local) p.ammo = SNOW.maxBalls; }
+    for (const p of this.players.values()) { p.hp = SNOW.hp; p.alive = true; p.kos = 0; p.outs = 0; p.boost = {}; p.shieldLeft = 0; if (p.local) p.ammo = SNOW.maxBalls; }
+    this.pus.clear(); this.taken.clear();
+    this.nextPu = at + SNOW.puFirst;
     this.ammo = SNOW.maxBalls;
     this.events.push({ type: 'countdown', at });
+  }
+
+  // ---------- power-ups ----------
+  boosted(p, kind) { return !!p && (p.boost?.[kind] || 0) > this.now(); }
+  boostLeft(p, kind) { return p ? Math.max(0, (p.boost?.[kind] || 0) - this.now()) : 0; }
+  maxBalls(p) { return this.boosted(p, 'ammo') ? SNOW.bigBag : SNOW.maxBalls; }
+  speedMul(pid) { return this.boosted(this.players.get(pid), 'speed') ? SNOW.speedBoost : 1; }
+  // The host puts a new power-up on a free spot now and then.
+  spawnPowerUp(t) {
+    const busy = (s) => [...this.pus.values()].some((u) => Math.hypot(u.x - s.x, u.z - s.z) < 2) || [...this.players.values()].some((q) => q.alive && Math.hypot(q.x - s.x, q.z - s.z) < 3);
+    const free = PU_SPOTS.filter((s) => !busy(s));
+    if (!free.length) return;
+    const spot = free[Math.floor(this.rand() * free.length)];
+    const total = PU_KINDS.reduce((a, k) => a + POWERUPS[k].weight, 0);
+    let r = this.rand() * total, kind = PU_KINDS[0];
+    for (const k of PU_KINDS) { r -= POWERUPS[k].weight; if (r <= 0) { kind = k; break; } }
+    this.send({ type: 'pu', id: uid(this.pid), kind, x: spot.x, z: spot.z });
+  }
+  // A player picks one up (decided by the phone that moves that player).
+  takePowerUp(pid, id) { this.send({ type: 'take', id, pid }); }
+  applyPowerUp(p, kind) {
+    const def = POWERUPS[kind];
+    if (!p || !def) return;
+    p.boost = p.boost || {};
+    if (def.ms) p.boost[kind] = this.now() + def.ms;
+    if (kind === 'heal') p.hp = SNOW.hp;
+    if (kind === 'ammo' && p.local) p.ammo = SNOW.bigBag;
+    if (kind === 'shield') p.shieldLeft = SNOW.shieldHp;
+    if (p.pid === this.pid) this.ammo = p.ammo;
   }
 
   timeLeft() { return Math.max(0, this.startAt + SNOW.matchMs - this.now()); }
@@ -303,15 +372,16 @@ export class Match {
     p.ammo--;
     if (pid === this.pid) this.ammo = p.ammo;
     const id = uid(pid);
-    if (pid === this.pid) this.send({ type: 'throw', id, o, v, t0: t });
-    else this.handle({ type: 'throw', id, o, v, t0: t, from: pid, uid: id }, true); // a practice bot: nothing goes out
+    const pw = this.boosted(p, 'power') ? 1 : 0; // a double-damage snowball
+    if (pid === this.pid) this.send({ type: 'throw', id, o, v, t0: t, pw });
+    else this.handle({ type: 'throw', id, o, v, t0: t, pw, from: pid, uid: id }, true); // a practice bot: nothing goes out
     return { thrown: true, id };
   }
 
   // Make one more snowball (the caller times the hold).
   scoop(pid) {
     const p = this.players.get(pid);
-    if (!p || !p.alive || p.ammo >= SNOW.maxBalls) return false;
+    if (!p || !p.alive || p.ammo >= this.maxBalls(p)) return false;
     p.ammo++;
     if (pid === this.pid) this.ammo = p.ammo;
     return true;
@@ -343,11 +413,17 @@ export class Match {
 
   landHit(ball, victim, head, at) {
     if (!victim || !victim.alive || this.state !== 'play') return;
-    const dmg = head ? SNOW.head : SNOW.body;
+    let dmg = (head ? SNOW.head : SNOW.body) * (ball.pw ? 2 : 1);
+    let blocked = 0;
+    if (this.boosted(victim, 'shield') && victim.shieldLeft > 0) { // the shield soaks up damage first
+      blocked = Math.min(victim.shieldLeft, dmg);
+      victim.shieldLeft -= blocked; dmg -= blocked;
+      if (victim.shieldLeft <= 0) victim.boost.shield = 0;
+    }
     victim.hp = Math.max(0, victim.hp - dmg);
     const ko = victim.hp === 0;
     const respawnAt = ko ? this.now() + SNOW.respawnMs : 0;
-    this.send({ type: 'hit', ball: ball.id, victim: victim.pid, by: ball.owner, dmg, head, hp: victim.hp, ko, respawnAt, at });
+    this.send({ type: 'hit', ball: ball.id, victim: victim.pid, by: ball.owner, dmg, head, hp: victim.hp, ko, respawnAt, at, blocked, sh: victim.shieldLeft || 0, pw: ball.pw ? 1 : 0 });
   }
 
   update() {
@@ -366,6 +442,21 @@ export class Match {
           this.send({ type: 'back', pid, x: best.x, z: best.z, yaw: best.yaw, safeUntil: t + SNOW.safeMs });
           p.respawnAt = 0;
         }
+      }
+      // power-ups: the host puts them out; my players pick up what they walk over
+      if (this.host && t >= this.nextPu) {
+        this.nextPu = t + SNOW.puEvery;
+        if (this.pus.size < SNOW.puMax) this.spawnPowerUp(t);
+      }
+      if (this.host && !this.practice && t - this.lastPuList > 4000) {
+        this.lastPuList = t;
+        this.send({ type: 'pus', list: [...this.pus.values()].map((u) => [u.id, u.kind, u.x, u.z]) });
+      }
+      for (const pid of this.judge) {
+        const p = this.players.get(pid);
+        if (!p || !p.alive) continue;
+        if (!this.boosted(p, 'ammo') && p.ammo > SNOW.maxBalls) { p.ammo = SNOW.maxBalls; if (pid === this.pid) this.ammo = p.ammo; } // the big sack ran out
+        for (const u of this.pus.values()) if (Math.hypot(u.x - p.x, u.z - p.z) < SNOW.puReach && (p.y || 0) < 1.2) { this.takePowerUp(pid, u.id); break; }
       }
       if (this.host && this.timeLeft() <= 0) this.end();
     }

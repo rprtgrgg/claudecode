@@ -188,3 +188,11 @@ body.pc #view::after{bottom:auto;top:-8px}
 .hitfrom b{position:absolute;left:50%;top:50%;width:0;height:0;margin:-34px 0 0 -18px;border-left:18px solid transparent;border-right:18px solid transparent;border-bottom:34px solid rgba(255,40,55,.95);transform-origin:18px 34px;transform:rotate(var(--a)) translateY(-26px);filter:drop-shadow(0 0 6px rgba(255,0,20,.9))}
 .hitfrom em{position:absolute;inset:-20px;border-radius:50%;background:radial-gradient(circle,rgba(255,30,40,.55),rgba(255,30,40,0) 70%)}
 body.pc .act{margin-bottom:14px}
+
+/* power-ups I have */
+#boosts{position:absolute;left:50%;top:62px;transform:translateX(-50%);list-style:none;margin:0;padding:0;display:flex;gap:6px;pointer-events:none}
+#boosts li{position:relative;overflow:hidden;display:flex;align-items:center;gap:5px;background:rgba(16,40,64,.72);color:#fff;font-size:12px;font-weight:800;padding:4px 9px 6px 5px;border-radius:12px;border:2px solid var(--c);white-space:nowrap}
+#boosts li span{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--c);font-size:12px}
+#boosts li b{margin-left:3px;color:var(--c);font-size:13px}
+#boosts li::after{content:'';position:absolute;left:0;bottom:0;height:3px;width:calc(var(--f) * 100%);background:var(--c)}
+@media (max-width:700px){#boosts li{font-size:0;gap:2px}#boosts li b{font-size:13px}}
