@@ -68,9 +68,18 @@ Version 9 (Dec 23):
   levels from XP, 21 badges, all paying candy canes; the end screen shows XP, level-ups, what was finished and the next
   goal, with Play again always on screen. Nothing random to buy, no countdown pressure.
 
+Version 10 (Dec 23):
+- Damage: 3 body hits splat (34 each, `SNOW.body`), 2 in Capture the Flag (50, `HITS.ctf`). A head hit is one and a
+  half (51, or 75 in the flag mode), so 2 head hits always splat. Double damage: 2 hits (1 in the flag mode). The
+  shield blocks one body hit. The blaster still does 75% (4 hits, 3 in the flag mode) because it fires fast. Holding
+  THROW longer changes speed and range, not damage.
+- Music made in code (`js/music.js`, Web Audio): a calm song in the menus, a fast one with drums, bass and sleigh
+  bells in games, a bit faster and busier in the last 30 s (or the last waves / a nearly melted snowman). The 🎵 button
+  (or M) cycles on, loud, off; 🔊 is the sound effects. It pauses when the tab is hidden.
+
 ## Credits and licences
 - three.js (MIT), mqtt.js (MIT), Baloo 2 font (SIL Open Font License): all fine for a commercial game.
-- Sounds and all map pieces, hats, gear and effects are made in code for this game.
+- Sounds, music and all map pieces, hats, gear and effects are made in code for this game.
 - The free public relay servers (EMQX, HiveMQ) are meant for testing; a published game needs its own server.
 - Characters and animations: KayKit Adventurers by Kay Lousberg (kaylousberg.com), CC0 (free to use, no credit
   needed, given anyway). Trimmed for phones: weapons removed, one shared `models/moves.glb` for the animations.

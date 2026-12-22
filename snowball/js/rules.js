@@ -9,8 +9,8 @@ import { flyBall, TEAM_SPAWNS, SPAWNS, move, BODY, randomOpenSpot, openSpotNear,
 
 export const SNOW = {
   hp: 100,
-  body: 20,
-  head: 35,
+  body: 34, // 3 hits splat you (2 in Capture the Flag, see HITS)
+  head: 51, // a head hit counts one and a half
   matchMs: 180000,
   maxBalls: 5,
   scoopMs: 650, // hold to make one snowball
@@ -30,6 +30,8 @@ export const SNOW = {
   snowmanHp: 500, snowmanHit: 10, waves: 10, waveBreakMs: 6000, // snowman defense
 };
 // Ways to play. The host picks one in the waiting room (and the target for Free for All).
+// Damage by mode: a body hit, a head hit. 100 health, so 3 body hits splat (2 in Capture the Flag).
+export const HITS = { ctf: { body: 50, head: 75 } };
 export const MODES = {
   team: { name: 'Team Splat', short: 'Team', text: 'Two teams. Most splats in 3 minutes wins.' },
   ffa: { name: 'Free for All', short: 'Free for All', text: 'Everyone for themselves. First to the target wins.' },
@@ -44,7 +46,7 @@ export const POWERUPS = {
   ammo: { name: 'Snow Sack', text: 'Carry 10 snowballs', ms: 15000, color: 0x5fd3ff, icon: '❄', weight: 3 },
   power: { name: 'Ice Blast', text: 'Double damage', ms: 15000, color: 0xff6a2a, icon: '💥', weight: 3 },
   speed: { name: 'Speed Boots', text: 'Run faster', ms: 15000, color: 0xffd23f, icon: '⚡', weight: 2 },
-  shield: { name: 'Snow Shield', text: 'Blocks 60 damage', ms: 15000, color: 0x9b7bff, icon: '🛡', weight: 2 },
+  shield: { name: 'Snow Shield', text: 'Blocks one hit', ms: 15000, color: 0x9b7bff, icon: '🛡', weight: 2 },
   heal: { name: 'Hot Cocoa', text: 'Full health', ms: 0, color: 0x3ee07f, icon: '♥', weight: 2 },
 };
 export const PU_KINDS = Object.keys(POWERUPS);
@@ -431,6 +433,7 @@ export class Match {
 
   // ---------- power-ups ----------
   gearOf(p) { return GEAR[p?.ld?.gear] || GEAR.hands; }
+  hit() { return HITS[this.mode] || { body: SNOW.body, head: SNOW.head }; } // damage in this mode
   boosted(p, kind) { return !!p && (p.boost?.[kind] || 0) > this.now(); }
   boostLeft(p, kind) { return p ? Math.max(0, (p.boost?.[kind] || 0) - this.now()) : 0; }
   maxBalls(p) { return this.boosted(p, 'ammo') ? SNOW.bigBag : SNOW.maxBalls; }
@@ -465,7 +468,7 @@ export class Match {
     if (def.ms) p.boost[kind] = this.now() + def.ms;
     if (kind === 'heal') p.hp = SNOW.hp;
     if (kind === 'ammo' && p.local) p.ammo = SNOW.bigBag;
-    if (kind === 'shield') p.shieldLeft = SNOW.shieldHp;
+    if (kind === 'shield') p.shieldLeft = this.hit().body; // soaks up one body hit
     if (p.pid === this.pid) this.ammo = p.ammo;
   }
 
@@ -628,7 +631,7 @@ export class Match {
 
   landHit(ball, victim, head, at) {
     if (!victim || !victim.alive || this.state !== 'play') return;
-    let dmg = Math.round((head ? SNOW.head : SNOW.body) * (GEAR[ball.lo?.gear] || GEAR.hands).dmg) * (ball.pw ? 2 : 1);
+    let dmg = Math.round((head ? this.hit().head : this.hit().body) * (GEAR[ball.lo?.gear] || GEAR.hands).dmg) * (ball.pw ? 2 : 1);
     let blocked = 0;
     if (this.boosted(victim, 'shield') && victim.shieldLeft > 0) { // the shield soaks up damage first
       blocked = Math.min(victim.shieldLeft, dmg);

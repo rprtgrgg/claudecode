@@ -3,6 +3,8 @@ import { launch, open, sleep, check, results } from './lib.mjs';
 const b = await launch();
 const A = await open(b, '?tabs&lowgfx&view=1#debug');
 const B = await open(b, '?tabs&lowgfx&view=1#debug');
+// music off: two tabs of software 3D and music in one test browser are too slow for the timing checks (a real phone runs one)
+await A.evaluate(() => localStorage.setItem('bsnow_music', '0')); await A.reload(); await B.reload(); await A.waitForFunction(() => window.__game); await B.waitForFunction(() => window.__game); A.errorsSeen.length = 0; B.errorsSeen.length = 0;
 await A.$eval('#name', (e) => (e.value = 'Test Player 1'));
 await A.click('#host');
 await A.waitForFunction(() => !document.getElementById('lobby').hidden);
@@ -50,7 +52,7 @@ if (process.env.DBG) {
 const hpB = await B.evaluate(() => __game.match.me.hp);
 const seenByA = await A.evaluate(() => [...__game.match.players.values()].find((p) => p.pid !== __game.match.pid).hp);
 const pop = await A.$eval('#pop', (e) => e.textContent);
-check('the friend gets hit, and both phones agree on the health', hpB === 80 && seenByA === 80, `B says ${hpB}, A sees ${seenByA}, A pop "${pop}"`);
+check('the friend gets hit, and both phones agree on the health', hpB === 66 && seenByA === 66, `B says ${hpB}, A sees ${seenByA}, A pop "${pop}"`);
 await B.screenshot({ path: '/home/user/chrome/shots/tabB-hit.png' });
 const frost = await B.$eval('#frost', (e) => Number(e.style.opacity));
 const dirs = await B.evaluate(() => window.__arrows);

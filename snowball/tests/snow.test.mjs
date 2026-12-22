@@ -333,17 +333,20 @@ test('double damage: an Ice Blast snowball takes twice the health, then it wears
   host.applyPowerUp(host.me, 'power');
   assert.ok(throwAt(host, 'a', 'b').thrown);
   run(clock, 2000, 20, all);
-  assert.equal(g.me.hp, SNOW.hp - SNOW.body * 2);
+  assert.equal(g.me.hp, SNOW.hp - SNOW.body * 2, 'double damage: 2 hits splat instead of 3');
   run(clock, POWERUPS.power.ms, 100, all);
+  g.me.hp = SNOW.hp; host.players.get('b').hp = SNOW.hp;
   assert.ok(throwAt(host, 'a', 'b').thrown);
   run(clock, 2000, 20, all);
-  assert.equal(g.me.hp, SNOW.hp - SNOW.body * 3, 'back to normal damage');
+  assert.equal(g.me.hp, SNOW.hp - SNOW.body, 'back to normal damage');
 });
-test('the shield soaks up 60 damage, then hits hurt again', () => {
+test('the shield blocks one hit, then hits hurt again', () => {
   const { clock, host, g, all } = playing(6_500_000);
   g.applyPowerUp(g.me, 'shield'); host.applyPowerUp(host.players.get('b'), 'shield');
-  for (let i = 0; i < 4; i++) { host.me.lastThrow = 0; assert.ok(throwAt(host, 'a', 'b').thrown); run(clock, 2000, 20, all); }
-  assert.equal(g.me.hp, SNOW.hp - (4 * SNOW.body - SNOW.shieldHp), '3 hits blocked, the 4th hurts');
+  host.me.lastThrow = 0; assert.ok(throwAt(host, 'a', 'b').thrown); run(clock, 2000, 20, all);
+  assert.equal(g.me.hp, SNOW.hp, 'the first hit is blocked');
+  host.me.lastThrow = 0; assert.ok(throwAt(host, 'a', 'b').thrown); run(clock, 2000, 20, all);
+  assert.equal(g.me.hp, SNOW.hp - SNOW.body, 'the next one hurts');
   assert.equal(host.players.get('b').hp, g.me.hp, 'both phones agree');
 });
 test('the snow sack lets you carry 10, back to 5 when it ends; cocoa heals; speed boots make you faster', () => {

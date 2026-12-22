@@ -6,12 +6,12 @@ await p.evaluate(() => { localStorage.clear(); localStorage.setItem('bsnow_name'
 await p.reload(); await p.waitForFunction(() => window.__game && document.getElementById('loadNote').hidden, { timeout: 60000 }); p.errorsSeen.length = 0;
 await sleep(800);
 const canes0 = await p.$eval('#canes', (e) => +e.textContent);
-check('daily gift is ready on the first visit', await p.$eval('#giftBtn', (e) => e.classList.contains('ready') && /day 1/.test(e.textContent)));
+check('daily gift is ready on the first visit', await p.$eval('#giftBtn', (e) => e.classList.contains('ready') && /Day 1/.test(e.textContent)));
 await p.screenshot({ path: 'shots/v9-home.png' });
 await p.click('#giftBtn'); await sleep(600);
 const canes1 = await p.$eval('#canes', (e) => +e.textContent);
 check('opening the gift adds 20 candy canes', canes1 - canes0 === 20, `${canes0} -> ${canes1}`);
-check('the gift can only be opened once a day', await p.$eval('#giftBtn', (e) => !e.classList.contains('ready') && /tomorrow/.test(e.textContent)));
+check('the gift can only be opened once a day', await p.$eval('#giftBtn', (e) => !e.classList.contains('ready') && /tomorrow/i.test(e.textContent)));
 await p.click('#goalsBtn'); await sleep(900);
 check('goals screen lists 3 challenges and the badges', await p.evaluate(() => document.querySelectorAll('#chList li').length === 3 && document.querySelectorAll('#achList .badge').length >= 15 && !document.getElementById('goals').hidden));
 await p.screenshot({ path: 'shots/v9-goals.png' });

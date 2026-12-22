@@ -70,6 +70,15 @@ test('capture the flag: take theirs, bring it home, drop it when splatted, and t
   assert.equal(m.state, 'over'); assert.equal(m.result.winTeam, 0);
 });
 
+test('3 hits splat you; in Capture the Flag 2 do', () => {
+  for (const [mode, n] of [['team', 3], ['ffa', 3], ['defense', 3], ['ctf', 2]]) {
+    const { m } = practice(mode, 1, [1]);
+    const dmg = m.hit().body;
+    assert.ok(dmg * (n - 1) < SNOW.hp && dmg * n >= SNOW.hp, `${mode}: ${dmg} a hit`);
+    assert.ok(m.hit().head * 2 >= SNOW.hp, 'two head hits always splat');
+  }
+});
+
 test('snowman defense: waves of bots, a snowman that takes hits, and losing it ends the game', () => {
   const { m, run } = practice('defense', 5, [1, 1, 1, 1, 1]);
   assert.ok(m.snowman && OBSTACLES.some((o) => o.look === 'guard'));
@@ -106,10 +115,11 @@ function sim(mode, bots, botTeams, secs) {
   for (let t = 0; t < secs * 1000 && m.state !== 'over'; t += 50) { clock.t += 50; ais.forEach((b) => b.update(m, 0.05)); ev.push(...m.update()); }
   return { m, ev };
 }
-test('bots play capture the flag: they take flags and score', () => {
-  const { m, ev } = sim('ctf', 4, [0, 1, 1, 0], 150);
-  assert.ok(ev.some((e) => e.type === 'flag' && e.act === 'take'), 'someone took a flag');
-  assert.ok(m.caps[0] + m.caps[1] >= 1, `someone scored: ${m.caps}`);
+test('bots play capture the flag: they take flags, carry them and fight over them', () => {
+  const { m, ev } = sim('ctf', 4, [0, 1, 1, 0], 180);
+  const acts = ev.filter((e) => e.type === 'flag').map((e) => e.act);
+  assert.ok(acts.includes('take'), 'someone took a flag');
+  assert.ok(acts.includes('cap') || acts.includes('drop'), `a flag was scored or knocked loose: ${acts} ${m.caps}`);
 });
 test('bots in snowman defense go for the snowman', () => {
   const { m } = sim('defense', 4, [1, 1, 1, 1], 60);

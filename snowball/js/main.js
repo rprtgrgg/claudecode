@@ -2,17 +2,18 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt, aimStraight, MAPS, setMap, setExtras, extrasKey, mapById, clearLine } from './world.js?v=9';
-import { Match, SNOW, COLORS, TEAMS, POWERUPS, GEAR, packLoadout, MODES, MODE_IDS, FFA_TARGETS } from './rules.js?v=9';
-import { CATEGORIES, ITEMS, item, wallet, EARN, randomLoadout, tryOwnerCode } from './store.js?v=9';
-import { Bot } from './bots.js?v=9';
-import { makeProgress, DAILY_GIFTS, xpForLevel as xpNeed } from './progress.js?v=9';
-import { buildCharacter, animate } from './character.js?v=9';
-import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE, dressCharacter, buildGear, animateGear } from './characters.js?v=9';
-import { loopback, relay, tabs } from './net.js?v=9';
+import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt, aimStraight, MAPS, setMap, setExtras, extrasKey, mapById, clearLine } from './world.js?v=10';
+import { Match, SNOW, COLORS, TEAMS, POWERUPS, GEAR, packLoadout, MODES, MODE_IDS, FFA_TARGETS } from './rules.js?v=10';
+import { CATEGORIES, ITEMS, item, wallet, EARN, randomLoadout, tryOwnerCode } from './store.js?v=10';
+import { Bot } from './bots.js?v=10';
+import { makeProgress, DAILY_GIFTS, xpForLevel as xpNeed } from './progress.js?v=10';
+import { buildCharacter, animate } from './character.js?v=10';
+import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE, dressCharacter, buildGear, animateGear } from './characters.js?v=10';
+import { loopback, relay, tabs } from './net.js?v=10';
+import { makeMusic } from './music.js?v=10';
 const progress = makeProgress(); // daily gift, challenges, levels and badges (saved in this browser)
 
-const VERSION = 9;
+const VERSION = 10;
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const debug = location.hash.includes('debug');
@@ -1033,6 +1034,24 @@ function toneNow({ f = 440, f1 = f, dur = 0.15, type = 'sine', vol = 0.2, at = 0
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
 }
+// background music (made in code): calm in the menus, fast in games
+const music = makeMusic(() => audio());
+music.setVolume(Number(localStorage.getItem('bsnow_music') ?? 0.5));
+const MUSIC_STEPS = [0.5, 1, 0]; // quiet, loud, off
+function setMusicLabel() {
+  for (const id of ['musicBtn', 'musicHud']) { const b = $(id); if (!b) continue; b.classList.toggle('off', !music.on); b.setAttribute('aria-label', music.on ? `Music ${music.volume >= 1 ? 'loud' : 'on'}` : 'Music off'); b.textContent = music.on ? (music.volume >= 1 ? '🎶' : '🎵') : '🎵'; }
+}
+function cycleMusic() {
+  const i = MUSIC_STEPS.indexOf(music.volume), v = MUSIC_STEPS[(i + 1) % MUSIC_STEPS.length];
+  music.setVolume(v); localStorage.setItem('bsnow_music', String(v)); setMusicLabel();
+  audio(); musicFor();
+  cheer(v === 0 ? 'Music off' : v >= 1 ? 'Music loud' : 'Music on');
+}
+// the right song for what's on screen
+function musicFor() {
+  if (!ac) return; // browsers only allow sound after a tap
+  music.play(!music.on ? null : match && !$('hud').hidden && (match.state === 'play' || match.state === 'countdown') ? 'game' : 'menu');
+}
 const sfx = {
   throw: (p = 0.5) => burst({ dur: 0.22, f0: 600 + p * 900, f1: 2400, type: 'bandpass', q: 1.2, vol: 0.35 }),
   splat: (near = 1) => { burst({ dur: 0.16, f0: 2600, f1: 300, vol: 0.45 * near }); burst({ dur: 0.08, f0: 400, f1: 120, vol: 0.4 * near }); },
@@ -1167,7 +1186,7 @@ function keyName(e) {
   if (c.startsWith('Arrow')) return c.toLowerCase();
   return (e.key || '').toLowerCase();
 }
-const GAME_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'shift', 'q', 'e', 'r', 'f', 'c', 'v', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+const GAME_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'shift', 'q', 'e', 'r', 'f', 'c', 'v', 'm', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
 function setDuck(on) { input.duck = on; $('duck').classList.toggle('on', on); }
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
@@ -1183,6 +1202,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'v') $('view').dispatchEvent(new PointerEvent('pointerdown'));
   if (k === 'r' || k === 'e') input.scoopDown = performance.now();
   if (k === 'c') setDuck(!input.duck);
+  if (k === 'm') cycleMusic();
 });
 window.addEventListener('keyup', (e) => {
   const k = keyName(e);
@@ -1360,6 +1380,7 @@ function show(id) {
   for (const s of ['home', 'lobby', 'end', 'store', 'maps', 'goals']) $(s).hidden = s !== id;
   if (id === 'home') renderProg();
   $('hud').hidden = id !== 'hud';
+  musicFor();
   if (id !== 'hud' && locked()) document.exitPointerLock();
   resize(); updateLockNote();
 }
@@ -1626,7 +1647,7 @@ function renderProg() {
   const left = ch.filter((c) => !c.done).length;
   $('chLeft').textContent = left ? `${left} goal${left === 1 ? '' : 's'}` : 'All done';
   $('giftBtn').classList.toggle('ready', g.can);
-  $('giftTxt').textContent = g.can ? `Open gift: day ${g.day}` : 'Next gift tomorrow';
+  $('giftTxt').textContent = g.can ? `Day ${g.day} gift` : 'Gift tomorrow';
 }
 function renderGoals() {
   updateCanes();
@@ -1653,6 +1674,12 @@ $('goalsBtn').onclick = () => { audio(); renderGoals(); show('goals'); };
 $('giftCard').addEventListener('click', (e) => { if (e.target.id === 'giftOpen') openGift(); });
 $('goalsBack').onclick = () => show('home');
 renderProg();
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { audio(); musicFor(); }, { once: true, capture: true });
+document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) ac.suspend(); else ac.resume(); });
+$('musicBtn').onclick = cycleMusic;
+$('musicHud').addEventListener('pointerdown', (e) => { e.stopPropagation(); cycleMusic(); });
+setMusicLabel();
+
 
 function updateCanes() { const c = wallet.canes; $('canes').textContent = c; $('storeCanes').textContent = c; $('goalsCanes').textContent = c; }
 function events(evs) {
@@ -1682,7 +1709,7 @@ function events(evs) {
         if (e.at) splatFx(e.at);
         if (!smWarned && e.hp <= SNOW.snowmanHp * 0.3 && e.hp > 0) { smWarned = true; banner('Save the snowman!', 'It is nearly melted', 1600); }
         break;
-      case 'fight': banner('Snowball fight!', match.practice ? 'Splat the bots' : 'Splat your friends', 1500); sfx.beep(true); break;
+      case 'fight': musicFor(); banner('Snowball fight!', match.practice ? 'Splat the bots' : 'Splat your friends', 1500); sfx.beep(true); break;
       case 'thrown': { const a = avatars.get(e.pid); if (a) a.throwAt = performance.now(); const p = match.players.get(e.pid); if (p) { const d = Math.hypot(p.x - me().x, p.z - me().z); if (d < 18) sfx.throw(0.3); } break; }
       case 'splat': if (e.at) { splatFx(e.at); const d = Math.hypot(e.at.x - me().x, e.at.z - me().z); sfx.splat(Math.max(0.15, 1 - d / 25)); } break;
       case 'hit': {
@@ -1867,6 +1894,7 @@ function frame() {
         hand.visible = p.alive && view === 1;
         if (input.throwDown && p.alive) showArc(throwOrigin(), throwVelocity(c)); else hideArc();
         hud();
+        music.hype = match.state === 'play' && (match.mode === 'defense' ? (match.snowman && match.snowman.hp < SNOW.snowmanHp * 0.3) || match.wave >= SNOW.waves - 1 : match.timeLeft() < 30000);
       }
       syncAvatars(dt);
       syncBalls();
@@ -1905,4 +1933,4 @@ applyQuality();
 requestAnimationFrame(frame);
 
 // for the automated tests
-window.__game = { get match() { return match; }, showcase, progress, get quality() { return quality; }, get bots() { return bots; }, avatars, input, begin, releaseThrow, startThrow, VERSION, errors, renderer, camera };
+window.__game = { get match() { return match; }, showcase, progress, music, get quality() { return quality; }, get bots() { return bots; }, avatars, input, begin, releaseThrow, startThrow, VERSION, errors, renderer, camera };

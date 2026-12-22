@@ -303,3 +303,8 @@ svg.cane{width:18px;height:18px;vertical-align:-3px;filter:drop-shadow(0 1px 1px
 #hud[data-mode="defense"] #blueScore{background:rgba(40,60,80,.75);font-size:17px}
 #hud[data-mode="defense"] #clock{font-size:18px}
 #mySplats{white-space:nowrap}
+
+/* music */
+.chip.ico.off,#musicHud.off{opacity:.45;text-decoration:line-through}
+#musicHud{right:auto;bottom:auto;left:max(12px,env(safe-area-inset-left));top:108px;font-size:15px;width:40px;padding:0}
+@media (max-height:430px){.chip.ico{flex:0 0 30px}}
