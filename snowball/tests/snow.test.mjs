@@ -68,7 +68,7 @@ function room(t0 = 1_000_000, n = 2) {
   const clock = { t: t0 }, b = bus();
   const host = new Match({ pid: 'a', name: 'Test Player 1', host: true, transport: b.make(), clock: () => clock.t });
   const guests = [];
-  for (let i = 1; i < n; i++) { clock.t += 7; guests.push(new Match({ pid: 'abcd'[i], name: `Test Player ${i + 1}`, host: false, transport: b.make(), clock: () => clock.t + i * 50000 })); }
+  for (let i = 1; i < n; i++) { clock.t += 7; guests.push(new Match({ pid: 'abcdefghijkl'[i], name: `Test Player ${i + 1}`, host: false, transport: b.make(), clock: () => clock.t + i * 50000 })); }
   return { clock, host, guests, all: [host, ...guests] };
 }
 function run(clock, ms, ms_step, all, each) {
@@ -82,7 +82,7 @@ const throwAt = (m, pid, target, part = 'body') => {
   return m.throwBall(pid, o, aimAt(o, { x: t.x, y: part === 'head' ? 1.42 : 0.9, z: t.z }, 20));
 };
 
-test('friends join with a code, the host starts, and both are placed in different corners', () => {
+test('friends join with a code, land on different teams, and start on opposite sides', () => {
   const { clock, host, guests, all } = room();
   const [g] = guests;
   run(clock, 1500, 50, all);
@@ -91,7 +91,8 @@ test('friends join with a code, the host starts, and both are placed in differen
   host.startMatch();
   run(clock, SNOW.countdownMs + 200, 50, all);
   assert.equal(host.state, 'play'); assert.equal(g.state, 'play');
-  assert.notDeepEqual([host.me.x, host.me.z], [g.me.x, g.me.z]);
+  assert.notEqual(host.me.team, g.me.team, 'two players are on different teams');
+  assert.ok(host.me.z * g.me.z < 0, 'opposite sides of the arena');
   assert.equal(g.players.get('a').x, host.me.x, 'each phone sees the other in the right corner');
 });
 
@@ -147,32 +148,73 @@ test('you need snowballs to throw; scooping makes more, up to five', () => {
   assert.equal(host.me.ammo, SNOW.maxBalls);
 });
 
-test('a third and fourth friend can join; a fifth is told the game is full', () => {
-  const { clock, host, guests, all } = room(5_000_000, 5);
-  run(clock, 4000, 50, all);
-  assert.equal(host.team().length, 4);
-  assert.equal(guests[3].state, 'full');
+test('up to 10 can join, 5 a side; an 11th is told the game is full', () => {
+  const { clock, host, guests, all } = room(5_000_000, 11);
+  run(clock, 6000, 50, all);
+  assert.equal(host.team().length, 10);
+  assert.equal(guests[9].state, 'full');
+  assert.equal(host.members(0).length, 5); assert.equal(host.members(1).length, 5);
+  assert.equal(guests[0].switchTeam(), false, 'no switching into a full team');
 });
 
-test('when time runs out, most splats wins', () => {
+test('in the waiting room you can switch teams, and everyone sees it', () => {
+  const { clock, host, guests, all } = room(5_500_000, 3);
+  run(clock, 3000, 50, all);
+  const g = guests[0], before = g.me.team;
+  assert.ok(g.switchTeam());
+  run(clock, 500, 50, all);
+  assert.equal(g.me.team, 1 - before);
+  assert.equal(host.players.get(g.pid).team, 1 - before, 'the host sees the switch');
+  assert.equal(guests[1].players.get(g.pid).team, 1 - before, 'other friends see it');
+  host.startMatch();
+  run(clock, SNOW.countdownMs + 200, 50, all);
+  assert.equal(guests[1].players.get(g.pid).team, g.me.team, 'teams hold when the game starts');
+});
+
+test('your own team’s snowballs don’t hurt you', () => {
+  const { clock, host, guests, all } = room(5_700_000, 3);
+  run(clock, 3000, 50, all);
+  // put guest 2 on the host's team
+  const [g1, g2] = guests;
+  if (g2.me.team !== host.me.team) g2.switchTeam();
+  if (g1.me.team === host.me.team) g1.switchTeam();
+  run(clock, 500, 50, all);
+  host.startMatch(); run(clock, SNOW.countdownMs + 200, 50, all);
+  assert.equal(g2.me.team, host.me.team);
+  g2.me.x = 12; g2.me.z = -6; host.me.x = 12; host.me.z = 3;
+  run(clock, 300, 50, all);
+  throwAt(host, 'a', g2.pid);
+  run(clock, 2000, 20, all);
+  assert.equal(g2.me.hp, SNOW.hp, 'teammate not hurt');
+  g1.me.x = 12; g1.me.z = -6; g2.me.x = 0; g2.me.z = 0;
+  run(clock, 500, 50, all);
+  throwAt(host, 'a', g1.pid);
+  run(clock, 2000, 20, all);
+  assert.equal(g1.me.hp, SNOW.hp - SNOW.body, 'the other team is hit');
+});
+
+test('when time runs out, the team with the most splats wins', () => {
   const { clock, host, guests, all } = room(6_000_000);
   const [g] = guests;
   run(clock, 1500, 50, all); host.startMatch(); run(clock, SNOW.countdownMs + 200, 50, all);
   g.me.kos = 0; host.players.get('b').kos = 2; g.me.kos = 2;
   run(clock, SNOW.matchMs, 500, all);
   assert.equal(host.state, 'over'); assert.equal(g.state, 'over');
-  assert.equal(host.result.winner, 'b');
+  assert.equal(host.result.winTeam, g.me.team);
+  assert.equal(g.result.winTeam, g.me.team);
+  assert.deepEqual(host.result.teamScores[g.me.team], 2);
 });
 
-test('practice: three bots move, throw, and can splat you; you can splat them', () => {
+test('practice: you and 2 bot friends against 3 bots; enemy bots splat you, friendly bots never hurt you', () => {
   const clock = { t: 7_000_000 };
   let r = 1;
   const rand = () => ((r = (r * 1103515245 + 12345) % 2147483648) / 2147483648);
-  const m = new Match({ pid: 'me', name: 'Test Player 1', practice: true, bots: 3, transport: { publish() { throw new Error('practice sends nothing'); }, onMessage() {} }, clock: () => clock.t });
-  const bots = ['bot1', 'bot2', 'bot3'].map((p) => new Bot(p, rand));
+  const m = new Match({ pid: 'me', name: 'Test Player 1', practice: true, bots: 5, botTeams: [0, 0, 1, 1, 1], transport: { publish() { throw new Error('practice sends nothing'); }, onMessage() {} }, clock: () => clock.t });
+  const bots = ['bot1', 'bot2', 'bot3', 'bot4', 'bot5'].map((p) => new Bot(p, rand));
+  assert.equal(m.members(0).length, 3); assert.equal(m.members(1).length, 3);
   assert.ok(m.startMatch());
   const evs = [];
-  const start = m.players.get('bot1').x;
+  const start = m.players.get('bot3').x;
   // I stand still in the open in the middle
   for (let i = 0; i < 3400; i++) { // nearly a whole 3-minute match
     clock.t += 50;
@@ -180,7 +222,8 @@ test('practice: three bots move, throw, and can splat you; you can splat them', 
     bots.forEach((b) => b.update(m, 0.05));
     evs.push(...m.update());
   }
-  assert.notEqual(m.players.get('bot1').x, start, 'bots walk');
+  assert.notEqual(m.players.get('bot3').x, start, 'bots walk');
+  assert.ok(evs.filter((e) => e.type === 'hit' && e.me).every((e) => m.teamOf(e.by) !== m.me.team), 'only the other team hits me');
   const thrown = evs.filter((e) => e.type === 'thrown').length;
   assert.ok(thrown > 20, `bots throw (${thrown})`);
   const hitsOnMe = evs.filter((e) => e.type === 'hit' && e.me).length;
@@ -189,10 +232,10 @@ test('practice: three bots move, throw, and can splat you; you can splat them', 
   const missed = evs.filter((e) => e.type === 'splat').length;
   assert.ok(missed > 5, `but they also miss (${missed})`);
   // I hit a bot
-  const b1 = m.players.get('bot1');
+  const b1 = m.players.get('bot3');
   b1.x = 0; b1.z = -8; m.me.ammo = 5;
   const before = b1.hp;
-  for (let i = 0; i < 3 && b1.hp === before; i++) { clock.t += 500; throwAt(m, 'me', 'bot1'); for (let k = 0; k < 40; k++) { clock.t += 20; b1.x = 0; b1.z = -8; b1.crouch = false; m.update(); } }
+  for (let i = 0; i < 3 && b1.hp === before; i++) { clock.t += 500; throwAt(m, 'me', 'bot3'); for (let k = 0; k < 40; k++) { clock.t += 20; b1.x = 0; b1.z = -8; b1.crouch = false; m.update(); } }
   assert.ok(b1.hp < before || !b1.alive, 'my snowball hits the bot');
 });
 

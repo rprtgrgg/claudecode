@@ -22,7 +22,7 @@ export class Bot {
   // Sometimes jump or slide out of the way of a snowball coming at me.
   dodge(match, me, now) {
     for (const b of match.balls.values()) {
-      if (b.done || b.owner === this.pid || this.dodged.has(b.id)) continue;
+      if (b.done || b.owner === this.pid || match.teamOf(b.owner) === me.team || this.dodged.has(b.id)) continue;
       const t = (now - b.t0) / 1000, p = ballAt(b.o, b.v, t);
       const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz);
       if (d > 7 || d < 1.5 || dx * b.v.x + dz * b.v.z <= 0) continue;
@@ -53,7 +53,7 @@ export class Bot {
     const eye = { x: me.x, y: BODY.eye, z: me.z };
     let target = null, best = Infinity;
     for (const p of match.players.values()) {
-      if (p.pid === this.pid || !p.alive || now < (p.safeUntil || 0)) continue;
+      if (p.pid === this.pid || p.team === me.team || !p.alive || now < (p.safeUntil || 0)) continue;
       const head = { x: p.x, y: bodyShape(p).headY, z: p.z };
       const seen = clearLine(eye, head) || clearLine(eye, { x: p.x, y: 1.0, z: p.z });
       const d = Math.hypot(p.x - me.x, p.z - me.z) + (seen ? 0 : 12);

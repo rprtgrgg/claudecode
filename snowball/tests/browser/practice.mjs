@@ -1,13 +1,19 @@
 import { launch, open, sleep, check, results } from './lib.mjs';
 const b = await launch();
 const p = await open(b, '?#debug');
+await p.waitForFunction(() => document.getElementById('loadNote').hidden, { timeout: 60000 });
+await sleep(1500);
 await p.screenshot({ path: '/home/user/chrome/shots/home.png' });
+await p.click('#nextChar'); await sleep(1500);
+await p.screenshot({ path: '/home/user/chrome/shots/home2.png' });
+check('the character picker changes the character', (await p.$eval('#charName', (e) => e.textContent)) === 'Viking');
+await p.click('#prevChar'); await sleep(300);
 await p.click('#practice');
 await sleep(500);
 check('practice starts with a countdown', await p.$eval('#hud', (e) => !e.hidden));
 await sleep(3300);
-const st = await p.evaluate(() => ({ state: __game.match.state, ammo: __game.match.me.ammo, hp: __game.match.me.hp, bots: [...__game.match.players.values()].filter((q) => q.bot).length }));
-check('the fight is on with 3 bots and 5 snowballs', st.state === 'play' && st.bots === 3 && st.ammo === 5, JSON.stringify(st));
+const st = await p.evaluate(() => ({ state: __game.match.state, ammo: __game.match.me.ammo, hp: __game.match.me.hp, bots: [...__game.match.players.values()].filter((q) => q.bot).length, teams: __game.match.teamScores && [0, 1].map((t) => __game.match.members(t).length) }));
+check('the fight is on with 5 bots (3 v 3) and 5 snowballs', st.state === 'play' && st.bots === 5 && st.ammo === 5, JSON.stringify(st));
 await p.screenshot({ path: '/home/user/chrome/shots/start.png' });
 // hold THROW with a finger for a long throw: the arc shows, then the ball flies
 const box = await p.$eval('#throw', (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
@@ -64,16 +70,16 @@ check('the bots walk around and throw snowballs', s2.throws > 5, JSON.stringify(
 await p.screenshot({ path: '/home/user/chrome/shots/bots.png' });
 console.log('frames per second in this test browser (software 3D, no graphics chip):', frames0);
 // throw at a bot standing in front of me
-await p.evaluate(() => { const m = __game.match, me = m.me, b = m.players.get('bot1'); me.alive = true; me.hp = 100; me.x = 12; me.z = 6; b.x = 12; b.z = -2; b.alive = true; me.yaw = 0; me.pitch = 0; me.ammo = 5; me.safeUntil = m.now() + 4000; __game.botsFrozen = true; });
-await p.evaluate(() => { __game.bots.length = 0; const m = __game.match, b = m.players.get('bot1'); b.hp = 100; b.respawnAt = 0; window.__freeze = setInterval(() => { b.x = 12; b.z = -2; b.y = 0; b.slide = false; b.crouch = false; b.alive = true; }, 5); });
+await p.evaluate(() => { const m = __game.match, me = m.me, b = [...m.players.values()].find((q) => q.bot && q.team !== me.team); window.__tid = b.pid; me.alive = true; me.hp = 100; me.x = 12; me.z = 6; b.x = 12; b.z = -2; b.alive = true; me.yaw = 0; me.pitch = 0; me.ammo = 5; me.safeUntil = m.now() + 4000; __game.botsFrozen = true; });
+await p.evaluate(() => { __game.bots.length = 0; const m = __game.match, b = m.players.get(window.__tid); b.hp = 100; b.respawnAt = 0; window.__freeze = setInterval(() => { b.x = 12; b.z = -2; b.y = 0; b.slide = false; b.crouch = false; b.alive = true; }, 5); });
 for (let i = 0; i < 5; i++) { // point the crosshair at the bot's chest
   await p.evaluate(() => { const c = __game.camera.position, me = __game.match.me; me.yaw = Math.atan2(-(12 - c.x), -(-2 - c.z)); me.pitch = Math.atan2(1.0 - c.y, Math.hypot(12 - c.x, -2 - c.z)); });
   await sleep(250);
 }
-const hp0 = await p.evaluate(() => __game.match.players.get('bot1').hp);
+const hp0 = await p.evaluate(() => __game.match.players.get(window.__tid).hp);
 await p.touchscreen.tap(box.x, box.y);
 await sleep(1200);
-const hpB = await p.evaluate(() => __game.match.players.get('bot1').hp);
+const hpB = await p.evaluate(() => __game.match.players.get(window.__tid).hp);
 const pop = await p.$eval('#pop', (e) => e.textContent);
 check('my snowball hits a bot 8 m away with a quick throw', hpB < hp0, `bot ${hp0} -> ${hpB}, pop "${pop}"`);
 await p.evaluate(() => clearInterval(window.__freeze));

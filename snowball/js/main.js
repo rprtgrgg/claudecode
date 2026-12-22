@@ -2,13 +2,14 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt } from './world.js?v=2';
-import { Match, SNOW, COLORS } from './rules.js?v=2';
-import { Bot } from './bots.js?v=2';
-import { buildCharacter, animate } from './character.js?v=2';
-import { loopback, relay, tabs } from './net.js?v=2';
+import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt } from './world.js?v=3';
+import { Match, SNOW, COLORS, TEAMS } from './rules.js?v=3';
+import { Bot } from './bots.js?v=3';
+import { buildCharacter, animate } from './character.js?v=3';
+import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion } from './characters.js?v=3';
+import { loopback, relay, tabs } from './net.js?v=3';
 
-const VERSION = 2;
+const VERSION = 3;
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const debug = location.hash.includes('debug');
@@ -36,9 +37,31 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
-const SKY = 0xbfdcf2;
-scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 26, 75);
+const SKY = 0xc9e2f5;
+scene.fog = new THREE.Fog(SKY, 30, 95);
+// a soft sky: deep blue overhead, pale near the snowy hills, warm near the sun
+{
+  const g = new THREE.SphereGeometry(160, 32, 16);
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { sunDir: { value: new THREE.Vector3(-14, 22, 10).normalize() } },
+    vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: `varying vec3 vP; uniform vec3 sunDir;
+      void main(){
+        float h = clamp(vP.y, -0.1, 1.0);
+        vec3 top = vec3(0.32,0.58,0.88), mid = vec3(0.72,0.85,0.96), low = vec3(0.86,0.92,0.98);
+        vec3 c = mix(low, mid, smoothstep(0.0, 0.18, h));
+        c = mix(c, top, smoothstep(0.18, 0.85, h));
+        float s = max(dot(vP, sunDir), 0.0);
+        c += vec3(1.0,0.86,0.62) * (pow(s, 24.0) * 0.55 + pow(s, 400.0) * 1.2);
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+  const sky = new THREE.Mesh(g, m);
+  sky.renderOrder = -1;
+  scene.add(sky);
+  scene.userData.sky = sky;
+}
 const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
@@ -98,6 +121,37 @@ const mat = {
   mountain: new THREE.MeshStandardMaterial({ color: 0x9fb4c6, roughness: 1, flatShading: true }),
 };
 const shadowy = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
+// a soft snow texture with little sparkles, made in code
+function snowTexture(size = 256, blocks = false) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const x = c.getContext('2d');
+  x.fillStyle = '#f2f7fc'; x.fillRect(0, 0, size, size);
+  for (let i = 0; i < 900; i++) {
+    const r = Math.random() * 9 + 2, px = Math.random() * size, py = Math.random() * size;
+    const g = x.createRadialGradient(px, py, 0, px, py, r);
+    const shade = Math.random() < 0.5 ? '210,225,240' : '255,255,255';
+    g.addColorStop(0, `rgba(${shade},${0.18 + Math.random() * 0.2})`); g.addColorStop(1, `rgba(${shade},0)`);
+    x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill();
+  }
+  for (let i = 0; i < 160; i++) { x.fillStyle = `rgba(255,255,255,${0.6 + Math.random() * 0.4})`; x.fillRect(Math.random() * size, Math.random() * size, 1.5, 1.5); }
+  if (blocks) {
+    x.strokeStyle = 'rgba(150,180,205,.55)'; x.lineWidth = 3;
+    for (let r = 0; r < 4; r++) { const y = (r * size) / 4; x.beginPath(); x.moveTo(0, y); x.lineTo(size, y); x.stroke();
+      for (let k = 0; k < 3; k++) { const bx = ((k + (r % 2) * 0.5) * size) / 3; x.beginPath(); x.moveTo(bx, y); x.lineTo(bx, y + size / 4); x.stroke(); } }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+{
+  const gt = snowTexture(256); gt.repeat.set(40, 40);
+  mat.snow.map = gt; mat.snow.color.set(0xffffff);
+  const wt = snowTexture(256, true); wt.repeat.set(1, 1);
+  mat.wall.map = wt; mat.wall.color.set(0xf4f9ff);
+  mat.ice.color.set(0xa9d6f2); mat.ice.roughness = 0.25; mat.ice.metalness = 0.1;
+}
 
 // ground: flat inside the arena, soft bumps outside
 {
@@ -236,6 +290,59 @@ function mergeStatic(root) {
   }
 }
 
+// ---------- decorations around the arena ----------
+{
+  const wood = new THREE.MeshStandardMaterial({ color: 0x7a4b2a, roughness: 0.9 });
+  const darkWood = new THREE.MeshStandardMaterial({ color: 0x4e2f1a, roughness: 0.95 });
+  const roofSnow = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+  const glow = new THREE.MeshStandardMaterial({ color: 0xffd58a, emissive: 0xffb347, emissiveIntensity: 1.6 });
+  const cabin = (x, z, ry) => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 4), wood); body.position.y = 1.5; g.add(shadowy(body));
+    { const logs = []; for (let i = 0; i < 6; i++) { const lg = new THREE.CylinderGeometry(0.13, 0.13, 5.1, 8); lg.rotateZ(Math.PI / 2); lg.translate(0, 0.25 + i * 0.5, 2.02); logs.push(lg); } g.add(new THREE.Mesh(mergeGeometries(logs), darkWood)); }
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 3.6, 2.2, 4, 1), roofSnow); roof.rotation.y = Math.PI / 4; roof.scale.set(1, 1, 0.85); roof.position.y = 4.1; g.add(shadowy(roof));
+    for (const wx of [-1.3, 1.3]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.8), glow); w.position.set(wx, 1.7, 2.16); g.add(w); }
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.7), darkWood); door.position.set(0, 0.85, 2.16); g.add(door);
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.6, 0.6), new THREE.MeshStandardMaterial({ color: 0x8c5a4a, roughness: 1 })); chimney.position.set(1.4, 4.6, -0.6); g.add(chimney);
+    g.position.set(x, 0, z); g.rotation.y = ry;
+    scene.add(g);
+  };
+  cabin(-27, -6, Math.PI / 2); cabin(27, 8, -Math.PI / 2); cabin(6, -28, 0); cabin(-8, 28, Math.PI);
+  // a big tree with coloured lights and a star, outside the north fence
+  const big = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.55, 2, 10), mat.bark); trunk.position.y = 1; big.add(shadowy(trunk));
+  for (let i = 0; i < 5; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry(3.2 - i * 0.55, 2.6, 12), mat.pine); c.position.y = 2.6 + i * 1.6; big.add(shadowy(c)); const sc = new THREE.Mesh(new THREE.ConeGeometry((3.2 - i * 0.55) * 0.6, 1.1, 12), mat.pineSnow); sc.position.y = 3.4 + i * 1.6; big.add(sc); }
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), new THREE.MeshStandardMaterial({ color: 0xffe066, emissive: 0xffcc00, emissiveIntensity: 1.5 })); star.position.y = 11.2; big.add(star);
+  const bulbColors = [0xff4d4d, 0xffd84d, 0x4dd2ff, 0x7dff6a, 0xff7ae0];
+  const bulbGeo = new THREE.SphereGeometry(0.11, 8, 6);
+  const bulbs = new THREE.InstancedMesh(bulbGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), 70);
+  for (let i = 0; i < 70; i++) {
+    const h = Math.random(), y = 2.2 + h * 8.2, r = (3.1 - h * 2.8) * 0.95, a = Math.random() * Math.PI * 2;
+    bulbs.setMatrixAt(i, new THREE.Matrix4().makeTranslation(Math.cos(a) * r, y, Math.sin(a) * r));
+    bulbs.setColorAt(i, new THREE.Color(bulbColors[i % bulbColors.length]).multiplyScalar(1.3));
+  }
+  big.add(bulbs);
+  big.position.set(7, 0, -26.5);
+  scene.add(big);
+  scene.userData.star = star;
+  // string lights along the fences
+  const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 6, 5), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.2 }), 240);
+  const m4 = new THREE.Matrix4(), col = new THREE.Color();
+  let n = 0;
+  for (let i = 0; i < 60; i++) for (const [x, z] of [[-ARENA - 0.6 + (i / 59) * (2 * ARENA + 1.2), -ARENA - 0.6], [-ARENA - 0.6 + (i / 59) * (2 * ARENA + 1.2), ARENA + 0.6], [-ARENA - 0.6, -ARENA + (i / 59) * 2 * ARENA], [ARENA + 0.6, -ARENA + (i / 59) * 2 * ARENA]]) {
+    const sag = Math.abs(Math.sin((i / 59) * Math.PI * 20)) * 0.12;
+    m4.makeTranslation(x, 1.38 - sag, z); lights.setMatrixAt(n, m4); lights.setColorAt(n, col.setHex(bulbColors[n % bulbColors.length])); n++;
+  }
+  scene.add(lights);
+  // lamp posts at the four corners, with a warm glow
+  const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,220,150,.9)'); g.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+  for (const [x, z] of [[-ARENA - 1.5, -ARENA - 1.5], [ARENA + 1.5, -ARENA - 1.5], [-ARENA - 1.5, ARENA + 1.5], [ARENA + 1.5, ARENA + 1.5]]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4, 8), new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.5, metalness: 0.4 })); pole.position.set(x, 2, z); scene.add(shadowy(pole));
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), glow); lamp.position.set(x, 4.1, z); scene.add(lamp);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); halo.scale.set(3, 3, 1); halo.position.set(x, 4.1, z); scene.add(halo);
+  }
+}
+
 // falling snow
 const flakes = (() => {
   const N = 1400, g = new THREE.BufferGeometry(), p = new Float32Array(N * 3);
@@ -277,13 +384,22 @@ function nameTag(text, color) {
   return s;
 }
 const avatars = new Map();
+const ringGeo = new THREE.RingGeometry(0.42, 0.55, 28);
 function buildAvatar(p) {
   const rig = buildCharacter(p.color);
   const g = new THREE.Group();
   g.add(rig.root);
   const tag = nameTag(p.name, p.color); tag.position.y = 2.05; g.add(tag);
+  // a team-coloured ring on the snow under each player
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.75, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring);
   scene.add(g);
-  return { g, rig, tag, name: p.name, color: p.color, shown: { x: p.x, z: p.z, y: p.y || 0, yaw: p.yaw }, speed: 0, throwAt: -1e9, hit: 0, dead: 0, stepAcc: 0, wasAir: false, wasSlide: false };
+  const a = { g, rig, ring, tag, name: p.name, color: p.color, char: p.char, ch: null, shown: { x: p.x, z: p.z, y: p.y || 0, yaw: p.yaw }, speed: 0, back: false, throwAt: -1e9, hit: 0, dead: 0, stepAcc: 0, wasAir: false, wasSlide: false };
+  makeCharacter(p.char || 'knight', p.color).then((ch) => {
+    if (avatars.get(p.pid) !== a) return;
+    g.remove(rig.root); g.add(ch.holder); a.ch = ch;
+  }).catch((e) => console.warn('character did not load; keeping the simple one', e));
+  return a;
 }
 // what each avatar is doing, for its animation
 function avatarState(p, a, dt, mine) {
@@ -292,14 +408,16 @@ function avatarState(p, a, dt, mine) {
     scoop: mine ? !!input.scoopDown && p.ammo < SNOW.maxBalls : false,
     charge: mine && input.throwDown ? Math.max(0.05, charge()) : 0,
     sinceThrow: (performance.now() - a.throwAt) / 1000, hit: a.hit, dead: a.dead, t: performance.now() / 1000,
-    hasBall: (p.ammo ?? 1) > 0,
+    hasBall: (p.ammo ?? 1) > 0, back: a.back,
+    cheer: match.state === 'over' && match.result && !match.result.draw && match.result.winTeam === p.team,
+    sad: match.state === 'over' && match.result && !match.result.draw && match.result.winTeam !== p.team,
   };
 }
 function syncAvatars(dt) {
   for (const p of match.players.values()) {
     const mine = p.pid === match.pid;
     let a = avatars.get(p.pid);
-    if (!a || a.name !== p.name || a.color !== p.color) { if (a) scene.remove(a.g); a = buildAvatar(p); avatars.set(p.pid, a); }
+    if (!a || a.name !== p.name || a.color !== p.color || a.char !== p.char) { if (a) scene.remove(a.g); a = buildAvatar(p); avatars.set(p.pid, a); }
     const fresh = p.local || match.clock() - p.seen < 8000;
     a.g.visible = fresh && (!mine || view === 3) && (p.alive || a.dead < 2.5);
     a.tag.visible = !mine && p.alive;
@@ -308,13 +426,17 @@ function syncAvatars(dt) {
     const px = a.shown.x, pz = a.shown.z;
     a.shown.x += (p.x - a.shown.x) * k; a.shown.z += (p.z - a.shown.z) * k; a.shown.y += ((p.y || 0) - a.shown.y) * (p.local ? 1 : Math.min(1, dt * 15));
     let dy = p.yaw - a.shown.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.shown.yaw += dy * (p.local ? 1 : Math.min(1, dt * 12));
-    const sp = dt > 0 ? Math.hypot(a.shown.x - px, a.shown.z - pz) / dt : 0;
+    const mvx = a.shown.x - px, mvz = a.shown.z - pz;
+    const sp = dt > 0 ? Math.hypot(mvx, mvz) / dt : 0;
     a.speed += (Math.min(9, sp) - a.speed) * Math.min(1, dt * 10);
+    if (sp > 0.3) a.back = mvx * -Math.sin(a.shown.yaw) + mvz * -Math.cos(a.shown.yaw) < -0.3 * Math.hypot(mvx, mvz);
     a.g.position.set(a.shown.x, a.shown.y, a.shown.z);
     a.g.rotation.y = a.shown.yaw;
     a.hit = Math.max(0, a.hit - dt * 3);
     a.dead = p.alive ? 0 : a.dead + dt * 1.6;
-    animate(a.rig, avatarState(p, a, dt, mine), dt);
+    const st = avatarState(p, a, dt, mine);
+    if (a.ch) animateCharacter(a.ch, st, dt); else animate(a.rig, st, dt);
+    a.ring.visible = p.alive;
     a.tag.position.y = (p.slide ? 1.0 : p.crouch ? 1.5 : 2.08) + a.shown.y;
     // blink while safe after coming back
     a.rig.root.visible = !(p.alive && match.now() < (p.safeUntil || 0) && Math.floor(performance.now() / 120) % 2);
@@ -389,13 +511,57 @@ function splatFx(at, big = false) {
   scene.add(mark);
   puffs.push({ m: mark, mark: true, age: 0, life: 6 });
 }
+// A big snowy hit: chunks flying, a white puff ring, the damage number floating up, and stars for a head hit.
+const ringFxGeo = new THREE.RingGeometry(0.2, 0.42, 24);
+function textSprite(text, color, size = 1) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 96;
+  const x = c.getContext('2d');
+  x.font = '900 64px "Baloo 2", system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineWidth = 10; x.strokeStyle = 'rgba(20,50,90,.85)'; x.strokeText(text, 128, 50);
+  x.fillStyle = color; x.fillText(text, 128, 50);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+  s.scale.set(1.6 * size, 0.6 * size, 1); s.renderOrder = 12;
+  return s;
+}
+function hitFx(at, head, dmg, ko) {
+  splatFx(at, true);
+  // a burst of snow chunks
+  for (let i = 0; i < (ko ? 34 : 20); i++) {
+    const m = new THREE.Mesh(puffGeo, mat.ball);
+    m.position.set(at.x, at.y, at.z);
+    const a = Math.random() * Math.PI * 2, el = Math.random() * 1.2, sp = 2 + Math.random() * (ko ? 6 : 4);
+    puffs.push({ m, v: new THREE.Vector3(Math.cos(a) * Math.cos(el) * sp, Math.sin(el) * sp + 1.5, Math.sin(a) * Math.cos(el) * sp), age: 0, life: 0.6 + Math.random() * 0.5 });
+    m.scale.setScalar(0.8 + Math.random() * 1.6);
+    scene.add(m);
+  }
+  // a quick white ring facing the camera
+  const ring = new THREE.Mesh(ringFxGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide }));
+  ring.position.set(at.x, at.y, at.z); ring.lookAt(camera.position);
+  scene.add(ring);
+  puffs.push({ m: ring, ring: true, age: 0, life: 0.35 });
+  // the damage, floating up
+  const num = textSprite(ko ? 'SPLAT!' : `-${dmg}`, ko ? '#ff5a64' : head ? '#ffd23f' : '#ffffff', ko ? 1.5 : head ? 1.2 : 1);
+  num.position.set(at.x, at.y + 0.5, at.z);
+  scene.add(num);
+  puffs.push({ m: num, rise: true, age: 0, life: 1.0 });
+  // stars for a head hit
+  if (head) for (let i = 0; i < 5; i++) {
+    const st = textSprite('★', '#ffe066', 0.7);
+    st.position.set(at.x, at.y + 0.2, at.z);
+    scene.add(st);
+    puffs.push({ m: st, star: true, cx: at.x, cy: at.y + 0.25, cz: at.z, a0: (i / 5) * Math.PI * 2, age: 0, life: 1.1 });
+  }
+}
 function stepFx(dt) {
   for (let i = puffs.length - 1; i >= 0; i--) {
     const f = puffs[i];
     f.age += dt;
-    if (!f.mark) { f.v.y -= 9 * dt; f.m.position.addScaledVector(f.v, dt); f.m.scale.multiplyScalar(1 - dt * 1.2); }
+    if (f.ring) { const k = f.age / f.life; f.m.scale.setScalar(1 + k * 3.5); f.m.material.opacity = 0.95 * (1 - k); }
+    else if (f.rise) { f.m.position.y += dt * 1.3; f.m.material.opacity = Math.min(1, 2.2 * (1 - f.age / f.life)); }
+    else if (f.star) { const a = f.a0 + f.age * 7, r = 0.32; f.m.position.set(f.cx + Math.cos(a) * r, f.cy + Math.sin(f.age * 9) * 0.04, f.cz + Math.sin(a) * r); f.m.material.opacity = Math.min(1, 2 * (1 - f.age / f.life)); }
+    else if (!f.mark) { f.v.y -= 9 * dt; f.m.position.addScaledVector(f.v, dt); if (f.m.position.y < 0.03) { f.m.position.y = 0.03; f.v.y *= -0.3; f.v.x *= 0.6; f.v.z *= 0.6; } f.m.scale.multiplyScalar(1 - dt * 1.2); }
     else f.m.material.opacity = Math.max(0, (f.own ? 0.55 : 0.9) * (1 - f.age / f.life));
-    if (f.age > f.life) { scene.remove(f.m); if (f.mark) { if (!f.own) f.m.geometry.dispose(); f.m.material.dispose(); } puffs.splice(i, 1); }
+    if (f.age > f.life) { scene.remove(f.m); if (f.mark || f.ring) { if (!f.own && !f.ring) f.m.geometry.dispose(); f.m.material.dispose(); } if (f.rise || f.star) { f.m.material.map.dispose(); f.m.material.dispose(); } puffs.splice(i, 1); }
   }
 }
 function syncBalls() {
@@ -436,7 +602,7 @@ function showArc(o, v) {
 function hideArc() { arcDots.visible = false; arcLand.visible = false; }
 
 // ---------- sounds (all made in code) ----------
-let ac = null;
+let ac = null, muted = !!localStorage.getItem('bsnow_mute');
 function audio() {
   if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch {} }
   if (ac && ac.state === 'suspended') ac.resume();
@@ -448,14 +614,16 @@ function noise(dur) {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   const s = a.createBufferSource(); s.buffer = b; return s;
 }
-function burst({ dur = 0.2, f0 = 800, f1 = 400, q = 1, type = 'lowpass', vol = 0.4, at = 0 }) {
+function burst(o) { if (!muted) burstNow(o); }
+function burstNow({ dur = 0.2, f0 = 800, f1 = 400, q = 1, type = 'lowpass', vol = 0.4, at = 0 }) {
   const a = audio(); const s = noise(dur); if (!a || !s) return;
   const t = a.currentTime + at, f = a.createBiquadFilter(), g = a.createGain();
   f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   s.connect(f).connect(g).connect(a.destination); s.start(t); s.stop(t + dur + 0.02);
 }
-function tone({ f = 440, f1 = f, dur = 0.15, type = 'sine', vol = 0.2, at = 0 }) {
+function tone(o) { if (!muted) toneNow(o); }
+function toneNow({ f = 440, f1 = f, dur = 0.15, type = 'sine', vol = 0.2, at = 0 }) {
   const a = audio(); if (!a) return;
   const t = a.currentTime + at, o = a.createOscillator(), g = a.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
@@ -674,7 +842,8 @@ function hud() {
   }
   const t = Math.ceil(m.timeLeft() / 1000);
   const board = m.standings();
-  const key = [p.hp, p.ammo, t, p.alive, board.map((b) => `${b.name}:${b.kos}:${m.players.get(b.pid)?.alive}`).join(',')].join('|');
+  const ts = m.teamScores();
+  const key = [p.hp, p.ammo, t, p.alive, ts.join(':'), board.map((b) => `${b.name}:${b.kos}:${m.players.get(b.pid)?.alive}`).join(',')].join('|');
   if (key !== lastHud) {
     lastHud = key;
     $('hpBar').style.width = `${(p.hp / SNOW.hp) * 100}%`;
@@ -684,7 +853,9 @@ function hud() {
     $('throw').classList.toggle('empty', p.ammo <= 0);
     $('clock').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
     $('mySplats').textContent = `${p.kos} ${p.kos === 1 ? 'splat' : 'splats'}`;
-    $('board').innerHTML = board.map((b) => `<li class="${b.pid === m.pid ? 'me' : ''} ${m.players.get(b.pid)?.alive ? '' : 'down'}"><i style="background:#${b.color.toString(16).padStart(6, '0')}"></i>${esc(b.name)}<b>${b.kos}</b></li>`).join('');
+    $('redScore').textContent = ts[0]; $('blueScore').textContent = ts[1];
+    const shown = board.length > 6 ? board.slice(0, 6) : board; // keep the list short on a phone
+    $('board').innerHTML = shown.map((b) => `<li class="t${b.team} ${b.pid === m.pid ? 'me' : ''} ${m.players.get(b.pid)?.alive ? '' : 'down'}"><i></i>${esc(b.name)}<b>${b.kos}</b></li>`).join('');
   }
   // power ring and scoop ring
   const c = charge();
@@ -702,6 +873,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // ---------- the game ----------
 let match = null, bots = [], transport = null, mode = 'practice', code = '';
+let myChar = CHARACTERS.some((c) => c.id === localStorage.getItem('bsnow_char')) ? localStorage.getItem('bsnow_char') : 'knight';
+const SHOW = { x: 2.5, z: -15.8 }; // a quiet snowy spot for the menu character
 let view = Number(qs.get('view') || localStorage.getItem('bsnow_view') || 3); // 3 = see your own player, 1 = through your eyes
 let shake = 0;
 const me = () => match.me;
@@ -721,8 +894,10 @@ async function begin(m, joinCode = '') {
   if (transport) try { transport.close(); } catch {}
   if (m === 'practice') {
     transport = loopback();
-    match = new Match({ pid, name: myName(), practice: true, bots: 3, transport });
-    bots = ['bot1', 'bot2', 'bot3'].map((b) => new Bot(b));
+    const ids = CHARACTERS.map((c) => c.id);
+    const botChars = [0, 1, 2, 3, 4].map((i) => ids[(charIndex(myChar) + 1 + i) % ids.length]);
+    match = new Match({ pid, name: myName(), practice: true, bots: 5, botTeams: [0, 0, 1, 1, 1], botChars, char: myChar, transport });
+    bots = ['bot1', 'bot2', 'bot3', 'bot4', 'bot5'].map((b) => new Bot(b));
     match.startMatch();
     return;
   }
@@ -737,20 +912,31 @@ async function begin(m, joinCode = '') {
     return;
   } finally { ['practice', 'host', 'join'].forEach((id) => ($(id).disabled = false)); }
   bots = [];
-  match = new Match({ pid, name: myName(), host: m === 'host', transport });
+  match = new Match({ pid, name: myName(), host: m === 'host', char: myChar, transport });
   $('lobbyCode').textContent = code;
-  $('lobbyHint').innerHTML = m === 'host' ? 'Ask your friends to tap <b>Join a friend</b> and type this code.' : 'Waiting for the player who started the game…';
+  $('lobbyHint').innerHTML = m === 'host' ? 'Friends open the game, type this code and tap <b>Join</b>. Up to 5 on each team.' : 'Waiting for the player who started the game…';
   show('lobby');
   renderLobby();
 }
+const charName = (id) => CHARACTERS[charIndex(id)].name;
 function renderLobby() {
   if (!match || $('lobby').hidden) return;
   const team = match.team();
-  $('lobbyList').innerHTML = team.map((p) => `<li><i style="background:#${p.color.toString(16).padStart(6, '0')}"></i>${esc(p.name)}${p.pid === match.pid ? '<span>you</span>' : ''}</li>`).join('');
+  for (const [t, list, count] of [[0, 'redList', 'redCount'], [1, 'blueList', 'blueCount']]) {
+    const ps = match.members(t);
+    $(count).textContent = `${ps.length}/${SNOW.teamSize}`;
+    $(list).innerHTML = ps.map((p) => `<li>${esc(p.name)}${p.pid === match.pid ? ' <span>you</span>' : ''}<small>${esc(charName(p.char))}</small></li>`).join('')
+      + Array.from({ length: SNOW.teamSize - ps.length }, () => '<li class="empty">open spot</li>').join('');
+  }
+  const other = 1 - me().team;
+  const sw = $('switchTeam');
+  sw.disabled = match.members(other).length >= SNOW.teamSize;
+  sw.textContent = `Switch to ${TEAMS[other].name}`;
+  sw.className = `big ghost sw${other}`;
   const b = $('startMatch');
   b.hidden = !match.host;
   b.disabled = !match.canStart();
-  b.textContent = match.canStart() ? `Start the snowball fight (${team.length} players)` : 'Waiting for a friend to join…';
+  b.textContent = match.canStart() ? `Start (${team.length} players)` : 'Waiting for a friend…';
   if (!match.host) $('lobbyHint').textContent = match.synced ? 'You\u2019re in! Waiting for the game to start…' : 'Looking for that game…';
 }
 $('practice').onclick = () => begin('practice');
@@ -761,6 +947,42 @@ $('join').onclick = () => {
   begin('join', c);
 };
 $('startMatch').onclick = () => { match.startMatch(); };
+$('switchTeam').onclick = () => { if (match) { match.switchTeam(); renderLobby(); } };
+$('howBtn').onclick = () => { $('how').hidden = false; };
+$('howClose').onclick = () => { $('how').hidden = true; };
+const setSoundLabel = () => { $('soundBtn').textContent = muted ? 'Sound: off' : 'Sound: on'; };
+$('soundBtn').onclick = () => { muted = !muted; localStorage.setItem('bsnow_mute', muted ? '1' : ''); setSoundLabel(); if (!muted) sfx.made(); };
+setSoundLabel();
+$('ver').textContent = `Version ${VERSION}`;
+
+// ---------- character picker and the character on the menu ----------
+function setChar(id) {
+  myChar = id; localStorage.setItem('bsnow_char', id);
+  const i = charIndex(id);
+  $('charName').textContent = CHARACTERS[i].name;
+  $('charDots').innerHTML = CHARACTERS.map((c, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('');
+  showcase.cheerUntil = performance.now() + 1700;
+  buildShowcase();
+}
+function stepChar(d) { const i = charIndex(myChar); setChar(CHARACTERS[(i + d + CHARACTERS.length) % CHARACTERS.length].id); sfx.made(); }
+$('prevChar').onclick = () => stepChar(-1);
+$('nextChar').onclick = () => stepChar(1);
+const showcase = { g: new THREE.Group(), ch: null, id: '', cheerUntil: 0, token: 0 };
+showcase.g.position.set(SHOW.x, 0, SHOW.z);
+showcase.g.rotation.y = Math.PI + 0.3;
+scene.add(showcase.g);
+const showRing = new THREE.Mesh(new THREE.CircleGeometry(0.75, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }));
+showRing.rotation.x = -Math.PI / 2; showRing.position.y = 0.02; showcase.g.add(showRing);
+function buildShowcase() {
+  const id = myChar, token = ++showcase.token;
+  makeCharacter(id, TEAMS[0].color).then((ch) => {
+    if (token !== showcase.token) return;
+    if (showcase.ch) showcase.g.remove(showcase.ch.holder);
+    showcase.ch = ch; showcase.id = id; showcase.g.add(ch.holder);
+  }).catch(report);
+}
+preloadAll().then(() => { $('loadNote').hidden = true; }).catch((e) => { report(e); $('loadNote').textContent = 'Characters did not load. The game still works with simple ones.'; });
+setChar(myChar);
 $('leaveLobby').onclick = () => { if (transport) transport.close(); match = null; show('home'); };
 $('leave').addEventListener('pointerdown', (e) => { e.stopPropagation(); if (confirmLeave()) { if (transport && mode !== 'practice') transport.close(); match = null; show('home'); } });
 function confirmLeave() { return true; }
@@ -780,16 +1002,16 @@ let scoopFrom = 0, stepAcc = 0, myOutBy = '';
 function events(evs) {
   for (const e of evs) {
     switch (e.type) {
-      case 'player': case 'joined': renderLobby(); break;
-      case 'full': show('home'); homeError('That game already has 4 players. Ask for a new code, or start your own.'); break;
+      case 'player': case 'joined': case 'teams': renderLobby(); break;
+      case 'full': show('home'); homeError('That game is full (5 on each team). Ask for a new code, or start your own.'); break;
       case 'countdown': enterGame(); banner('3', '', 400); break;
       case 'fight': banner('Snowball fight!', match.practice ? 'Splat the bots' : 'Splat your friends', 1500); sfx.beep(true); break;
       case 'thrown': { const a = avatars.get(e.pid); if (a) a.throwAt = performance.now(); const p = match.players.get(e.pid); if (p) { const d = Math.hypot(p.x - me().x, p.z - me().z); if (d < 18) sfx.throw(0.3); } break; }
       case 'splat': if (e.at) { splatFx(e.at); const d = Math.hypot(e.at.x - me().x, e.at.z - me().z); sfx.splat(Math.max(0.15, 1 - d / 25)); } break;
       case 'hit': {
-        if (e.at) splatFx(e.at, true);
+        if (e.at) hitFx(e.at, e.head, e.dmg, e.ko);
         const victim = match.players.get(e.victim), by = match.players.get(e.by);
-        const va = avatars.get(e.victim); if (va) va.hit = 1;
+        const va = avatars.get(e.victim); if (va) { va.hit = 1; if (va.ch) stickSnow(va.ch, e.head); }
         if (e.me) {
           sfx.ouch(); buzz(e.head ? [120, 50, 120] : 90); shake = e.head ? 0.5 : 0.3;
           frost = Math.min(1, frost + (e.head ? 0.7 : 0.4));
@@ -812,13 +1034,14 @@ function events(evs) {
 }
 function finish(e) {
   const s = match.standings();
-  const won = e.winner === match.pid, draw = e.draw;
-  $('endTitle').textContent = draw ? 'It\u2019s a tie!' : won ? 'You win!' : `${esc(match.players.get(e.winner)?.name || 'Someone')} wins!`;
-  $('endSub').textContent = `You splatted ${me().kos} and got splatted ${me().outs} ${me().outs === 1 ? 'time' : 'times'}.`;
-  $('endList').innerHTML = s.map((b) => `<li><i style="background:#${b.color.toString(16).padStart(6, '0')}"></i>${esc(b.name)}<span>${b.kos} ${b.kos === 1 ? 'splat' : 'splats'} · out ${b.outs}</span></li>`).join('');
+  const ts = e.teamScores || match.teamScores();
+  const draw = e.draw, won = !draw && e.winTeam === me().team;
+  $('endTitle').textContent = draw ? 'It\u2019s a tie!' : won ? 'Your team wins!' : `${TEAMS[e.winTeam]?.name || 'The other'} team wins!`;
+  $('endSub').textContent = `Red ${ts[0]} · Blue ${ts[1]}. You splatted ${me().kos} and got splatted ${me().outs} ${me().outs === 1 ? 'time' : 'times'}.`;
+  $('endList').innerHTML = s.map((b) => `<li><i style="background:#${TEAMS[b.team].color.toString(16).padStart(6, '0')}"></i>${esc(b.name)}<span>${b.kos} ${b.kos === 1 ? 'splat' : 'splats'} · out ${b.outs}</span></li>`).join('');
   $('again').textContent = mode === 'practice' ? 'Play again' : 'New game';
   if (won) sfx.win(); else sfx.lose();
-  setTimeout(() => show('end'), 600);
+  setTimeout(() => show('end'), 2200); // see your team cheer first
   input.throwDown = 0; hideArc();
 }
 
@@ -912,13 +1135,24 @@ function frame() {
     if (!$('hud').hidden) watchSpeed(dt);
     if (!match || $('hud').hidden) { // a slow look around the arena behind the menus
       hand.visible = false; hideArc();
-      const a = now / 9000;
-      camera.position.set(Math.cos(a) * 17, 6.5, Math.sin(a) * 17);
-      camera.lookAt(0, 1, 0);
-    }
+      const onHome = !$('home').hidden;
+      showcase.g.visible = onHome;
+      if (onHome) {
+        const wide = innerWidth / innerHeight;
+        const side = wide > 1.1 ? 1.05 : 0; // on a wide screen the character stands to the right of the menu
+        camera.position.set(SHOW.x - side, 1.35, SHOW.z + 3.7);
+        camera.lookAt(SHOW.x - side, 1.05, SHOW.z);
+        if (showcase.ch) animateCharacter(showcase.ch, { speed: 0, air: false, slide: false, crouch: false, scoop: false, charge: 0, sinceThrow: 9, hit: 0, dead: false, hasBall: true, cheer: performance.now() < showcase.cheerUntil, sad: false, back: false }, dt);
+      } else {
+        const a = now / 9000;
+        camera.position.set(Math.cos(a) * 17, 6.5, Math.sin(a) * 17);
+        camera.lookAt(0, 1, 0);
+      }
+    } else showcase.g.visible = false;
     renderer.render(scene, camera);
   } catch (e) { report(e); }
 }
+setVersion(VERSION);
 show('home');
 applyQuality();
 requestAnimationFrame(frame);

@@ -4,7 +4,7 @@ const b = await launch();
 const p = await open(b, '?#debug', { w: 915, h: 412 }); // a typical Android phone held sideways
 await p.click('#practice');
 await sleep(4000);
-await p.evaluate(() => { __game.bots.length = 0; const m = __game.match; m.me.x = 12; m.me.z = 8; m.me.yaw = 0; m.me.pitch = 0; for (const id of ['bot1', 'bot2', 'bot3']) { const q = m.players.get(id); q.x = 10 + (id.at(-1) * 1.4); q.z = 2; q.yaw = Math.PI; } });
+await p.evaluate(() => { __game.bots.length = 0; const m = __game.match; m.me.x = 12; m.me.z = 8; m.me.yaw = 0; m.me.pitch = 0; for (const id of ['bot1', 'bot2', 'bot3', 'bot4', 'bot5']) { const q = m.players.get(id); q.x = 10 + (id.at(-1) * 1.4); q.z = 2; q.yaw = Math.PI; } });
 await sleep(800);
 await p.screenshot({ path: '/home/user/chrome/shots/v2-third.png' });
 const cdp = await p.target().createCDPSession();
@@ -70,16 +70,16 @@ const third = await p.evaluate(() => ({ cam: __game.camera.position.toArray(), m
 const dFirst = Math.hypot(first.cam[0] - first.me[0], first.cam[2] - first.me[1]), dThird = Math.hypot(third.cam[0] - third.me[0], third.cam[2] - third.me[1]);
 check('the view button switches between your own eyes and behind your player', dFirst < 0.2 && dThird > 1.2, `camera ${dFirst.toFixed(2)} m / ${dThird.toFixed(2)} m from you`);
 // 6) in the behind-the-player view, a quick throw at a player straight ahead under the crosshair hits them
-await p.evaluate(() => { const m = __game.match; m.me.x = 12; m.me.z = 8; m.me.yaw = 0; m.me.pitch = 0; m.me.ammo = 5; const q = m.players.get('bot1'); window.__pin = setInterval(() => { q.x = 12; q.z = 0; q.y = 0; q.crouch = false; q.slide = false; q.alive = true; }, 5); });
+await p.evaluate(() => { const m = __game.match; m.me.x = 12; m.me.z = 8; m.me.yaw = 0; m.me.pitch = 0; m.me.ammo = 5; const q = [...m.players.values()].find((x) => x.bot && x.team !== m.me.team); window.__tid = q.pid; window.__pin = setInterval(() => { q.x = 12; q.z = 0; q.y = 0; q.crouch = false; q.slide = false; q.alive = true; }, 5); });
 await sleep(600);
 for (let i = 0; i < 5; i++) { // point the crosshair at their chest (the camera sits above and behind me)
   await p.evaluate(() => { const c = __game.camera.position, me = __game.match.me; me.yaw = Math.atan2(-(12 - c.x), -(0 - c.z)); me.pitch = Math.atan2(1.0 - c.y, Math.hypot(12 - c.x, c.z)); });
   await sleep(250);
 }
-const hp0 = await p.evaluate(() => __game.match.players.get('bot1').hp);
+const hp0 = await p.evaluate(() => __game.match.players.get(window.__tid).hp);
 await p.evaluate(() => { __game.startThrow(); __game.releaseThrow(); });
 await sleep(1500);
-const hp1 = await p.evaluate(() => __game.match.players.get('bot1').hp);
+const hp1 = await p.evaluate(() => __game.match.players.get(window.__tid).hp);
 check('behind-the-player view: a quick throw at the crosshair hits a player 8 m ahead', hp1 < hp0, `${hp0} -> ${hp1}`);
 // a picture of the wind-up
 await p.evaluate(() => { __game.match.me.ammo = 5; __game.startThrow(); });

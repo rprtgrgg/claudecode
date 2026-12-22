@@ -1,9 +1,9 @@
 # Barkada Snowball Fight
 
-A browser snowball fight for phones (Android Chrome first) and computers. Up to 4 friends join with a 4-letter code,
-or practice against 3 bots. Throw snowballs (hold THROW for a longer throw), duck behind snow walls, hold MAKE to
+A browser snowball fight for phones (Android Chrome first) and computers. Two teams, Red and Blue, up to 5 a side:
+friends join with a 4-letter code and pick a team in the waiting room, or practice 3 v 3 with 5 bots. Throw snowballs (hold THROW for a longer throw), duck behind snow walls, hold MAKE to
 make more snowballs (you carry up to 5). A body hit takes 20 health, a head hit 35. At 0 you're splatted and come
-back at a corner 3 seconds later. After 3 minutes, most splats wins.
+back at a corner 3 seconds later. After 3 minutes, the team with more splats wins. No hits on your own team.
 
 Controls: left side of the screen moves, right side looks around. Hold THROW to charge; while holding, slide the
 same thumb on THROW (or drag the right side with the other thumb) to aim. The throw lands where the crosshair points
@@ -15,7 +15,17 @@ Shift or Q to slide, R to make snowballs, C to duck, V to change view.
 Version 2 (Dec 22): over-the-shoulder 3D view, animated players (`js/character.js`: walk, run, crouch, scoop,
 jump, slide, wind-up and throw, flinch, fall), footprints and snow spray, aim while holding THROW, JUMP and SLIDE.
 
+Version 3 (Dec 22): menu page with a character picker (5 characters), 5 v 5 team waiting room and team scores,
+bigger hit effects (snow burst, puff ring, damage numbers, stars on head hits, snow stuck on players), a nicer arena
+(sky, snow texture, cabins, a lit tree, string lights, lamps). `js/character.js` is now the stand-in while the
+models load, and the fallback if they fail.
+
+## Credits
+- Characters and animations: KayKit Adventurers by Kay Lousberg (kaylousberg.com), CC0 (free to use, no credit
+  needed, given anyway). Trimmed for phones: weapons removed, one shared `models/moves.glb` for the animations.
+
 ## Files
+- `js/characters.js` loads the 5 characters, adds team scarves and a snowball in the hand, plays their animations
 - `js/world.js` arena layout, walking into walls, snowball flight and hits (plain math, tested in Node)
 - `js/rules.js` the match: joining, starting, throws, hits, splats, coming back, the end (tested in Node)
 - `js/bots.js` practice bots
@@ -24,7 +34,7 @@ jump, slide, wind-up and throw, flinch, fall), footprints and snow spray, aim wh
 
 ## Tests
 - `node --test tests/*.test.mjs` rules and arena
-- `tests/browser/*.mjs` real-browser tests (headless Chrome with software 3D): practice, two players, a close-up picture.
+- `tests/browser/*.mjs` real-browser tests (headless Chrome with software 3D): practice, controls, two players on teams, pictures.
   They need puppeteer-core and a local three.js copy; see `lib.mjs`.
 
 ## How fairness works

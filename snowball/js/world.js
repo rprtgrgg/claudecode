@@ -44,9 +44,13 @@ function layout() {
 }
 export const OBSTACLES = layout();
 
-export const SPAWNS = [
-  { x: -16.3, z: -16.3 }, { x: 16.3, z: 16.3 }, { x: 16.3, z: -16.3 }, { x: -16.3, z: 16.3 },
-].map((s) => ({ ...s, yaw: yawTo(s.x, s.z, 0, 0) }));
+// Two teams start on opposite sides: red at the north edge (-z), blue at the south edge (+z), five spots each.
+const SPOTS = [-11, -7.5, -2.5, 2.5, 8.5];
+export const TEAM_SPAWNS = [
+  SPOTS.map((x) => ({ x, z: -17.6 })),
+  SPOTS.map((x) => ({ x: -x, z: 17.6 })),
+].map((side) => side.map((s) => ({ ...s, yaw: yawTo(s.x, s.z, s.x * 0.3, 0) })));
+export const SPAWNS = [...TEAM_SPAWNS[0], ...TEAM_SPAWNS[1]];
 
 // yaw 0 looks toward -z; turning left raises yaw (same as a three.js camera's rotation.y)
 export function yawTo(x, z, tx, tz) { return Math.atan2(-(tx - x), -(tz - z)); }
