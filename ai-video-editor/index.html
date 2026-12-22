@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talking Head Auto Editor</title>
+<link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">▶</span> Talking Head Auto Editor <span class="ver">v1</span></div>
+  <div class="hint">Everything runs in your browser. Your video is never uploaded.</div>
+</header>
+<main>
+  <section id="left">
+    <div id="drop" class="card drop">
+      <input id="file" type="file" accept="video/*,.mp4,.mov,.m4v,.webm">
+      <div class="big">Drop your video here</div>
+      <div class="small">or click to pick one (MP4 or MOV from your phone)</div>
+      <div id="fileinfo" class="small"></div>
+    </div>
+
+    <div class="card" id="settings">
+      <h3>Style</h3>
+      <div class="seg" data-key="look">
+        <button data-v="bold">Bold</button><button data-v="clean">Clean</button><button data-v="minimal">Minimal</button>
+      </div>
+      <label>How you talk
+        <select data-key="language">
+          <option value="taglish">Taglish (Tagalog + English)</option>
+          <option value="english">English</option>
+          <option value="tagalog">Tagalog</option>
+          <option value="auto">Let it guess</option>
+        </select>
+      </label>
+      <label>Pace
+        <select data-key="pace">
+          <option value="natural">Natural (cuts long pauses)</option>
+          <option value="tight">Tight (cuts every pause)</option>
+          <option value="off">Keep all pauses</option>
+        </select>
+      </label>
+      <div class="row">
+        <label class="chk"><input type="checkbox" data-key="captions"> Captions</label>
+        <label class="chk"><input type="checkbox" data-key="pops"> Pop-up words</label>
+        <label class="chk"><input type="checkbox" data-key="removeFillers"> Cut "um"s</label>
+        <label class="chk"><input type="checkbox" data-key="progressBar"> Progress bar</label>
+      </div>
+      <label>Zooms
+        <select data-key="zooms"><option value="punchy">Punchy</option><option value="subtle">Subtle</option><option value="off">Off</option></select>
+      </label>
+      <label>Sound effects
+        <select data-key="sfx"><option value="subtle">Subtle</option><option value="punchy">Punchy</option><option value="off">Off</option></select>
+      </label>
+      <label>Shape
+        <select data-key="format"><option value="vertical">Vertical 9:16 (Reels, TikTok, Shorts)</option><option value="square">Square 1:1</option><option value="landscape">Wide 16:9 (YouTube)</option></select>
+      </label>
+      <label>Title at the start <input type="text" data-key="title" placeholder="Optional, e.g. 3 tips for more clients"></label>
+      <div class="row2">
+        <label>Your name <input type="text" data-key="name" placeholder="Optional"></label>
+        <label>Under your name <input type="text" data-key="role" placeholder="Optional"></label>
+      </div>
+      <label>Ending text <input type="text" data-key="endText" placeholder="Follow for more"></label>
+      <label>Highlight colour <input type="color" data-key="accent"></label>
+      <details>
+        <summary>Captions engine (optional)</summary>
+        <label>Caption quality
+          <select id="quality"><option value="best">Best (big one-time download)</option><option value="fast">Faster (smaller, less accurate)</option></select>
+        </label>
+        <label>Use my own speech key instead
+          <select id="provider"><option value="local">No, use the free one in my browser</option><option value="groq">Groq key</option><option value="openai">OpenAI key</option></select>
+        </label>
+        <input type="password" id="apikey" placeholder="Paste key (kept only in this browser)">
+      </details>
+      <button id="go" class="primary" disabled>Make my video</button>
+      <div id="status" class="status"></div>
+      <div class="bar"><div id="progress"></div></div>
+    </div>
+  </section>
+
+  <section id="center">
+    <div class="stage card">
+      <canvas id="view" width="540" height="960"></canvas>
+      <div id="empty" class="empty">Your edited video shows here</div>
+    </div>
+    <div class="controls">
+      <button id="play" disabled>▶ Play</button>
+      <input id="scrub" type="range" min="0" max="1000" value="0" disabled>
+      <span id="time">0:00 / 0:00</span>
+    </div>
+    <div id="pieces" class="pieces" title="Click a piece to remove it or bring it back"></div>
+    <div class="actions">
+      <button id="export" class="primary" disabled>Download MP4</button>
+      <a id="dl" class="dl" hidden>Save the video</a>
+    </div>
+  </section>
+
+  <section id="right">
+    <div class="card">
+      <h3>Captions <span class="small">click a word to fix it</span></h3>
+      <div id="words" class="words"><div class="small">Captions show here after you make the video.</div></div>
+    </div>
+    <div class="card small" id="report"></div>
+  </section>
+</main>
+
+<script type="module" src="app.js?v=1"></script>
+</body>
+</html>
