@@ -42,7 +42,7 @@ async function candidates(quality: 'best' | 'fast'): Promise<ModelChoice[]> {
   return list;
 }
 
-export const TRANSFORMERS_CDN = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.web.min.js';
+export const TRANSFORMERS_CDN = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
 
 let cached: { key: string; pipe: any; choice: ModelChoice } | null = null;
 

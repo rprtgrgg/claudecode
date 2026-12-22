@@ -11,4 +11,4 @@ for (const f of ['vision_wasm_internal.js', 'vision_wasm_internal.wasm', 'vision
 for (const w of ['800', '900']) cpSync(`node_modules/@fontsource/montserrat/files/montserrat-latin-${w}-normal.woff2`, `${out}/fonts/montserrat-latin-${w}-normal.woff2`);
 cpSync('models/pose_landmarker_lite.task', out + '/models/pose_landmarker_lite.task');
 console.log('built', out, 'v' + V);
-if (process.env.TEST) { mkdirSync(out + '/test-lib', { recursive: true }); cpSync('node_modules/@huggingface/transformers/dist/transformers.web.js', out + '/test-lib/transformers.web.js'); }
+if (process.env.TEST) { mkdirSync(out + '/test-lib', { recursive: true }); cpSync('node_modules/@huggingface/transformers/dist/transformers.min.js', out + '/test-lib/transformers.min.js'); }
