@@ -1,0 +1,40 @@
+// Version 9: daily gift, goals screen, end-of-game summary with XP and Play again, thinner Pine Forest, slingshot.
+import { launch, open, sleep, check, results } from './lib.mjs';
+const b = await launch();
+const p = await open(b, '?lowgfx&noLockNote#debug', { w: 915, h: 412 });
+await p.evaluate(() => { localStorage.clear(); localStorage.setItem('bsnow_name', 'Test Player 1'); });
+await p.reload(); await p.waitForFunction(() => window.__game && document.getElementById('loadNote').hidden, { timeout: 60000 }); p.errorsSeen.length = 0;
+await sleep(800);
+const canes0 = await p.$eval('#canes', (e) => +e.textContent);
+check('daily gift is ready on the first visit', await p.$eval('#giftBtn', (e) => e.classList.contains('ready') && /day 1/.test(e.textContent)));
+await p.screenshot({ path: 'shots/v9-home.png' });
+await p.click('#giftBtn'); await sleep(600);
+const canes1 = await p.$eval('#canes', (e) => +e.textContent);
+check('opening the gift adds 20 candy canes', canes1 - canes0 === 20, `${canes0} -> ${canes1}`);
+check('the gift can only be opened once a day', await p.$eval('#giftBtn', (e) => !e.classList.contains('ready') && /tomorrow/.test(e.textContent)));
+await p.click('#goalsBtn'); await sleep(900);
+check('goals screen lists 3 challenges and the badges', await p.evaluate(() => document.querySelectorAll('#chList li').length === 3 && document.querySelectorAll('#achList .badge').length >= 15 && !document.getElementById('goals').hidden));
+await p.screenshot({ path: 'shots/v9-goals.png' });
+await p.click('#goalsBack'); await sleep(300);
+// a quick game vs bots, then end it
+await p.click('#practice'); await sleep(4500);
+await p.evaluate(() => { const m = __game.match; m.me.safeUntil = m.now() + 1e6;
+  for (let i = 0; i < 2; i++) { const v = [...m.players.values()].find((q) => q.team !== m.me.team && q.alive); if (v) m.send({ type: 'hit', ball: 'x' + i, victim: v.pid, by: m.pid, dmg: 35, head: true, hp: 0, ko: true, respawnAt: m.now() + 3000, at: { x: v.x, y: 1.5, z: v.z } }); }
+});
+await sleep(1500);
+const mid = await p.evaluate(() => __game.progress.state.stats);
+check('splats and head hits count toward goals during the game', mid.splats >= 2 && mid.heads >= 2, JSON.stringify(mid));
+await p.evaluate(() => __game.match.end());
+await p.waitForFunction(() => !document.getElementById('end').hidden, { timeout: 20000 });
+await sleep(3200);
+const end = await p.evaluate(() => ({ lv: document.getElementById('endLv').textContent, xp: document.getElementById('endXp').textContent, got: document.getElementById('endGot').textContent, next: document.getElementById('endNext').textContent, again: document.getElementById('again').textContent, bar: document.getElementById('endBar').style.width }));
+check('end screen shows XP, level, badges earned and the next goal', /\+\d+ XP/.test(end.xp) && /First Splat/.test(end.got) && end.next.length > 5, JSON.stringify(end));
+await p.screenshot({ path: 'shots/v9-end.png' });
+const againVisible = await p.evaluate(() => { const r = document.getElementById('again').getBoundingClientRect(); return r.bottom <= innerHeight && r.top >= 0; });
+check('Play again is on screen without scrolling on a phone', againVisible);
+await p.click('#again'); await sleep(4000);
+check('Play again starts a new game straight away', await p.evaluate(() => !document.getElementById('hud').hidden && __game.match.state !== 'over'));
+const errs = [...p.errorsSeen.filter((e) => !e.includes('ERR_FAILED') && !e.includes('blob:')), ...(await p.evaluate(() => __game.errors.map(String)))];
+check('no errors on the page', errs.length === 0, errs.slice(0, 3).join(' || '));
+await b.close();
+console.log(results.every(Boolean) ? 'ALL PASS' : 'SOME FAILED');

@@ -48,15 +48,13 @@ function lakeLayout() {
 }
 function forestLayout() {
   const o = [], wall = wallOf(o), round = roundOf(o);
-  // pines in a loose grid, never in the very middle or on the start lines
-  const spots = [];
-  for (let gx = -16; gx <= 16; gx += 4) for (let gz = -12; gz <= 0; gz += 4) {
-    const x = gx + ((gx * 7 + gz * 3) % 5) * 0.35, z = gz + ((gx * 3 - gz * 5) % 4) * 0.4;
-    if (Math.hypot(x, z) < 3.5) continue;
-    spots.push([+x.toFixed(2), +z.toFixed(2)]);
-  }
-  mirror(spots).forEach(([x, z]) => { if (!o.some((q) => Math.hypot(q.x - x, q.z - z) < 1.5)) round(x, z, 0.45, 6, 'tree'); });
-  mirror([[-6, -6.2, 3, 0.6], [6.5, -10, 0.6, 3]]).forEach(([x, z, w, d]) => wall(x, z, w, d, 0.9, 'log'));
+  // small groves of pines with open lanes between them (the first version had a tree every 4 m and you could
+  // hardly see anyone); logs and rocks give low cover to duck behind in the lanes
+  const groves = [[-14, -11.5], [-12.6, -10.2], [-7.5, -12.8], [-6.6, -7.2], [-1.6, -9.8], [5.2, -11.6],
+    [11.6, -7], [16.2, -11.5], [-16.4, -4.2]];
+  mirror(groves).forEach(([x, z]) => round(x, z, 0.45, 6, 'tree'));
+  mirror([[-10.5, -4.6, 3, 0.6], [2.8, -5.2, 3, 0.6], [14.6, -2.2, 0.6, 3]]).forEach(([x, z, w, d]) => wall(x, z, w, d, 0.9, 'log'));
+  mirror([[-3.5, -14, 0.8], [9, -9.5, 0.7]]).forEach(([x, z, r]) => round(x, z, r, 1.1, 'rock'));
   round(0, 0, 0.9, 1.4, 'rock');
   return o;
 }
@@ -91,7 +89,7 @@ export const MAPS = [
     look: { sky: [0x5294e0, 0xb8d9f5, 0xdbebfa], fog: 0xc9e2f5, light: 1, sun: 0xfff3df, ground: 0xffffff } },
   { id: 'lake', name: 'Frozen Lake', text: 'Open ice in the middle, pillars around it', build: lakeLayout,
     look: { sky: [0x3f8fe8, 0xa9d8fb, 0xe3f3ff], fog: 0xd2ecff, light: 1.08, sun: 0xffffff, ground: 0xf3fbff, lake: true } },
-  { id: 'forest', name: 'Pine Forest', text: 'Lots of trees to hide behind', build: forestLayout,
+  { id: 'forest', name: 'Pine Forest', text: 'Pine groves with open lanes between them', build: forestLayout,
     look: { sky: [0x5d7f8f, 0xa9bdc2, 0xd3dfdc], fog: 0xbfcfcf, fogNear: 16, fogFar: 62, light: 0.85, sun: 0xf4f0e0, ground: 0xf4f8f4 } },
   { id: 'village', name: 'Snow Village', text: 'Houses and a big tree at sunset', build: villageLayout,
     look: { sky: [0x4b5fa8, 0xf2a37a, 0xffd9a8], fog: 0xf1c8a8, light: 0.85, sun: 0xffb36b, ground: 0xfff5ec } },
@@ -104,12 +102,19 @@ export const mapById = (id) => MAPS.find((m) => m.id === id) || MAPS[0];
 export const OBSTACLES = parkLayout();
 export let MAP = MAPS[0];
 // Switch the arena to another map (every phone in a game does this with the same id).
+let EXTRAS = []; // pieces a game mode adds to the map (the big snowman in Snowman Defense)
 export function setMap(id) {
   MAP = mapById(id);
   OBSTACLES.length = 0;
-  OBSTACLES.push(...MAP.build());
+  OBSTACLES.push(...MAP.build(), ...EXTRAS);
   return MAP;
 }
+export function setExtras(list = []) {
+  for (const e of EXTRAS) { const i = OBSTACLES.indexOf(e); if (i >= 0) OBSTACLES.splice(i, 1); }
+  EXTRAS = list;
+  OBSTACLES.push(...EXTRAS);
+}
+export const extrasKey = () => EXTRAS.map((e) => `${e.look}${e.x},${e.z}`).join(';');
 
 // Two teams start on opposite sides: red at the north edge (-z), blue at the south edge (+z), five spots each.
 const SPOTS = [-11, -7.5, -2.5, 2.5, 8.5];
@@ -177,8 +182,15 @@ export function clearLine(a, b, step = 0.25) {
 }
 
 // Where a snowball thrown from o with velocity v is after t seconds.
+// A snowball flies dead straight for v.fl seconds (its range), then starts to drop. Without fl it arcs from the start.
 export function ballAt(o, v, t) {
-  return { x: o.x + v.x * t, y: o.y + v.y * t - 0.5 * BALL.gravity * t * t, z: o.z + v.z * t };
+  const k = Math.max(0, t - (v.fl || 0));
+  return { x: o.x + v.x * t, y: o.y + v.y * t - 0.5 * BALL.gravity * k * k, z: o.z + v.z * t };
+}
+// Straight at the target, at a speed, flying straight for a range in metres.
+export function aimStraight(o, target, speed, range) {
+  const dx = target.x - o.x, dy = target.y - o.y, dz = target.z - o.z, d = Math.hypot(dx, dy, dz) || 1;
+  return { x: (dx / d) * speed, y: (dy / d) * speed, z: (dz / d) * speed, fl: range / speed };
 }
 
 // Fly a ball from time t0 to t1 (seconds since it was thrown), in small steps.

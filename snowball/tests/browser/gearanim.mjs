@@ -1,6 +1,6 @@
 import { launch, open, sleep, check, results } from './lib.mjs';
 const b = await launch();
-for (const [gear, char] of [['blaster', 'pip'], ['sling', 'yuki']]) {
+for (const [gear, char] of (process.env.GEARS ? JSON.parse(process.env.GEARS) : [['blaster', 'pip'], ['sling', 'yuki']])) {
   const p = await open(b, '?lowgfx&noLockNote#debug', { w: 915, h: 412 });
   p.on('console', async (m) => { if (m.type() === 'error') { for (const a of m.args()) { try { console.log('ARG', await a.evaluate((e) => (e && e.stack) || String(e))); } catch {} } } });
   await p.evaluate(([g, c]) => { localStorage.setItem('bsnow_owner', 'true'); localStorage.setItem('bsnow_char', c); localStorage.setItem('bsnow_equip', JSON.stringify({ gear: g, hat: g === 'sling' ? 'elf' : 'santa', scarf: 'candy' })); localStorage.setItem('bsnow_view', '3'); }, [gear, char]);

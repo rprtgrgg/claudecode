@@ -51,6 +51,23 @@ Version 7 (Dec 22): candy canes, a store, character maker and 6 maps.
 - Maps (`MAPS` in world.js): Snow Fort Park, Frozen Lake, Pine Forest, Snow Village, Night Castle, Candy Cane Lane,
   plus Random and "Play them all". The host picks; the start message carries the map to everyone.
 
+Version 9 (Dec 23):
+- Throwing: snowballs fly straight to the crosshair (`aimStraight` in world.js); holding longer throws faster and
+  farther (`GEAR[*].speed` and `.range`); past its range a ball starts to drop (`v.fl` = seconds of straight flight,
+  carried in the throw message). The aim dots show the same path.
+- Splat reward: splatting someone fills the thrower's health and snowballs (applied by the thrower's own phone).
+- Modes (`MODES` in rules.js), picked next to the map: Team Splat; Free for All (everyone is a foe, `foes()`, first to
+  5/10/15/20); Capture the Flag (flag at each fort, the host referees take/return/score with `flagReq`/`flag`, a dropped
+  flag goes home after 20 s, first to 3); Snowman Defense (10 waves of bots attack a big snowman, `setExtras` adds it to
+  the map; the host spawns waves, decides snowman damage, and in a game with friends shares its bots with `bp`).
+- Slingshot: held like a real one, frame in the front hand with the arm straight out, the other hand draws the pouch
+  back to the cheek, then lets go; the pouch shoots through the fork and the bands flap. Camera eases out over the
+  shoulder while you draw. First-person view shows the frame and the draw too.
+- Pine Forest thinned to small groves (about 30% of lines across the field are clear now, like Snow Fort Park).
+- Goals (`js/progress.js`, saved in this browser): daily gift (20 to 150 over 7 days in a row), 3 daily challenges,
+  levels from XP, 21 badges, all paying candy canes; the end screen shows XP, level-ups, what was finished and the next
+  goal, with Play again always on screen. Nothing random to buy, no countdown pressure.
+
 ## Credits and licences
 - three.js (MIT), mqtt.js (MIT), Baloo 2 font (SIL Open Font License): all fine for a commercial game.
 - Sounds and all map pieces, hats, gear and effects are made in code for this game.
@@ -62,7 +79,8 @@ Version 7 (Dec 22): candy canes, a store, character maker and 6 maps.
 - `js/characters.js` loads the 5 characters, adds team scarves and a snowball in the hand, plays their animations
 - `js/world.js` arena layout, walking into walls, snowball flight and hits (plain math, tested in Node)
 - `js/rules.js` the match: joining, starting, throws, hits, splats, coming back, the end (tested in Node)
-- `js/bots.js` practice bots
+- `js/bots.js` bots (they also play the flag and defense modes)
+- `js/progress.js` daily gift, challenges, levels and badges
 - `js/net.js` the free public relay for games with friends (same as Barkada Blast's, its own topic)
 - `js/main.js` 3D scene (three.js), controls, screen, sounds (made in code)
 

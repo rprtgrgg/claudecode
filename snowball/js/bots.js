@@ -2,7 +2,7 @@
 // crouch to make snowballs when they run out, and throw with a little bit of miss so they're beatable.
 
 import { SNOW } from './rules.js';
-import { yawTo, clearLine, aimAt, BODY, bodyShape, BALL, ballAt } from './world.js';
+import { yawTo, clearLine, aimStraight, BODY, bodyShape, BALL, ballAt } from './world.js';
 
 export const BOT_LEVEL = { aimError: 0.07, thinkMs: [1100, 1900], reactMs: 600, dodge: 0.3 };
 
@@ -22,7 +22,7 @@ export class Bot {
   // Sometimes jump or slide out of the way of a snowball coming at me.
   dodge(match, me, now) {
     for (const b of match.balls.values()) {
-      if (b.done || b.owner === this.pid || match.teamOf(b.owner) === me.team || this.dodged.has(b.id)) continue;
+      if (b.done || b.owner === this.pid || !match.foes(me, match.players.get(b.owner) || { pid: b.owner, team: match.teamOf(b.owner) }) || this.dodged.has(b.id)) continue;
       const t = (now - b.t0) / 1000, p = ballAt(b.o, b.v, t);
       const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz);
       if (d > 7 || d < 1.5 || dx * b.v.x + dz * b.v.z <= 0) continue;
@@ -53,19 +53,28 @@ export class Bot {
     const eye = { x: me.x, y: BODY.eye, z: me.z };
     let target = null, best = Infinity;
     for (const p of match.players.values()) {
-      if (p.pid === this.pid || p.team === me.team || !p.alive || now < (p.safeUntil || 0)) continue;
+      if (!match.foes(me, p) || !p.alive || p.gone || now < (p.safeUntil || 0)) continue;
       const head = { x: p.x, y: bodyShape(p).headY, z: p.z };
       const seen = clearLine(eye, head) || clearLine(eye, { x: p.x, y: 1.0, z: p.z });
       const d = Math.hypot(p.x - me.x, p.z - me.z) + (seen ? 0 : 12);
       if (d < best) { best = d; target = { p, seen }; }
     }
+    // somewhere the game mode wants me to be (a flag, home, the snowman)
+    const goal = this.goal(match, me, target);
+    if (goal) {
+      const gd = Math.hypot(goal.x - me.x, goal.z - me.z);
+      if (gd > (goal.stop || 0.4)) this.walkTo(match, me, goal.x, goal.z, dt, 0.85);
+      if (goal.shoot) { me.yaw = yawTo(me.x, me.z, goal.shoot.x, goal.shoot.z); this.throwAt(match, me, goal.shoot, now, eye); return; }
+      if (target?.seen && Math.hypot(target.p.x - me.x, target.p.z - me.z) < 16) { me.yaw = yawTo(me.x, me.z, target.p.x, target.p.z); this.throwAt(match, me, target.p, now, eye); }
+      else if (gd > 0.4) me.yaw = yawTo(me.x, me.z, goal.x, goal.z);
+      return;
+    }
     // a power-up close by is worth a detour, unless an enemy is right on top of me
     let pu = null, puD = 9;
     for (const u of match.pus?.values?.() || []) { const d = Math.hypot(u.x - me.x, u.z - me.z); if (d < puD) { puD = d; pu = u; } }
     if (pu && (!target || Math.hypot(target.p.x - me.x, target.p.z - me.z) > 6 || puD < 3)) {
-      const sp = SNOW.walk * 0.85 * match.speedMul(this.pid) * dt;
       me.yaw = yawTo(me.x, me.z, pu.x, pu.z);
-      match.walk(this.pid, ((pu.x - me.x) / puD) * Math.min(sp, puD), ((pu.z - me.z) / puD) * Math.min(sp, puD));
+      this.walkTo(match, me, pu.x, pu.z, dt, 0.85);
       return;
     }
     if (!target) return;
@@ -79,29 +88,66 @@ export class Bot {
     mx += -fz * this.side * 0.8; mz += fx * this.side * 0.8;
     const ml = Math.hypot(mx, mz) || 1, sp = SNOW.walk * 0.75 * match.speedMul(this.pid) * dt;
     match.walk(this.pid, (mx / ml) * sp, (mz / ml) * sp);
-    // throw
-    if (!target.seen) { this.seenAt.delete(t.pid); return; }
+    if (target.seen) this.throwAt(match, me, t, now, eye);
+    else this.seenAt.delete(t.pid);
+  }
+
+  walkTo(match, me, x, z, dt, k = 0.75) {
+    const d = Math.hypot(x - me.x, z - me.z) || 1, sp = Math.min(d, SNOW.walk * k * match.speedMul(this.pid) * dt);
+    // step around walls: if straight ahead is blocked, try a little to one side
+    const bx = me.x, bz = me.z;
+    match.walk(this.pid, ((x - me.x) / d) * sp, ((z - me.z) / d) * sp);
+    if (Math.hypot(me.x - bx, me.z - bz) < sp * 0.3) { const s = this.side; match.walk(this.pid, (-(z - bz) / d) * sp * s, ((x - bx) / d) * sp * s); if (this.rand() < 0.02) this.side = -this.side; }
+  }
+
+  // Where the game mode sends me: capture the flag and snowman defense. null means just fight.
+  goal(match, me, target) {
+    if (match.mode === 'ctf' && match.flags.length) {
+      const mine = match.flags[me.team], theirs = match.flags[1 - me.team];
+      if (theirs.carrier === this.pid) return { x: mine.home.x, z: mine.home.z, stop: 0.2 }; // bring it home
+      if (!mine.carrier && !mine.atHome && Math.hypot(mine.x - me.x, mine.z - me.z) < 18) return { x: mine.x, z: mine.z, stop: 0.2 }; // send ours home
+      if (mine.carrier) { const c = match.players.get(mine.carrier); if (c && c.alive) return { x: c.x, z: c.z, stop: 5 }; } // chase the one with our flag
+      const attacker = (this.pid.charCodeAt(this.pid.length - 1) + me.team) % 2 === 0;
+      if (attacker && !theirs.carrier) return { x: theirs.x, z: theirs.z, stop: 0.2 }; // go for their flag
+      return null;
+    }
+    if (match.mode === 'defense' && match.snowman && me.team === 1) {
+      const sm = match.snowman, d = Math.hypot(sm.x - me.x, sm.z - me.z);
+      // fight back if a player is close, otherwise go for the snowman and throw at it
+      if (target?.seen && Math.hypot(target.p.x - me.x, target.p.z - me.z) < 7) return null;
+      const k = Math.max(0, (d - sm.r - 0.25) / (d || 1)); // the near side of the snowman (its middle is inside it)
+      const near = d < 9 && clearLine({ x: me.x, y: BODY.eye, z: me.z }, { x: me.x + (sm.x - me.x) * k, y: 1.3, z: me.z + (sm.z - me.z) * k });
+      return { x: sm.x, z: sm.z, stop: near ? 8 : 2.5, shoot: near ? { pid: 'snowman', x: sm.x, z: sm.z, y: 1.3, still: true } : null };
+    }
+    return null;
+  }
+
+  // Throw at a player (or a spot), with a reaction time, a little lead and a little miss.
+  throwAt(match, me, t, now, eye) {
     if (!this.seenAt.has(t.pid)) this.seenAt.set(t.pid, now);
     const prev = this.last.get(t.pid);
     this.last.set(t.pid, { x: t.x, z: t.z, at: now });
+    const dist = Math.hypot(t.x - me.x, t.z - me.z);
     if (now - this.seenAt.get(t.pid) < BOT_LEVEL.reactMs || now < this.nextThrow || dist > 24) return;
     const o = { x: me.x - Math.cos(me.yaw) * 0.25, y: BODY.eye - 0.1, z: me.z + Math.sin(me.yaw) * 0.25 };
-    const speed = Math.min(SNOW.maxSpeed, Math.max(SNOW.minSpeed, Math.sqrt(BALL.gravity * dist) * 1.35));
-    // lead a moving target a little
-    // aim at the chest, or at the head if a wall hides the chest
-    const chest = { x: t.x, y: bodyShape(t).headY - 0.35, z: t.z };
-    let aim = clearLine(eye, chest) ? chest : { x: t.x, y: bodyShape(t).headY, z: t.z };
-    if (prev && now - prev.at > 0 && now - prev.at < 500) {
-      const flight = dist / speed, k = flight / ((now - prev.at) / 1000);
-      aim = { ...aim, x: t.x + (t.x - prev.x) * k * 0.7, z: t.z + (t.z - prev.z) * k * 0.7 };
+    const speed = 18 + Math.min(1, dist / 24) * 8; // bots throw harder at far targets, like players holding longer
+    let aim;
+    if (t.still) aim = { x: t.x, y: t.y, z: t.z };
+    else {
+      // aim at the chest, or at the head if a wall hides the chest; lead a moving target a little
+      const chest = { x: t.x, y: bodyShape(t).headY - 0.35, z: t.z };
+      aim = clearLine(eye, chest) ? chest : { x: t.x, y: bodyShape(t).headY, z: t.z };
+      if (prev && now - prev.at > 0 && now - prev.at < 500) {
+        const flight = dist / speed, k = flight / ((now - prev.at) / 1000);
+        aim = { ...aim, x: t.x + (t.x - prev.x) * k * 0.7, z: t.z + (t.z - prev.z) * k * 0.7 };
+      }
     }
-    let v = aimAt(o, aim, speed);
-    if (!v) return;
+    let v = aimStraight(o, aim, speed, dist + 3);
     // a human-like miss
     const err = BOT_LEVEL.aimError * (1 + dist / 12);
     const ang = (this.rand() - 0.5) * 2 * err, up = (this.rand() - 0.5) * 2 * err * 0.6;
     const c = Math.cos(ang), s = Math.sin(ang);
-    v = { x: v.x * c - v.z * s, y: v.y + up * speed, z: v.x * s + v.z * c };
+    v = { x: v.x * c - v.z * s, y: v.y + up * speed, z: v.x * s + v.z * c, fl: v.fl };
     const r = match.throwBall(this.pid, o, v);
     if (r.thrown) this.nextThrow = now + BOT_LEVEL.thinkMs[0] + this.rand() * (BOT_LEVEL.thinkMs[1] - BOT_LEVEL.thinkMs[0]);
   }

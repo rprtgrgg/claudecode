@@ -2,7 +2,7 @@
 // Candy canes are only for this game: you earn them by playing, and spend them on gear and looks.
 // Everything is kept in this browser (no accounts), so it stays on this phone or computer.
 
-import { LOADOUT_DEFAULT, LOADOUT_KEYS } from './rules.js?v=8';
+import { LOADOUT_DEFAULT, LOADOUT_KEYS } from './rules.js?v=9';
 
 export const CATEGORIES = [
   { id: 'gear', name: 'Gear', text: 'What you throw with' },

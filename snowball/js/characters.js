@@ -124,11 +124,11 @@ export function animateCharacter(ch, s, dt) {
     else if (s.slide) play(ch, 'Dodge_Forward', 0.08, { speed: 0.62 });
     else if (s.air) play(ch, s.vy > 1 ? 'Jump_Start' : 'Jump_Idle', 0.15);
     else if (ch.lastAir) { ch.landUntil = now + 250; play(ch, 'Jump_Land', 0.08, { restart: true, speed: 1.6 }); }
-    else if (s.charge > 0) { // wind up and hold the arm back
+    else if (s.charge > 0 && ch.gearId !== 'sling') { // wind up and hold the arm back
       if (ch.throwState !== 'charge') { play(ch, 'Throw', 0.12, { restart: true, speed: 1.3 }); ch.throwState = 'charge'; }
       const a = ch.act.Throw;
       if (a.time >= THROW_COCK) { a.time = THROW_COCK; a.paused = true; }
-    } else if (s.sinceThrow < 0.55) {
+    } else if (s.sinceThrow < 0.55 && ch.gearId !== 'sling') {
       if (ch.throwState !== 'release') { play(ch, 'Throw', 0.06, { restart: true, at: THROW_COCK, speed: 1.6 }); ch.throwState = 'release'; }
     } else if (s.hit > 0.6 && now > ch.hitUntil - 10) {
       if (ch.curName !== 'Hit_A') { play(ch, 'Hit_A', 0.06, { restart: true, speed: 1.5 }); ch.hitUntil = now + 420; }
@@ -142,11 +142,15 @@ export function animateCharacter(ch, s, dt) {
     if (s.charge <= 0 && s.sinceThrow >= 0.55) ch.throwState = 'none';
   }
   ch.lastAir = s.air;
+  if (ch.twist) { // take off last frame's slingshot stance before the moves play again
+    ch.model.getObjectByName('chest')?.rotateY(ch.twist); ch.model.getObjectByName('head')?.rotateY(-ch.twist * 0.9); ch.twist = 0;
+  }
   ch.mixer.update(dt);
   ch.ball.visible = s.hasBall && (s.charge > 0 || s.sinceThrow > 0.3) && !s.dead && !s.slide && ch.gearId !== 'blaster' && ch.gearId !== 'sling';
   // the blaster: hold the arm up and point it forward while firing
   if (ch.gearId === 'blaster' && !s.dead && !s.slide && (s.charge > 0 || s.sinceThrow < 0.8)) aimArm(ch, s.sinceThrow < 0.14 ? 0.05 + (1 - s.sinceThrow / 0.14) * 0.25 : 0.05);
-  if (ch.gear) animateGear(ch.gear, s, now);
+  if (ch.gearId === 'sling') slingBody(ch, s, dt);
+  else if (ch.gear) animateGear(ch.gear, s, now);
   // scarf ends and hats sway as you move
   const sway = Math.sin(now / 170) * (0.06 + Math.min(1, s.speed / 4) * 0.12);
   const tails = ch.scarf?.userData.tails;
@@ -259,14 +263,19 @@ export function buildGear(id) {
   const g = new THREE.Group();
   const add = (geo, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(geo, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); k.castShadow = true; g.add(k); return k; };
   if (id === 'sling') {
-    const wood = M(0x8a5a2b), band = M(0xd8333f), leather = M(0x6b3a1e);
-    add(new THREE.CylinderGeometry(0.06, 0.07, 0.45, 8), wood, 0, 0.05, 0);
-    for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.055, 0.35, 8), wood, s * 0.11, 0.38, 0, 0, 0, s * -0.45);
-    // the band: two stretchy strands to a pouch that pulls back while you aim
-    const strands = [-1, 1].map(() => add(new THREE.BoxGeometry(0.035, 1, 0.035), band));
-    const pouch = add(new THREE.SphereGeometry(0.075, 10, 8), leather, 0, 0.52, 0); pouch.scale.set(1.4, 0.7, 1.1);
-    const shot = add(new THREE.SphereGeometry(0.09, 12, 10), M(0xffffff, { roughness: 0.8 }), 0, 0.52, 0);
-    g.userData = { kind: 'sling', strands, pouch, shot, tips: [new THREE.Vector3(-0.2, 0.53, 0), new THREE.Vector3(0.2, 0.53, 0)] };
+    // a Y-shaped frame (the front hand holds the handle), two rubber bands from the fork tips to a leather pouch.
+    // Gear-local: +y up the handle, +z is the shooting direction, so the pouch is drawn back along -z.
+    const wood = M(0x8a5a2b), band = M(0xd8333f, { roughness: 0.5 }), leather = M(0x6b3a1e);
+    add(new THREE.CylinderGeometry(0.055, 0.065, 0.42, 8), wood, 0, 0.03, 0);
+    add(new THREE.SphereGeometry(0.075, 10, 8), wood, 0, 0.24, 0);
+    for (const s of [-1, 1]) {
+      add(new THREE.CylinderGeometry(0.045, 0.055, 0.34, 8), wood, s * 0.1, 0.38, 0, 0, 0, s * -0.55);
+      add(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 8), band, s * 0.2, 0.53, 0); // band wrap on each tip
+    }
+    const strands = [-1, 1].map(() => add(new THREE.CylinderGeometry(0.022, 0.022, 1, 6), band));
+    const pouch = add(new THREE.SphereGeometry(0.07, 10, 8), leather); pouch.scale.set(1.5, 1.1, 0.6);
+    const shot = add(new THREE.SphereGeometry(0.085, 12, 10), M(0xffffff, { roughness: 0.8 }));
+    g.userData = { kind: 'sling', strands, pouch, shot, tips: [new THREE.Vector3(-0.2, 0.55, 0), new THREE.Vector3(0.2, 0.55, 0)], mid: new THREE.Vector3(0, 0.55, 0), hold: null };
     animateGear(g, { charge: 0, sinceThrow: 9 });
   } else if (id === 'blaster') {
     const blue = M(0x2f7de1, { roughness: 0.4 }), white = M(0xf4f8ff, { roughness: 0.4 }), orange = M(0xff8a1e, { roughness: 0.4 });
@@ -283,24 +292,37 @@ export function buildGear(id) {
   }
   return g;
 }
-// Gear moves: the slingshot's band pulls back as you aim and snaps when you let go;
-// the blaster kicks back with a puff at the muzzle, and its snow tank wobbles while you make more snowballs.
-const _a = new THREE.Vector3(), _b = new THREE.Vector3();
+// Gear moves. The slingshot works like a real one: at rest the pouch hangs slack under the fork. While aiming the
+// back hand pinches the pouch and draws it straight back (u.hold, set by whoever animates the arms). On release
+// the fingers just open: the pouch shoots forward through the fork, flaps past it and settles, wobbling.
+// The blaster kicks back with a puff at the muzzle, and its snow tank wobbles while you make more snowballs.
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _gq = new THREE.Quaternion();
 export function animateGear(g, s, t = performance.now()) {
   const u = g?.userData;
   if (!u || !u.kind) return;
   if (u.kind === 'sling') {
-    let pull = Math.min(1, s.charge || 0) * 0.36;
-    const st = s.sinceThrow ?? 9;
-    if (!s.charge && st < 0.45) pull = -Math.sin(st * 38) * Math.exp(-st * 9) * 0.09; // the snap
-    u.pouch.position.set(0, 0.52 - pull, 0);
-    u.shot.position.copy(u.pouch.position);
-    u.shot.visible = (s.charge || 0) > 0 || st > 0.35;
+    const st = s.sinceThrow ?? 9, P = u.pouch.position;
+    // where a slack pouch hangs: below the fork, whichever way the frame is tilted
+    g.getWorldQuaternion(_gq).invert(); _c.set(0, -1, 0).applyQuaternion(_gq).normalize();
+    const slack = _b.copy(u.mid).addScaledVector(_c, 0.26);
+    if (u.hold && (s.charge || 0) > 0) { P.copy(u.hold); u.from = (u.from || new THREE.Vector3()).copy(u.hold); }
+    else if (st < 0.6) {
+      const from = u.from || _a.set(0, 0.55, -1.2);
+      if (st < 0.045) P.lerpVectors(from, u.mid, st / 0.045); // shoots forward to the fork in a blink
+      else { // flies past it, snaps back and wobbles to a stop
+        const k = st - 0.045, fwd = Math.sin(k * 26) * Math.exp(-k * 7) * 0.42, side = Math.sin(k * 41) * Math.exp(-k * 9) * 0.06;
+        P.lerpVectors(u.mid, slack, Math.min(1, k / 0.5)); P.z += fwd; P.x += side; P.y += Math.abs(fwd) * 0.15;
+      }
+    } else P.copy(slack);
+    u.shot.position.copy(P);
+    u.shot.visible = (s.charge || 0) > 0 || st > 0.5;
+    u.pouch.lookAt(g.localToWorld(_a.copy(u.mid))); // cupped toward the fork
     u.strands.forEach((k, i) => {
-      _a.copy(u.tips[i]); _b.copy(u.pouch.position);
-      k.position.copy(_a).add(_b).multiplyScalar(0.5);
-      k.scale.set(1, _a.distanceTo(_b), 1);
-      k.rotation.set(0, 0, Math.atan2(-(_b.x - _a.x), _b.y - _a.y));
+      _a.copy(u.tips[i]);
+      k.position.copy(_a).add(P).multiplyScalar(0.5);
+      const len = _a.distanceTo(P);
+      k.scale.set(1 / Math.max(0.6, Math.sqrt(len / 0.3)), len, 1 / Math.max(0.6, Math.sqrt(len / 0.3))); // thinner as it stretches
+      k.quaternion.setFromUnitVectors(_up, _c.subVectors(P, _a).normalize());
     });
   } else if (u.kind === 'blaster') {
     const st = s.sinceThrow ?? 9, kick = st < 0.14 ? 1 - st / 0.14 : 0;
@@ -309,6 +331,81 @@ export function animateGear(g, s, t = performance.now()) {
     u.flash.visible = st < 0.07; u.flash.scale.setScalar(0.6 + st * 10);
     u.tank.scale.setScalar(s.scoop ? 1 + Math.sin(t / 70) * 0.12 : 1);
   }
+}
+
+// How a slingshot is shot (checked against shooting guides): side-on stance, the frame arm straight out toward
+// the target with the fork upright at eye level, the other hand pinching the pouch and drawing it straight back
+// to the cheek, aim, then just open the fingers. The frame arm stays up for a moment afterwards (follow-through).
+const _mq = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _tq = new THREE.Quaternion(), _wd = new THREE.Vector3();
+const _S = new THREE.Vector3(), _E = new THREE.Vector3(), _T = new THREE.Vector3(), _n = new THREE.Vector3(), _p = new THREE.Vector3(), _h = new THREE.Vector3();
+function local(ch, name, out) { const b = ch.model.getObjectByName(name); return b ? ch.model.worldToLocal(b.getWorldPosition(out)) : null; }
+function pointBone(ch, bone, dirModel, w) { // turn a bone so it points along a direction given in the model's own space
+  if (!bone) return;
+  ch.model.getWorldQuaternion(_mq);
+  _wd.copy(dirModel).normalize().applyQuaternion(_mq);
+  bone.parent.getWorldQuaternion(_pq).invert();
+  _tq.copy(_pq).multiply(_q1.setFromUnitVectors(_up, _wd));
+  bone.quaternion.slerp(_tq, w);
+  bone.updateMatrixWorld(true);
+}
+function twoBone(ch, side, target, pole, w) { // bend an arm so its hand reaches the target (model space)
+  const up = ch.model.getObjectByName('upperarm' + side), lo = ch.model.getObjectByName('lowerarm' + side), wr = ch.model.getObjectByName('wrist' + side);
+  if (!up || !lo) return;
+  const S = local(ch, 'upperarm' + side, _S), E0 = local(ch, 'lowerarm' + side, _E);
+  const a = S.distanceTo(E0), b = E0.distanceTo(local(ch, 'hand' + side, _h));
+  const d = Math.min(Math.max(0.05, S.distanceTo(target)), a + b - 0.002);
+  _n.subVectors(target, S).normalize();
+  _p.copy(pole).addScaledVector(_n, -pole.dot(_n)).normalize();
+  const cosA = (a * a + d * d - b * b) / (2 * a * d), sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  const E = _E.copy(S).addScaledVector(_n, a * cosA).addScaledVector(_p, a * sinA);
+  pointBone(ch, up, _T.subVectors(E, S), w);
+  pointBone(ch, lo, _T.copy(S).addScaledVector(_n, d).sub(E), w);
+  if (wr) { wr.quaternion.slerp(_tq.identity(), w); wr.updateMatrixWorld(true); }
+}
+const POLE_R = new THREE.Vector3(-0.7, 0.05, -1), POLE_L = new THREE.Vector3(0.4, -1, 0);
+function slingBody(ch, s, dt) {
+  const g = ch.gear, u = g?.userData;
+  if (!u) return;
+  const st = s.sinceThrow ?? 9, aiming = (s.charge || 0) > 0;
+  const nowS = performance.now() / 1000;
+  if (!aiming) ch.slingT0 = 0; else if (!ch.slingT0) ch.slingT0 = nowS;
+  ch.slingIn = aiming ? nowS - ch.slingT0 : 0; // real time, so a slow phone still draws at the same speed
+  const active = !s.dead && !s.slide && (aiming || st < 0.75);
+  const w = !active ? 0 : aiming ? Math.min(1, ch.slingIn / 0.16) : Math.min(1, (0.75 - st) / 0.25);
+  u.hold = null;
+  if (w > 0) {
+    ch.holder.updateMatrixWorld(true);
+    // turn side-on: front shoulder toward the target, head still looking ahead
+    const chest = ch.model.getObjectByName('chest'), head = ch.model.getObjectByName('head');
+    ch.twist = 0.45 * w;
+    if (chest) { chest.rotateY(-ch.twist); chest.updateMatrixWorld(true); }
+    if (head) { head.rotateY(ch.twist * 0.9); head.updateMatrixWorld(true); }
+    // front arm straight out, fork up near eye level
+    const SL = local(ch, 'upperarml', new THREE.Vector3());
+    const reach = SL.distanceTo(local(ch, 'lowerarml', _T)) + _T.distanceTo(local(ch, 'handl', _E));
+    const grip = _T.set(-0.25, 0.22, 1).normalize(); // in line with the aiming eye, a little raised
+    const handAt = new THREE.Vector3().copy(SL).addScaledVector(grip, reach * 0.97);
+    twoBone(ch, 'l', handAt, POLE_L, w);
+    // hold the frame upright and square to the target, canted a little
+    const hl = ch.model.getObjectByName('handl');
+    hl.getWorldQuaternion(_pq).invert();
+    ch.model.getWorldQuaternion(_mq);
+    _tq.copy(_pq).multiply(_mq).multiply(_q2.setFromAxisAngle(_dir.set(0, 0, 1), -0.18));
+    g.quaternion.slerp(_tq, w); g.position.set(0, 0.06, 0);
+    g.updateMatrixWorld(true);
+    // back hand: from the pouch at the fork, straight back to the cheek as the aim builds
+    const fork = g.localToWorld(_E.copy(u.mid)); ch.model.worldToLocal(fork);
+    const cheek = local(ch, 'head', new THREE.Vector3()).add(_T.set(-0.42, 0.12, 0.26)); // anchor: beside the jaw (the big cartoon head would hide it any higher)
+    const draw = aiming ? Math.min(1, ch.slingIn / 0.35) * (0.55 + 0.45 * Math.min(1, s.charge)) : 1;
+    const target = new THREE.Vector3().lerpVectors(fork.add(_T.set(0, 0, -0.12)), cheek, draw);
+    if (!aiming) target.add(_T.set(-0.05, 0.03, -0.06).multiplyScalar(Math.min(1, st / 0.1))); // fingers open and the hand drifts back
+    twoBone(ch, 'r', target, POLE_R, w);
+    if (aiming) { // the pouch sits in the pinch
+      const pinch = local(ch, 'handr', new THREE.Vector3()).add(_T.set(0.02, 0.05, 0.04));
+      u.hold = g.worldToLocal(ch.model.localToWorld(pinch));
+    }
+  } else if (g.userData.restQ) { g.quaternion.copy(g.userData.restQ); g.position.copy(g.userData.restP); }
+  animateGear(g, s);
 }
 const HIDE_FOR_HAT = /Helmet|_Hat$/;
 // colours multiply the character's own painted texture, so light colours keep its detail
@@ -347,11 +444,11 @@ export function dressCharacter(ch, ld) {
   if (ch.gearId !== gear) {
     if (ch.gear) ch.gear.parent.remove(ch.gear);
     ch.gear = null; ch.gearId = gear;
-    const hand = ch.model.getObjectByName('handr');
+    const hand = ch.model.getObjectByName(gear === 'sling' ? 'handl' : 'handr'); // a slingshot frame goes in the front hand
     if (gear !== 'hands' && hand) {
       ch.gear = buildGear(gear);
       if (gear === 'blaster') { ch.gear.rotation.set(-Math.PI / 2, 0, 0); ch.gear.position.set(0, 0.02, 0.05); } // barrel along the arm
-      else { ch.gear.position.set(0, 0.02, 0); ch.gear.rotation.set(0, Math.PI / 2, 0); } // fork out past the fist
+      else { ch.gear.scale.setScalar(0.62); ch.gear.position.set(0, 0.04, 0); ch.gear.rotation.set(0, -Math.PI / 2, 0); ch.gear.userData.restQ = ch.gear.quaternion.clone(); ch.gear.userData.restP = ch.gear.position.clone(); } // fork out past the fist
       hand.add(ch.gear);
     }
     ch.ball.visible = gear !== 'blaster'; // the blaster keeps its snow in the tank

@@ -236,3 +236,70 @@ svg.cane{width:18px;height:18px;vertical-align:-3px;filter:drop-shadow(0 1px 1px
 .menuL .hint{margin:0}
 .item .sw{display:inline-block;width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .err.ok{background:#e3f7ea;color:#16803c}
+
+/* goals: level, daily gift, challenges, badges */
+.xpbar{display:inline-block;flex:1;height:8px;min-width:40px;border-radius:5px;background:#dbe8f4;overflow:hidden;vertical-align:middle}
+.xpbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3ec7ff,#2f7de1);border-radius:5px;transition:width .9s ease-out}
+.xpbar.wide{display:block;flex:none;height:10px;margin:2px 0 4px}
+.chip.lvl{display:flex;align-items:center;gap:5px;padding:0 9px;white-space:nowrap;flex:1.3;font-size:13px}
+.chip.lvl .ch{font-size:11px;color:#2b4a68}
+.chip.lvl .xpbar{min-width:24px}
+.chip.gift{white-space:nowrap;font-size:13px;flex:1.3}
+.chip.ico{flex:0 0 34px;padding:0;font-size:15px}
+.chip.gift{background:#fff7e0;color:#8a5a00}
+.chip.gift.ready{background:linear-gradient(90deg,#ffd23f,#ffb11f);color:#4a2c00;animation:giftglow 1.6s ease-in-out infinite}
+@keyframes giftglow{50%{box-shadow:0 0 0 4px rgba(255,210,63,.45)}}
+.goalsL{overflow-y:auto;justify-content:flex-start}
+.goalsL>*{flex-shrink:0}
+.goalsL h3.sub{margin:8px 0 3px;font-size:15px;color:#17324d}
+.goalsL h3.sub small{font-weight:600;color:#55708a;font-size:11px;margin-left:4px}
+.giftcard{display:flex;align-items:center;gap:10px;background:#fff;border-radius:14px;padding:8px 12px;box-shadow:0 2px 8px rgba(10,40,70,.12)}
+.giftcard .days{display:flex;gap:4px;flex:1}
+.giftcard .days i{flex:1;font-style:normal;text-align:center;font-size:11px;font-weight:800;color:#8aa0b5;background:#eef4fa;border-radius:8px;padding:3px 0}
+.giftcard .days i.got{background:#e3f7ea;color:#16803c}
+.giftcard .days i.now{background:#ffd23f;color:#4a2c00}
+.giftcard button{padding:8px 12px;border-radius:12px;border:0;font-weight:800;background:#ffcc33;color:#4a2c00;white-space:nowrap}
+.giftcard button:disabled{background:#e8eef4;color:#8aa0b5}
+.chlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.chlist li{background:#fff;border-radius:12px;padding:6px 10px;display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;color:#17324d;box-shadow:0 1px 5px rgba(10,40,70,.1)}
+.chlist li .xpbar{max-width:90px}
+.chlist li em{font-style:normal;color:#c0182b;font-weight:800;font-size:12px;white-space:nowrap}
+.chlist li.done{background:#e3f7ea}
+.chlist li.done em{color:#16803c}
+.items.ach{flex:none;overflow:visible}
+.item.badge.locked{opacity:.55;filter:grayscale(.8)}
+.item.badge.done{border-color:#ffd23f}
+.item.badge .xpbar{flex:none;width:100%;height:5px}
+.endprog{background:#f3f8fd;border-radius:14px;padding:6px 10px;margin:4px 0}
+.lvrow{display:flex;align-items:center;gap:8px;font-size:14px;color:#17324d}
+.lvrow #endXp{font-weight:800;color:#2f7de1;font-size:13px;white-space:nowrap}
+.gotlist{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:4px}
+.gotlist li{font-size:12px;font-weight:800;background:#fff;border-radius:10px;padding:3px 8px;color:#17324d;box-shadow:0 1px 4px rgba(10,40,70,.1)}
+.gotlist li.lvup{background:#ffd23f;color:#4a2c00}
+.gotlist li.badge{background:#fff4c4}
+.gotlist li.ch{background:#e3f7ea;color:#16803c}
+.endprog #endNext{margin:4px 0 0}
+#end .card{max-height:calc(100vh - 16px);overflow-y:auto}
+.endbtns{position:sticky;bottom:-14px;background:var(--glass);padding:6px 0 4px;display:flex;flex-direction:column;gap:4px}
+@media (max-height:430px){.endbtns{flex-direction:row}.endbtns button{flex:1}#end .card{padding:10px 14px}}
+#caneToast b{display:block;text-align:center;font-size:14px;animation:caneup 2.4s ease-out forwards;color:#fff8d6;text-shadow:0 1px 3px rgba(60,30,0,.7)}
+
+/* modes */
+.chip.modemap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.mapscard{max-height:calc(100vh - 16px);overflow-y:auto}
+.mapscard h2{margin:0 0 6px}
+.mapscard h3.sub{margin:8px 0 0;font-size:15px;color:#17324d}
+.modelist{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+@media (max-width:520px){.modelist{grid-template-columns:repeat(2,1fr)}}
+.modecard{border:3px solid transparent;border-radius:14px;padding:6px 8px;font-size:13px;text-align:left;font-weight:800;background:#fff;color:#17324d;box-shadow:0 2px 8px rgba(10,40,70,.14);min-height:64px}
+.modecard span{font-size:17px;margin-right:4px}
+.modecard small{display:block;font-weight:600;font-size:11px;color:#55708a}
+.modecard.on{border-color:#2f7de1;background:#eef6ff}
+.targets{align-items:center;margin:8px 0 0}
+.targets span{font-weight:800;color:#17324d;font-size:13px;margin-right:4px}
+#hud[data-mode="ffa"] #blueScore{background:rgba(40,60,80,.75)}
+#hud[data-mode="ffa"] #redScore{background:rgba(46,232,126,.9);color:#06341b}
+#hud[data-mode="defense"] #redScore{background:rgba(46,180,110,.9);font-size:17px}
+#hud[data-mode="defense"] #blueScore{background:rgba(40,60,80,.75);font-size:17px}
+#hud[data-mode="defense"] #clock{font-size:18px}
+#mySplats{white-space:nowrap}

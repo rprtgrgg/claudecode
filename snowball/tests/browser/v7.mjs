@@ -13,7 +13,7 @@ await sleep(300);
 await p.evaluate(() => document.querySelector('#storeItems [data-buy="beanie"]').click());
 await sleep(1800);
 const after = await p.evaluate(() => ({ canes: document.getElementById('storeCanes').textContent, using: [...document.querySelectorAll('#storeItems .item.on b')].map((x) => x.textContent) }));
-check('buying the Bobble Beanie costs 100 and puts it on', after.canes === '0' && after.using.includes('Bobble Beanie'), JSON.stringify(after));
+check('buying the Bobble Beanie costs 100 and puts it on (plus 20 for the Shopper badge)', after.canes === '20' && after.using.includes('Bobble Beanie'), JSON.stringify(after));
 await p.screenshot({ path: 'shots/v7-store-hat.png' });
 // get rich for testing, then buy the blaster
 await p.evaluate(() => { localStorage.setItem('bsnow_canes', '5000'); });

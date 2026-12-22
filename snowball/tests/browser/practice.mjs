@@ -52,6 +52,7 @@ const yaw1 = await p.evaluate(() => __game.match.me.yaw);
 check('dragging on the right turns you', Math.abs(yaw1 - yaw0) > 0.3, `${yaw0.toFixed(2)} -> ${yaw1.toFixed(2)}`);
 // make snowballs: hold MAKE
 const sc = await p.$eval('#scoop', (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+await p.evaluate(() => { __game.match.me.ammo = 2; });
 await p.touchscreen.touchStart(sc.x, sc.y);
 await sleep(2400);
 const crouched = await p.evaluate(() => __game.match.me.crouch);

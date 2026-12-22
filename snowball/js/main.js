@@ -2,15 +2,17 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt, MAPS, setMap, mapById, clearLine } from './world.js?v=8';
-import { Match, SNOW, COLORS, TEAMS, POWERUPS, GEAR, packLoadout } from './rules.js?v=8';
-import { CATEGORIES, ITEMS, item, wallet, EARN, randomLoadout, tryOwnerCode } from './store.js?v=8';
-import { Bot } from './bots.js?v=8';
-import { buildCharacter, animate } from './character.js?v=8';
-import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE, dressCharacter, buildGear, animateGear } from './characters.js?v=8';
-import { loopback, relay, tabs } from './net.js?v=8';
+import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt, aimStraight, MAPS, setMap, setExtras, extrasKey, mapById, clearLine } from './world.js?v=9';
+import { Match, SNOW, COLORS, TEAMS, POWERUPS, GEAR, packLoadout, MODES, MODE_IDS, FFA_TARGETS } from './rules.js?v=9';
+import { CATEGORIES, ITEMS, item, wallet, EARN, randomLoadout, tryOwnerCode } from './store.js?v=9';
+import { Bot } from './bots.js?v=9';
+import { makeProgress, DAILY_GIFTS, xpForLevel as xpNeed } from './progress.js?v=9';
+import { buildCharacter, animate } from './character.js?v=9';
+import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE, dressCharacter, buildGear, animateGear } from './characters.js?v=9';
+import { loopback, relay, tabs } from './net.js?v=9';
+const progress = makeProgress(); // daily gift, challenges, levels and badges (saved in this browser)
 
-const VERSION = 8;
+const VERSION = 9;
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const debug = location.hash.includes('debug');
@@ -329,6 +331,12 @@ function buildPiece(ob) {
   switch (ob.look) {
     case 'tree': return buildTree(ob);
     case 'snowman': return buildSnowman(ob);
+    case 'guard': { // the snowman to protect in Snowman Defense: big, with a red scarf
+      const g2 = buildSnowman(ob); g2.scale.setScalar(1.45); g2.rotation.y = 0;
+      const sc = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.08, 8, 20), new THREE.MeshStandardMaterial({ color: 0xe2283a, roughness: 0.8 }));
+      sc.rotation.x = Math.PI / 2; sc.position.y = 1.5; g2.add(sc);
+      return g2;
+    }
     case 'wall': case 'tall': return buildWall(ob);
     case 'castle': case 'stone': {
       g = buildBlocks(ob, mat.stone, ob.look === 'castle' ? 4 : 2);
@@ -440,7 +448,8 @@ const stars = (() => {
   p.visible = false; scene.add(p); return p;
 })();
 let arenaGroup = null, arenaMap = '', baseHemi = 1.7;
-function buildArena(id) {
+function buildArena(id, forGame = false) {
+  if (!forGame) setExtras([]); // the menus show the plain map
   const map = setMap(id);
   if (arenaGroup) { scene.remove(arenaGroup); arenaGroup.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
   arenaGroup = new THREE.Group();
@@ -448,7 +457,7 @@ function buildArena(id) {
   for (const ob of OBSTACLES) pieces.add(buildPiece(ob));
   mergeStatic(pieces, arenaGroup);
   scene.add(arenaGroup);
-  arenaMap = map.id;
+  arenaMap = map.id + extrasKey();
   const L = map.look;
   const sky = scene.userData.sky.material.uniforms;
   sky.cTop.value.setHex(L.sky[0]); sky.cMid.value.setHex(L.sky[1]); sky.cLow.value.setHex(L.sky[2]); sky.sunK.value = L.night ? 0 : 1;
@@ -565,7 +574,7 @@ function dressAvatar(a, p) {
   dressCharacter(a.ch, p.ld);
   a.ch.ball.material = p.ld?.ball && p.ld.ball !== 'classic' ? (ballLooks[p.ld.ball] || ballLooks.classic)() : a.ch.ball.material;
 }
-const relOf = (p) => (!match || p.pid === match.pid ? '' : p.team === match.me.team ? 'ally' : 'enemy');
+const relOf = (p) => (!match || p.pid === match.pid ? '' : match.foes(match.me, p) ? 'enemy' : 'ally');
 let allyArrowTex = null;
 function allyArrow() {
   if (allyArrowTex) return allyArrowTex;
@@ -629,7 +638,7 @@ function syncAvatars(dt) {
     if (a.aura.visible) { const k = kinds[Math.floor(performance.now() / 700) % kinds.length]; a.aura.material.color.setHex(POWERUPS[k].color); a.aura.scale.setScalar(1 + Math.sin(performance.now() / 150) * 0.1); }
     a.bubble.visible = p.alive && kinds.includes('shield') && !(mine && view === 1);
     const fresh = p.local || match.clock() - p.seen < 8000;
-    a.g.visible = fresh && (!mine || view === 3) && (p.alive || a.dead < 2.5);
+    a.g.visible = fresh && !p.gone && (!mine || view === 3) && (p.alive || a.dead < 2.5);
     a.tag.visible = !mine && p.alive;
     // glide toward the latest position (my own and bots' are exact)
     const k = p.local ? 1 : Math.min(1, dt * 12);
@@ -697,13 +706,18 @@ const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.3, 12), m
 sleeve.rotation.x = Math.PI / 2 - 0.3; sleeve.position.set(0.02, -0.05, 0.15);
 hand.add(mitten, myBall, sleeve);
 camera.add(hand);
-let fpGearId = 'hands', fpGear = null;
+let fpGearId = 'hands', fpGear = null, fpPinch = null, fpDraw = 0, slingCam = 0;
 function setFpGear(id) {
   if (id === fpGearId) return;
   fpGearId = id;
   if (fpGear) hand.remove(fpGear);
   fpGear = null;
   if (id !== 'hands') { fpGear = buildGear(id); fpGear.scale.setScalar(0.16); fpGear.rotation.set(-0.15, Math.PI, 0); fpGear.position.set(0, -0.02, 0.02); hand.add(fpGear); }
+  if (id === 'sling') { // the front mitten holds the frame; a second mitten pinches the pouch and draws it back
+    fpGear.scale.setScalar(0.3); fpGear.rotation.set(0, Math.PI, -0.1); fpGear.position.set(0, -0.03, 0);
+    fpPinch = new THREE.Mesh(mitten.geometry, myCoat); fpPinch.scale.set(0.8 / 0.3, 0.7 / 0.3, 0.9 / 0.3); fpGear.add(fpPinch);
+  } else fpPinch = null;
+  sleeve.visible = id !== 'sling';
   myBall.visible = id !== 'blaster';
 }
 const handRest = new THREE.Vector3(0.3, -0.27, -0.6);
@@ -872,6 +886,59 @@ function syncPowerUps(now) {
     ring.scale.setScalar(1 + Math.sin(t * 4) * 0.08);
   }
 }
+// ---------- game modes: flags and the snowman ----------
+const modeGroup = new THREE.Group(); scene.add(modeGroup);
+let flagMeshes = [], smBar = null, smShown = -1, smWarned = false;
+function makeFlag(team) {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 2.3, 8), mat.stick); pole.position.y = 1.15; g.add(shadowy(pole));
+  const c = TEAMS[team].color;
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.6, 6, 1), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.35, side: THREE.DoubleSide, roughness: 0.7 }));
+  cloth.position.set(0.5, 1.95, 0); g.add(shadowy(cloth));
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffd23f, metalness: 0.5, roughness: 0.3 })); knob.position.y = 2.33; g.add(knob);
+  const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 3, 16, 1, true), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  glow.position.y = 1.5; g.add(glow);
+  g.userData = { cloth, glow };
+  return g;
+}
+function barSprite() {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 48;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, transparent: true }));
+  sp.scale.set(2.6, 0.49, 1); sp.renderOrder = 5; sp.userData.cv = cv;
+  return sp;
+}
+function drawBar(sp, frac, label) {
+  const cv = sp.userData.cv, x = cv.getContext('2d');
+  x.clearRect(0, 0, 256, 48);
+  x.fillStyle = 'rgba(10,30,50,.65)'; x.beginPath(); x.roundRect(2, 2, 252, 44, 14); x.fill();
+  x.fillStyle = frac > 0.5 ? '#2ee87e' : frac > 0.25 ? '#ffc93c' : '#ff4d5a'; x.beginPath(); x.roundRect(8, 8, Math.max(0, 240 * frac), 32, 10); x.fill();
+  x.fillStyle = '#fff'; x.font = 'bold 22px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(label, 128, 25);
+  sp.material.map.needsUpdate = true;
+}
+function setupMode() {
+  modeGroup.clear(); flagMeshes = []; smBar = null; smShown = -1; smWarned = false;
+  if (match.mode === 'ctf') for (const f of match.flags) {
+    const fl = makeFlag(f.team); modeGroup.add(fl); flagMeshes.push(fl);
+    const base = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.35, 32), new THREE.MeshBasicMaterial({ color: TEAMS[f.team].color, transparent: true, opacity: 0.7, depthWrite: false }));
+    base.rotation.x = -Math.PI / 2; base.position.set(f.home.x, 0.03, f.home.z); modeGroup.add(base);
+  }
+  if (match.mode === 'defense' && match.snowman) { smBar = barSprite(); smBar.position.set(match.snowman.x, 4.9, match.snowman.z); modeGroup.add(smBar); }
+  $('hud').dataset.mode = match.mode;
+}
+function syncMode(now) {
+  if (!match) return;
+  if (match.mode === 'ctf') match.flags.forEach((f, i) => {
+    const g = flagMeshes[i]; if (!g) return;
+    const a = f.carrier && avatars.get(f.carrier);
+    if (a) { const y = a.shown.yaw; g.position.set(a.shown.x + Math.sin(y) * 0.32, a.shown.y + 0.55, a.shown.z + Math.cos(y) * 0.32); g.rotation.y = y; g.scale.setScalar(0.62); g.userData.glow.visible = false; }
+    else { g.position.set(f.x, 0, f.z); g.rotation.y = now / 900; g.scale.setScalar(1); g.userData.glow.visible = true; }
+    g.userData.cloth.rotation.y = Math.sin(now / 260 + i) * 0.25;
+  });
+  if (smBar && match.snowman && smShown !== match.snowman.hp) {
+    smShown = match.snowman.hp;
+    drawBar(smBar, smShown / SNOW.snowmanHp, `Snowman ${smShown}`);
+  }
+}
 function clearPowerUps() { for (const g of puMeshes.values()) scene.remove(g); puMeshes.clear(); }
 // coloured sparks (power-up pickup, double-damage trail)
 const sparkMats = new Map();
@@ -921,8 +988,8 @@ scene.add(arcLand);
 function showArc(o, v) {
   const m4 = new THREE.Matrix4();
   let n = 0, end = null;
-  const hit = flyBall({ o, v, owner: match.pid }, 0, 3, []);
-  const T = hit ? hit.t : 3;
+  const hit = flyBall({ o, v, owner: match.pid }, 0, 4, [...match.players.values()].filter((q) => q.pid !== match.pid && q.alive));
+  const T = hit ? hit.t : 4;
   for (let i = 1; i <= 40; i++) {
     const t = (i / 40) * T, p = ballAt(o, v, t);
     if (Math.hypot(p.x - o.x, p.z - o.z) < 1.6) continue; // the first bit would be right in your face
@@ -1149,16 +1216,11 @@ function aimPoint() {
   }
   return { x: c.x + d.x * 40, y: c.y + d.y * 40, z: c.z + d.z * 40 };
 }
-// The throw goes where the crosshair points, if it can reach; holding longer throws harder (flatter and farther).
+// The throw flies straight to where the crosshair points. Holding longer throws faster and farther before it drops.
 function throwVelocity(c) {
-  const gear = match.gearOf(me());
-  const speed = gear.charge === false ? gear.speed[0] : gear.speed[0] + (gear.speed[1] - gear.speed[0]) * c;
-  const o = throwOrigin(), t = aimPoint();
-  const v = aimAt(o, t, speed);
-  if (v) return v;
-  // too far for this throw: throw at the angle that goes farthest, toward the crosshair
-  const yaw = Math.atan2(-(t.x - o.x), -(t.z - o.z)), d = lookDir(yaw, 0.68);
-  return { x: d.x * speed, y: d.y * speed, z: d.z * speed };
+  const gear = match.gearOf(me()), k = gear.charge === false ? 1 : c;
+  const speed = gear.speed[0] + (gear.speed[1] - gear.speed[0]) * k, range = gear.range[0] + (gear.range[1] - gear.range[0]) * k;
+  return aimStraight(throwOrigin(), aimPoint(), speed, range);
 }
 function throwOrigin() {
   const p = me(), eye = (p.slide ? 0.75 : p.crouch ? BODY.crouchEye : BODY.eye) + (p.y || 0);
@@ -1233,12 +1295,12 @@ function hud() {
   if (m.state === 'countdown') {
     const n = Math.max(1, Math.ceil((m.startAt - m.now()) / 1000));
     if ($('banner').dataset.n !== String(n)) { $('banner').dataset.n = String(n); sfx.beep(false); }
-    $('banner').innerHTML = `${n}<small>${esc(mapById(m.map).name)}</small>`; bannerUntil = performance.now() + 300;
+    $('banner').innerHTML = `${n}<small>${esc(MODES[m.mode].name)} · ${esc(mapById(m.map).name)}</small>`; bannerUntil = performance.now() + 300;
   }
-  const t = Math.ceil(m.timeLeft() / 1000);
+  const t = m.mode === 'defense' ? 0 : Math.ceil(m.timeLeft() / 1000);
   const board = m.standings();
   const ts = m.teamScores();
-  const key = [p.hp, p.ammo, m.maxBalls(p), t, p.alive, ts.join(':'), board.map((b) => `${b.name}:${b.kos}:${m.players.get(b.pid)?.alive}`).join(',')].join('|');
+  const key = [p.hp, p.ammo, m.maxBalls(p), t, p.alive, ts.join(':'), m.wave, m.snowman?.hp, m.carrying(m.pid) ? 1 : 0, board.map((b) => `${b.name}:${b.kos}:${m.players.get(b.pid)?.alive}`).join(',')].join('|');
   if (key !== lastHud) {
     lastHud = key;
     $('hpBar').style.width = `${(p.hp / SNOW.hp) * 100}%`;
@@ -1246,11 +1308,17 @@ function hud() {
     $('hpNum').textContent = `${p.hp}`;
     $('balls').innerHTML = Array.from({ length: Math.max(m.maxBalls(p), p.ammo) }, (_, i) => `<i class="${i < p.ammo ? '' : 'gone'}"></i>`).join('');
     $('throw').classList.toggle('empty', p.ammo <= 0);
-    $('clock').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
-    $('mySplats').textContent = `${p.kos} ${p.kos === 1 ? 'splat' : 'splats'}`;
-    $('redScore').textContent = ts[0]; $('blueScore').textContent = ts[1];
+    $('clock').textContent = m.mode === 'defense' ? `Wave ${Math.max(1, m.wave)}` : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    const top = board[0]?.kos || 0;
+    $('mySplats').textContent = m.mode === 'ffa' ? `First to ${m.target} · you ${p.kos} · top ${top}`
+      : m.mode === 'ctf' ? `Flags · first to ${SNOW.flagCaps}${m.carrying(m.pid) ? ' · you have their flag!' : ''}`
+      : m.mode === 'defense' ? `Snowman ${m.snowman?.hp ?? 0} · ${p.kos} ${p.kos === 1 ? 'splat' : 'splats'}`
+      : `${p.kos} ${p.kos === 1 ? 'splat' : 'splats'}`;
+    if (m.mode === 'ffa') { $('redScore').textContent = p.kos; $('blueScore').textContent = m.target; }
+    else if (m.mode === 'defense') { $('redScore').textContent = m.snowman ? Math.ceil((m.snowman.hp / SNOW.snowmanHp) * 100) + '%' : ''; $('blueScore').textContent = `${Math.max(1, m.wave)}/${SNOW.waves}`; }
+    else { $('redScore').textContent = ts[0]; $('blueScore').textContent = ts[1]; }
     const shown = board.length > 6 ? board.slice(0, 6) : board; // keep the list short on a phone
-    $('board').innerHTML = shown.map((b) => `<li class="t${b.team} ${b.pid === m.pid ? 'me' : ''} ${m.players.get(b.pid)?.alive ? '' : 'down'}"><i></i>${esc(b.name)}<b>${b.kos}</b></li>`).join('');
+    $('board').innerHTML = shown.map((b) => `<li class="t${b.team} ${b.pid === m.pid ? 'me' : ''} ${m.players.get(b.pid)?.alive ? '' : 'down'}"><i${m.mode === 'ffa' ? ` style="background:#${b.color.toString(16).padStart(6, '0')}"` : ''}></i>${esc(b.name)}<b>${b.kos}</b></li>`).join('');
   }
   // power-ups I have, with the seconds left
   const bl = Object.keys(POWERUPS).filter((k) => POWERUPS[k].ms && m.boosted(p, k));
@@ -1289,7 +1357,8 @@ $('name').value = localStorage.getItem('bsnow_name') || '';
 const myName = () => ($('name').value.trim() || 'Test Player 1').slice(0, 16);
 
 function show(id) {
-  for (const s of ['home', 'lobby', 'end', 'store', 'maps']) $(s).hidden = s !== id;
+  for (const s of ['home', 'lobby', 'end', 'store', 'maps', 'goals']) $(s).hidden = s !== id;
+  if (id === 'home') renderProg();
   $('hud').hidden = id !== 'hud';
   if (id !== 'hud' && locked()) document.exitPointerLock();
   resize(); updateLockNote();
@@ -1305,9 +1374,11 @@ async function begin(m, joinCode = '') {
   if (m === 'practice') {
     transport = loopback();
     const ids = CHARACTERS.map((c) => c.id);
-    const botChars = [0, 1, 2, 3, 4].map((i) => ids[(charIndex(myChar) + 1 + i) % ids.length]);
-    match = new Match({ pid, name: myName(), practice: true, bots: 5, botTeams: [0, 0, 1, 1, 1], botChars, char: myChar, transport, loadout: wallet.loadout, botLoadouts: [0, 1, 2, 3, 4].map(() => randomLoadout()), map: pickMap() });
-    bots = ['bot1', 'bot2', 'bot3', 'bot4', 'bot5'].map((b) => new Bot(b));
+    // who plays: in Snowman Defense one bot helps you and 8 come in waves; otherwise 5 bots
+    const botTeams = modeChoice === 'defense' ? [0, 1, 1, 1, 1, 1, 1, 1, 1] : [0, 0, 1, 1, 1];
+    const botChars = botTeams.map((_, i) => ids[(charIndex(myChar) + 1 + i) % ids.length]);
+    match = new Match({ pid, name: myName(), practice: true, bots: botTeams.length, botTeams, botChars, char: myChar, transport, loadout: wallet.loadout, botLoadouts: botTeams.map(() => randomLoadout()), map: pickMap(), mode: modeChoice, target: ffaTarget });
+    bots = botTeams.map((_, i) => new Bot(`bot${i + 1}`));
     match.startMatch();
     return;
   }
@@ -1322,7 +1393,7 @@ async function begin(m, joinCode = '') {
     return;
   } finally { ['practice', 'host', 'join'].forEach((id) => ($(id).disabled = false)); }
   bots = [];
-  match = new Match({ pid, name: myName(), host: m === 'host', char: myChar, transport, loadout: wallet.loadout, map: m === 'host' ? pickMap() : 'park' });
+  match = new Match({ pid, name: myName(), host: m === 'host', char: myChar, transport, loadout: wallet.loadout, map: m === 'host' ? pickMap() : 'park', mode: m === 'host' ? modeChoice : 'team', target: ffaTarget });
   $('lobbyCode').textContent = code;
   $('lobbyHint').innerHTML = m === 'host' ? 'Friends open the game, type this code and tap <b>Join</b>. Up to 5 on each team.' : 'Waiting for the player who started the game…';
   show('lobby');
@@ -1343,11 +1414,13 @@ function renderLobby() {
   sw.disabled = match.members(other).length >= SNOW.teamSize;
   sw.textContent = `Switch to ${TEAMS[other].name}`;
   sw.className = `big ghost sw${other}`;
-  $('lobbyMap').textContent = mapById(match.map).name;
+  $('lobbyMap').textContent = `${MODES[match.mode].name}${match.mode === 'ffa' ? ` (first to ${match.target})` : ''} · ${mapById(match.map).name}`;
   $('lobbyMapBtn').hidden = !match.host;
+  if (match.mode === 'ffa' || match.mode === 'defense') { sw.disabled = true; sw.textContent = match.mode === 'ffa' ? 'No teams in Free for All' : 'Everyone defends together'; }
   const b = $('startMatch');
   b.hidden = !match.host;
   b.disabled = !match.canStart();
+  b.dataset.mode = match.mode;
   b.textContent = match.canStart() ? `Start (${team.length} players)` : 'Waiting for a friend…';
   if (!match.host) $('lobbyHint').textContent = match.synced ? 'You\u2019re in! Waiting for the game to start…' : 'Looking for that game…';
 }
@@ -1358,11 +1431,15 @@ $('join').onclick = () => {
   if (c.length !== 4) { homeError('Type the 4-letter code from your friend\u2019s screen.'); return; }
   begin('join', c);
 };
-$('startMatch').onclick = () => { match.startMatch(); lockMouse(); };
+$('startMatch').onclick = () => {
+  match.removeBots(); bots = [];
+  if (match.mode === 'defense') bots = match.addBots(8, 1).map((id) => new Bot(id)); // the attackers, run by this phone
+  match.startMatch(); lockMouse();
+};
 $('switchTeam').onclick = () => { if (match) { match.switchTeam(); renderLobby(); } };
 $('howBtn').onclick = () => { $('how').hidden = false; };
 $('howClose').onclick = () => { $('how').hidden = true; };
-const setSoundLabel = () => { $('soundBtn').textContent = muted ? 'Sound: off' : 'Sound: on'; };
+const setSoundLabel = () => { $('soundBtn').textContent = muted ? '🔇' : '🔊'; $('soundBtn').setAttribute('aria-label', muted ? 'Sound off' : 'Sound on'); };
 $('soundBtn').onclick = () => { muted = !muted; localStorage.setItem('bsnow_mute', muted ? '1' : ''); setSoundLabel(); if (!muted) sfx.made(); };
 setSoundLabel();
 $('ver').textContent = `Version ${VERSION}`;
@@ -1429,7 +1506,7 @@ function renderStore() {
 $('storeTabs').addEventListener('click', (e) => { const c = e.target.closest('button')?.dataset.cat; if (c) { storeCat = c; renderStore(); } });
 $('storeItems').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.buy) { if (wallet.buy(storeCat, b.dataset.buy)) { wallet.equip(storeCat, b.dataset.buy); sfx.buy(); showcase.cheerUntil = performance.now() + 1700; } }
+  if (b.dataset.buy) { if (wallet.buy(storeCat, b.dataset.buy)) { wallet.equip(storeCat, b.dataset.buy); sfx.buy(); showcase.cheerUntil = performance.now() + 1700; grant(progress.count('bought')); } }
   else if (b.dataset.equip) { wallet.equip(storeCat, b.dataset.equip); sfx.made(); }
   dressShowcase(); renderStore();
 });
@@ -1449,6 +1526,8 @@ if (wallet.owner) $('storeCanes').title = 'Owner mode: everything unlocked';
 
 // ---------- maps ----------
 let mapChoice = localStorage.getItem('bsnow_map') || 'park', mapsBack = 'home';
+let modeChoice = MODES[localStorage.getItem('bsnow_mode')] ? localStorage.getItem('bsnow_mode') : 'team';
+let ffaTarget = FFA_TARGETS.includes(+localStorage.getItem('bsnow_target')) ? +localStorage.getItem('bsnow_target') : 10;
 const mapLabel = (c) => c === 'random' ? 'Random' : c === 'mix' ? 'A new one each game' : mapById(c).name;
 // what to play this time: the chosen map, a random one, or the next in the list
 function pickMap() {
@@ -1457,7 +1536,28 @@ function pickMap() {
   return mapById(mapChoice).id;
 }
 const css = (c) => '#' + c.toString(16).padStart(6, '0');
+function renderModes() {
+  const curMode = mapsBack === 'lobby' && match ? match.mode : modeChoice, curT = mapsBack === 'lobby' && match ? match.target : ffaTarget;
+  const icons = { team: '⚔', ffa: '🎯', ctf: '🚩', defense: '☃' };
+  $('modeList').innerHTML = MODE_IDS.map((id) => `<button class="modecard ${id === curMode ? 'on' : ''}" data-mode="${id}"><span>${icons[id]}</span>${esc(MODES[id].name)}<small>${esc(MODES[id].text)}</small></button>`).join('');
+  $('targetRow').hidden = curMode !== 'ffa';
+  $('targetRow').innerHTML = '<span>Splats to win:</span>' + FFA_TARGETS.map((n) => `<button data-target="${n}" class="${n === curT ? 'on' : ''}">${n}</button>`).join('');
+}
+$('modeList').addEventListener('click', (e) => {
+  const id = e.target.closest('button')?.dataset.mode; if (!id) return;
+  sfx.made();
+  if (mapsBack === 'lobby' && match) match.chooseMode(id); else { modeChoice = id; localStorage.setItem('bsnow_mode', id); }
+  updateModeLabel(); renderModes();
+});
+$('targetRow').addEventListener('click', (e) => {
+  const n = +e.target.closest('button')?.dataset.target; if (!n) return;
+  sfx.made();
+  if (mapsBack === 'lobby' && match) match.chooseMode('ffa', n); else { ffaTarget = n; localStorage.setItem('bsnow_target', String(n)); }
+  renderModes();
+});
+function updateModeLabel() { $('modeName').textContent = MODES[modeChoice].short; }
 function renderMaps() {
+  renderModes();
   const cur = mapsBack === 'lobby' && match ? match.map : mapChoice;
   const cards = MAPS.map((m) => ({ id: m.id, name: m.name, text: m.text, bg: `linear-gradient(160deg, ${css(m.look.sky[0])}, ${css(m.look.sky[1])} 70%, ${css(m.look.ground)})` }));
   if (mapsBack === 'home') cards.push({ id: 'random', name: 'Random', text: 'A surprise map', bg: 'linear-gradient(160deg,#7a5cff,#ff5fa2)' }, { id: 'mix', name: 'Play them all', text: 'A new map each game', bg: 'linear-gradient(160deg,#1f9d6b,#4dd2ff)' });
@@ -1470,11 +1570,12 @@ $('mapList').addEventListener('click', (e) => {
   if (mapsBack === 'lobby' && match) { match.chooseMap(id); buildArena(match.map); show('lobby'); renderLobby(); return; }
   mapChoice = id; localStorage.setItem('bsnow_map', id); $('mapName').textContent = mapLabel(id);
   if (MAPS.some((m) => m.id === id)) buildArena(id);
-  show('home');
+  show('home'); // the map is the last pick on this screen
 });
 $('mapBtn').onclick = () => openMaps('home');
 $('lobbyMapBtn').onclick = () => openMaps('lobby');
-$('mapsBack').onclick = () => show(mapsBack);
+$('mapsBack').onclick = () => { show(mapsBack); if (mapsBack === 'lobby') renderLobby(); };
+updateModeLabel();
 $('mapName').textContent = mapLabel(mapChoice);
 buildArena(MAPS.some((m) => m.id === mapChoice) ? mapChoice : 'park');
 $('leaveLobby').onclick = () => { if (transport) transport.close(); match = null; show('home'); };
@@ -1497,7 +1598,7 @@ function enterGame() {
 let scoopFrom = 0, stepAcc = 0, myOutBy = '';
 // ---------- candy canes: earned while playing, kept in this browser ----------
 let gotCanes = { total: 0, why: {} }, lastKo = null;
-const CANE_WHY = { splat: 'splats', firstSplat: 'first splat', topSplat: 'top scorer', powerUp: 'power-ups', played: 'finishing', win: 'winning', draw: 'a tie' };
+const CANE_WHY = { splat: 'splats', firstSplat: 'first splat', topSplat: 'top scorer', powerUp: 'power-ups', played: 'finishing', win: 'winning', draw: 'a tie', challenge: 'challenges', achievement: 'badges', level: 'level up', gift: 'daily gift' };
 function earn(n, why) {
   if (!n) return;
   wallet.add(n);
@@ -1506,17 +1607,81 @@ function earn(n, why) {
   const t = document.createElement('i'); t.textContent = `+${n} candy canes`; $('caneToast').appendChild(t); setTimeout(() => t.remove(), 1500);
   sfx.cane();
 }
-function updateCanes() { const c = wallet.canes; $('canes').textContent = c; $('storeCanes').textContent = c; }
+// ---------- goals: daily gift, daily challenges, levels and badges ----------
+function cheer(text) { const t = document.createElement('b'); t.textContent = text; $('caneToast').appendChild(t); setTimeout(() => t.remove(), 2400); }
+// pay out finished challenges and badges, with a note on screen for each
+let gameGot = []; // everything finished during this game, for the end screen
+function grant(list) {
+  for (const g of list || []) {
+    if (match && match.state !== 'lobby') gameGot.push(g);
+    cheer(g.kind === 'challenge' ? `Challenge done: ${g.text}` : `${g.icon} New badge: ${g.name}`);
+    earn(g.reward, g.kind);
+    if (sfx.chime) sfx.chime(0.5);
+  }
+  return list || [];
+}
+function renderProg() {
+  const b = progress.xpBar(), g = progress.gift(), ch = progress.challenges();
+  $('lvN').textContent = b.level; $('lvBar').style.width = `${Math.round((b.xp / b.need) * 100)}%`;
+  const left = ch.filter((c) => !c.done).length;
+  $('chLeft').textContent = left ? `${left} goal${left === 1 ? '' : 's'}` : 'All done';
+  $('giftBtn').classList.toggle('ready', g.can);
+  $('giftTxt').textContent = g.can ? `Open gift: day ${g.day}` : 'Next gift tomorrow';
+}
+function renderGoals() {
+  updateCanes();
+  const g = progress.gift(), b = progress.xpBar();
+  const got = g.can ? g.day - 1 : g.day; // gifts already opened this week
+  $('giftCard').innerHTML = `<div><b>Daily gift</b><br><small>${g.can ? `Day ${g.day}: ${g.reward} candy canes` : `Opened today. Tomorrow: ${g.next}`}</small></div>`
+    + `<div class="days">${DAILY_GIFTS.map((r, i) => `<i class="${i < got ? 'got' : g.can && i === g.day - 1 ? 'now' : ''}">${i + 1}<br>${r}</i>`).join('')}</div>`
+    + `<button id="giftOpen" ${g.can ? '' : 'disabled'}>${g.can ? 'Open' : 'Opened'}</button>`;
+  $('chList').innerHTML = progress.challenges().map((c) => `<li class="${c.done ? 'done' : ''}"><span style="flex:1">${esc(c.text)}</span><span class="xpbar"><i style="width:${Math.round((c.n / c.goal) * 100)}%"></i></span><small>${c.n}/${c.goal}</small><em>${c.done ? 'Done' : `+${c.reward}`}</em></li>`).join('');
+  $('goalsLv').textContent = b.level; $('goalsXp').textContent = `${b.xp} / ${b.need} XP to level ${b.level + 1}`; $('goalsBar').style.width = `${Math.round((b.xp / b.need) * 100)}%`;
+  const ach = progress.achievements();
+  $('achCount').textContent = `${ach.filter((a) => a.done).length} of ${ach.length}`;
+  $('achList').innerHTML = ach.map((a) => `<div class="item badge ${a.done ? 'done' : 'locked'}"><div class="ic">${a.icon}</div><b>${esc(a.name)}</b><p>${esc(a.text)}</p>${a.done ? '<small>Done</small>' : `<span class="xpbar"><i style="width:${Math.round((a.n / a.goal) * 100)}%"></i></span><small>${a.n}/${a.goal} · +${a.reward}</small>`}</div>`).join('');
+}
+function openGift() {
+  const r = progress.claimGift();
+  if (!r.reward) return;
+  audio(); sfx.buy(); cheer(`Daily gift, day ${r.day}`); earn(r.reward, 'gift'); grant(r.got);
+  showcase.cheerUntil = performance.now() + 1700;
+  renderProg(); if (!$('goals').hidden) renderGoals();
+}
+$('giftBtn').onclick = () => { audio(); if (progress.gift().can) openGift(); else { renderGoals(); show('goals'); } };
+$('goalsBtn').onclick = () => { audio(); renderGoals(); show('goals'); };
+$('giftCard').addEventListener('click', (e) => { if (e.target.id === 'giftOpen') openGift(); });
+$('goalsBack').onclick = () => show('home');
+renderProg();
+
+function updateCanes() { const c = wallet.canes; $('canes').textContent = c; $('storeCanes').textContent = c; $('goalsCanes').textContent = c; }
 function events(evs) {
   for (const e of evs) {
     switch (e.type) {
       case 'player': case 'joined': case 'teams': renderLobby(); break;
       case 'full': show('home'); homeError('That game is full (5 on each team). Ask for a new code, or start your own.'); break;
       case 'countdown':
-        if (arenaMap !== match.map) buildArena(match.map); // everyone plays on the map the host picked
-        gotCanes = { total: 0, why: {} }; lastKo = null;
+        if (arenaMap !== match.map + extrasKey()) buildArena(match.map, true); // everyone plays on the map the host picked (with the mode's pieces)
+        setupMode();
+        gotCanes = { total: 0, why: {} }; lastKo = null; progress.startGame(match.map); gameGot = [];
         enterGame(); banner('3', '', 400); break;
-      case 'map': renderLobby(); break;
+      case 'map': case 'mode': renderLobby(); break;
+      case 'flag': {
+        const who = match.players.get(e.pid)?.name || 'Someone', mine = e.team === me().team, fname = `${TEAMS[e.team].name} flag`;
+        if (e.act === 'take') { if (e.me) banner('You have their flag!', 'Bring it to your flag', 1800); else banner(mine ? 'Your flag was taken!' : '', `${who} took the ${fname}`, 1500); sfx.chime(0.45); }
+        else if (e.act === 'cap') { banner(mine ? `${TEAMS[1 - e.team].name} scores!` : 'Your team scores!', `${who} brought the ${fname} home`, 1800); if (!mine) sfx.win(); else sfx.lose(); if (e.me) grant(progress.count('caps')); }
+        else if (e.act === 'drop') banner('', `The ${fname} was dropped`, 1200);
+        else if (e.act === 'return') banner('', `The ${fname} is back home`, 1200);
+        break;
+      }
+      case 'wave':
+        if (e.cleared) { banner(`Wave ${e.n} cleared!`, e.n >= SNOW.waves ? 'You did it!' : 'The next wave is coming', 1800); sfx.made(); }
+        else { banner(`Wave ${e.n}`, `${Math.min(e.n + 1, 99)} bots are coming for the snowman`, 1600); sfx.beep(true); }
+        break;
+      case 'snowman':
+        if (e.at) splatFx(e.at);
+        if (!smWarned && e.hp <= SNOW.snowmanHp * 0.3 && e.hp > 0) { smWarned = true; banner('Save the snowman!', 'It is nearly melted', 1600); }
+        break;
       case 'fight': banner('Snowball fight!', match.practice ? 'Splat the bots' : 'Splat your friends', 1500); sfx.beep(true); break;
       case 'thrown': { const a = avatars.get(e.pid); if (a) a.throwAt = performance.now(); const p = match.players.get(e.pid); if (p) { const d = Math.hypot(p.x - me().x, p.z - me().z); if (d < 18) sfx.throw(0.3); } break; }
       case 'splat': if (e.at) { splatFx(e.at); const d = Math.hypot(e.at.x - me().x, e.at.z - me().z); sfx.splat(Math.max(0.15, 1 - d / 25)); } break;
@@ -1535,7 +1700,8 @@ function events(evs) {
           else banner(e.head ? 'Snow in the face!' : '', `${by?.name || 'Someone'} hit you  -${e.dmg}${e.pw ? ' (double damage)' : ''}`, 900);
         } else if (e.mine) {
           hitMark();
-          if (e.ko) { sfx.ko(); pop(`SPLAT! ${victim?.name || ''}`, 'ko'); earn(EARN.splat, 'splat'); lastKo = { pid: e.victim, at: performance.now() }; }
+          if (e.head) grant(progress.count('heads'));
+          if (e.ko) { sfx.ko(); pop(`SPLAT! ${victim?.name || ''}`, 'ko'); cheer('Full health and snowballs!'); earn(EARN.splat, 'splat'); lastKo = { pid: e.victim, at: performance.now() }; grant(progress.count('splats')); }
           else if (e.blocked && !e.dmg) { sfx.hit(); pop('BLOCKED'); }
           else if (e.head) { sfx.head(); pop(`HEADSHOT +${e.dmg}`, 'head'); }
           else { sfx.hit(); pop(`HIT +${e.dmg}`); }
@@ -1546,7 +1712,7 @@ function events(evs) {
         const u = match.pus.get(e.id);
         if (u) { sparkle({ x: u.x, y: 0.6, z: u.z }, POWERUPS[u.kind].color, e.why ? 30 : 14, 0.8); const d = Math.hypot(u.x - me().x, u.z - me().z); if (d < 25 || e.why) sfx.chime(e.why ? 0.4 : 0.35 * Math.max(0.3, 1 - d / 25)); }
         const who = match.players.get(e.pid)?.name || 'Someone';
-        if (e.why && lastKo && lastKo.pid === e.pid && performance.now() - lastKo.at < 5000) earn(e.why === 'first' ? EARN.firstSplat : EARN.topSplat, e.why === 'first' ? 'firstSplat' : 'topSplat');
+        if (e.why && lastKo && lastKo.pid === e.pid && performance.now() - lastKo.at < 5000) { earn(e.why === 'first' ? EARN.firstSplat : EARN.topSplat, e.why === 'first' ? 'firstSplat' : 'topSplat'); if (e.why === 'top') grant(progress.count('topSplats')); }
         if (e.why === 'first') banner('First splat!', `${who} dropped a power-up`, 1500);
         if (e.why === 'top') banner('Top scorer splatted!', `${who} dropped a power-up`, 1500);
         break;
@@ -1554,7 +1720,7 @@ function events(evs) {
       case 'power': {
         const d = POWERUPS[e.kind], who = match.players.get(e.pid);
         sparkle({ x: e.at.x, y: 0.8, z: e.at.z }, d.color, 30, 0.9);
-        if (e.me) { sfx.powerUp(); buzz([30, 40, 30]); earn(EARN.powerUp, 'powerUp'); banner(`${d.icon} ${d.name}!`, d.ms ? `${d.text} for ${d.ms / 1000} seconds` : d.text, 1500); }
+        if (e.me) { sfx.powerUp(); buzz([30, 40, 30]); earn(EARN.powerUp, 'powerUp'); grant(progress.count('powerUps')); banner(`${d.icon} ${d.name}!`, d.ms ? `${d.text} for ${d.ms / 1000} seconds` : d.text, 1500); }
         else if (who) { const d2 = Math.hypot(e.at.x - me().x, e.at.z - me().z); if (d2 < 20) sfx.chime(0.25); if (performance.now() > bannerUntil) banner('', `${who.name} got ${d.name}`, 1100); }
         break;
       }
@@ -1566,14 +1732,31 @@ function events(evs) {
 function finish(e) {
   const s = match.standings();
   const ts = e.teamScores || match.teamScores();
-  const draw = e.draw, won = !draw && e.winTeam === me().team;
-  $('endTitle').textContent = draw ? 'It\u2019s a tie!' : won ? 'Your team wins!' : `${TEAMS[e.winTeam]?.name || 'The other'} team wins!`;
-  $('endSub').textContent = `Red ${ts[0]} · Blue ${ts[1]}. You splatted ${me().kos} and got splatted ${me().outs} ${me().outs === 1 ? 'time' : 'times'}.`;
-  $('endList').innerHTML = s.map((b) => `<li><i style="background:#${TEAMS[b.team].color.toString(16).padStart(6, '0')}"></i>${esc(b.name)}<span>${b.kos} ${b.kos === 1 ? 'splat' : 'splats'} · out ${b.outs}</span></li>`).join('');
+  const ffa = match.mode === 'ffa', draw = e.draw, won = !draw && (ffa ? e.winner === match.pid : e.winTeam === me().team);
+  const you = `You splatted ${me().kos} and got splatted ${me().outs} ${me().outs === 1 ? 'time' : 'times'}.`;
+  if (ffa) { $('endTitle').textContent = draw ? 'It\u2019s a tie!' : won ? 'You win!' : `${match.players.get(e.winner)?.name || 'Someone'} wins!`; $('endSub').textContent = `Free for All, first to ${match.target}. ${you}`; }
+  else if (match.mode === 'defense') { $('endTitle').textContent = won ? 'You saved the snowman!' : `The snowman fell in wave ${match.wave}`; $('endSub').textContent = `${won ? `All ${SNOW.waves} waves beaten. ` : ''}${you}`; }
+  else {
+    $('endTitle').textContent = draw ? 'It\u2019s a tie!' : won ? 'Your team wins!' : `${TEAMS[e.winTeam]?.name || 'The other'} team wins!`;
+    $('endSub').textContent = `${match.mode === 'ctf' ? `Flags: Red ${ts[0]} · Blue ${ts[1]}.` : `Red ${ts[0]} · Blue ${ts[1]}.`} ${you}`;
+  }
+  $('endList').innerHTML = s.filter((b) => !match.players.get(b.pid)?.gone || b.kos).map((b) => `<li><i style="background:#${(match.mode === 'ffa' ? b.color : TEAMS[b.team].color).toString(16).padStart(6, '0')}"></i>${esc(b.name)}<span>${b.kos} ${b.kos === 1 ? 'splat' : 'splats'} · out ${b.outs}</span></li>`).join('');
   $('again').textContent = mode === 'practice' ? 'Play again' : 'New game';
   if (won) sfx.win(); else sfx.lose();
   earn(EARN.played, 'played');
   if (won) earn(EARN.win, 'win'); else if (draw) earn(EARN.draw, 'draw');
+  // XP, level-ups, challenges and badges from this game
+  const r = progress.endGame({ won, draw, map: match.map, mode: match.mode, wave: match.wave });
+  for (const l of r.levels) { earn(l.reward, 'level'); cheer(`Level ${l.level}!`); }
+  grant(r.got);
+  const before = r.levels.length ? 0 : r.before.xp / xpNeed(r.before.level);
+  $('endLv').textContent = `Level ${r.after.level}`;
+  $('endXp').textContent = `+${r.xp} XP`;
+  $('endBar').style.transition = 'none'; $('endBar').style.width = `${Math.round(before * 100)}%`;
+  setTimeout(() => { $('endBar').style.transition = ''; $('endBar').style.width = `${Math.round((r.after.xp / r.after.need) * 100)}%`; }, 2500);
+  $('endGot').innerHTML = [...r.levels.map((l) => `<li class="lvup">Level up! ${l.level} · +${l.reward}</li>`), ...gameGot.map((g) => g.kind === 'challenge' ? `<li class="ch">✓ ${esc(g.text)} · +${g.reward}</li>` : `<li class="badge">${g.icon} ${esc(g.name)} · +${g.reward}</li>`)].join('');
+  const todo = progress.challenges().filter((c) => !c.done), nx = progress.nextGoal();
+  $('endNext').textContent = todo.length ? `Today: ${todo[0].text} (${todo[0].n}/${todo[0].goal}) for ${todo[0].reward} candy canes` : nx ? `Next badge: ${nx.name}, ${nx.text.toLowerCase()} (${Math.min(nx.n, nx.goal)}/${nx.goal})` : 'All today\u2019s challenges done. New ones tomorrow.';
   $('endCanesN').textContent = `+${gotCanes.total}`;
   $('endCanesWhy').textContent = Object.entries(gotCanes.why).map(([k, v]) => `${CANE_WHY[k] || k} ${v}`).join(' · ');
   setTimeout(() => show('end'), 2200); // see your team cheer first
@@ -1622,7 +1805,7 @@ function frame() {
   try {
     if (match) {
       if (!$('hud').hidden) controlMe(dt, rawDt);
-      if (match.practice) bots.forEach((b) => b.update(match, rawDt));
+      if (match.practice || match.host) bots.forEach((b) => b.update(match, rawDt)); // my bots (practice, or the attackers I run in Snowman Defense)
       events(match.update());
       if (!$('lobby').hidden) renderLobby();
       if (!$('hud').hidden) {
@@ -1637,7 +1820,10 @@ function frame() {
           // over the shoulder: behind and a little to the right, pulled in if a wall is in the way
           const pitch = p.alive ? p.pitch : -0.35;
           const d = lookDir(p.yaw, pitch), right = { x: Math.cos(p.yaw), z: -Math.sin(p.yaw) };
-          const pivot = { x: p.x + right.x * 0.75, y: py + 0.3, z: p.z + right.z * 0.75 };
+          // with the slingshot, the camera eases a little further over the shoulder while you draw, so the pull shows past the big head
+          slingCam += ((fpGearId === 'sling' && (input.throwDown || (now - lastThrowAt) < 500) ? 1 : 0) - slingCam) * Math.min(1, dt * 6);
+          const off = 0.75 + slingCam * 0.4;
+          const pivot = { x: p.x + right.x * off, y: py + 0.3 - slingCam * 0.12, z: p.z + right.z * off };
           let dist = p.alive ? 3.0 : 4;
           for (let tries = 0; tries < 12 && dist > 0.6; tries++) {
             const cx = pivot.x - d.x * dist, cy = pivot.y - d.y * dist, cz = pivot.z - d.z * dist;
@@ -1667,10 +1853,17 @@ function frame() {
         const fling = since < 0.25 ? Math.sin((since / 0.25) * Math.PI) : 0;
         const isBlaster = fpGearId === 'blaster', kick = isBlaster && since < 0.12 ? 1 - since / 0.12 : 0;
         if (isBlaster) hand.position.set(handRest.x - 0.05, handRest.y + 0.02 + (input.scoopDown ? -0.25 : 0), handRest.z + kick * 0.06);
-        else hand.position.set(handRest.x - c * 0.05, handRest.y + c * 0.08 + (input.scoopDown ? -0.25 : 0), handRest.z + c * 0.18 - fling * 0.25);
+        else if (fpGearId === 'sling' && fpGear) { // frame held out in front at eye line, pouch drawn straight back toward the cheek
+          const aim = input.throwDown ? 1 : since < 0.6 ? 1 - Math.max(0, since - 0.35) / 0.25 : 0;
+          fpDraw = input.throwDown ? Math.min(1, fpDraw + dt / 0.35) : 0;
+          const d = input.throwDown ? fpDraw * (0.55 + 0.45 * c) : 0;
+          hand.position.set(0.24 - aim * 0.24, -0.36 + aim * 0.2 + (input.scoopDown ? -0.25 : 0), -0.7);
+          fpGear.userData.hold = input.throwDown ? new THREE.Vector3(-0.2 * d, 0.55 - 0.2 * d, -0.3 - 1.2 * d) : null;
+          if (fpPinch) { fpPinch.visible = input.throwDown || since < 0.5; if (fpGear.userData.hold) fpPinch.position.copy(fpGear.userData.hold).add(new THREE.Vector3(-0.08, 0, -0.1)); }
+        } else hand.position.set(handRest.x - c * 0.05, handRest.y + c * 0.08 + (input.scoopDown ? -0.25 : 0), handRest.z + c * 0.18 - fling * 0.25);
         if (fpGear) animateGear(fpGear, { charge: c, sinceThrow: since, scoop: !!input.scoopDown }, now);
-        hand.rotation.set(c * 0.5 - fling * 0.6, 0, -c * 0.2);
-        myBall.visible = p.ammo > 0 && since > 0.18;
+        if (fpGearId === 'sling') hand.rotation.set(0, 0, 0); else hand.rotation.set(c * 0.5 - fling * 0.6, 0, -c * 0.2);
+        myBall.visible = p.ammo > 0 && since > 0.18 && fpGearId !== 'sling';
         hand.visible = p.alive && view === 1;
         if (input.throwDown && p.alive) showArc(throwOrigin(), throwVelocity(c)); else hideArc();
         hud();
@@ -1678,6 +1871,7 @@ function frame() {
       syncAvatars(dt);
       syncBalls();
       syncPowerUps(now);
+      syncMode(now);
       blasterAuto();
       setFpGear(me().ld?.gear || 'hands');
     }
@@ -1687,11 +1881,11 @@ function frame() {
     if (!$('hud').hidden) watchSpeed(dt);
     if (!match || $('hud').hidden) { // a slow look around the arena behind the menus
       hand.visible = false; hideArc();
-      const onHome = !$('home').hidden || !$('store').hidden;
+      const onHome = !$('home').hidden || !$('store').hidden || !$('goals').hidden;
       showcase.g.visible = onHome;
       if (onHome) {
         const wide = innerWidth / innerHeight;
-        const side = wide > 1.1 ? (!$('store').hidden ? 1.75 : 1.05) : 0; // on a wide screen the character stands to the right of the menu (further right beside the store)
+        const side = wide > 1.1 ? (!$('store').hidden || !$('goals').hidden ? 1.75 : 1.05) : 0; // on a wide screen the character stands to the right of the menu (further right beside the store)
         const dir = SHOW.dir || 1;
         camera.position.set(SHOW.x - side * dir, 1.35, SHOW.z + 3.7 * dir);
         camera.lookAt(SHOW.x - side * dir, 1.05, SHOW.z);
@@ -1711,4 +1905,4 @@ applyQuality();
 requestAnimationFrame(frame);
 
 // for the automated tests
-window.__game = { get match() { return match; }, get quality() { return quality; }, get bots() { return bots; }, avatars, input, begin, releaseThrow, startThrow, VERSION, errors, renderer, camera };
+window.__game = { get match() { return match; }, showcase, progress, get quality() { return quality; }, get bots() { return bots; }, avatars, input, begin, releaseThrow, startThrow, VERSION, errors, renderer, camera };

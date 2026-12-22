@@ -5,7 +5,7 @@
 // When time runs out, the team with the most splats wins.
 // Fairness: each phone judges hits on its own player (and on its bots in practice), then tells everyone.
 
-import { flyBall, TEAM_SPAWNS, move, BODY, randomOpenSpot, openSpotNear, setMap, mapById } from './world.js';
+import { flyBall, TEAM_SPAWNS, SPAWNS, move, BODY, randomOpenSpot, openSpotNear, setMap, setExtras, mapById, insideObstacle, ARENA, clearLine } from './world.js';
 
 export const SNOW = {
   hp: 100,
@@ -26,7 +26,19 @@ export const SNOW = {
   slideMs: 650, slideSpeed: 9, slideEvery: 1100, // a quick low dash
   puFirst: 6000, puEvery: 9000, puWave: 2, puMax: 6, puReach: 1.15, // power-ups: 2 at a time at random places, first 6 s in, then every 9 s, at most 6 on the field
   bigBag: 10, shieldHp: 60, speedBoost: 1.45,
+  flagReach: 1.4, flagCaps: 3, flagReturnMs: 20000, // capture the flag: first to 3, a dropped flag goes home by itself after 20 s
+  snowmanHp: 500, snowmanHit: 10, waves: 10, waveBreakMs: 6000, // snowman defense
 };
+// Ways to play. The host picks one in the waiting room (and the target for Free for All).
+export const MODES = {
+  team: { name: 'Team Splat', short: 'Team', text: 'Two teams. Most splats in 3 minutes wins.' },
+  ffa: { name: 'Free for All', short: 'Free for All', text: 'Everyone for themselves. First to the target wins.' },
+  ctf: { name: 'Capture the Flag', short: 'Flag', text: 'Grab their flag and bring it to yours. First to 3.' },
+  defense: { name: 'Snowman Defense', short: 'Defense', text: 'Bots attack your snowman in waves. Keep it standing.' },
+};
+export const MODE_IDS = Object.keys(MODES);
+export const FFA_TARGETS = [5, 10, 15, 20];
+const FFA_COLORS = [0xe8424f, 0x2f7de1, 0x2fb36b, 0xffb11f, 0x9b5cff, 0x17b8c4, 0xff6fb0, 0x8a5a2b, 0x5d6b7a, 0xf26b1d];
 // Power-ups that appear around the field. Walk over one to take it.
 export const POWERUPS = {
   ammo: { name: 'Snow Sack', text: 'Carry 10 snowballs', ms: 15000, color: 0x5fd3ff, icon: '❄', weight: 3 },
@@ -39,9 +51,10 @@ export const PU_KINDS = Object.keys(POWERUPS);
 // Throwing gear from the store. Each has a trade-off, so nobody buys a straight win.
 // speed: [quick tap, full charge] in m/s; cd: ms between throws; dmg: damage multiplier; charge: false = always the same shot.
 export const GEAR = {
-  hands: { speed: [11, 23], cd: 380, dmg: 1 },
-  sling: { speed: [14, 27], cd: 560, dmg: 1 }, // farther and flatter, slower to reload
-  blaster: { speed: [25, 25], cd: 230, dmg: 0.75, charge: false }, // quick straight shots that hit a bit softer
+  // Snowballs fly straight where you aim. Holding longer throws faster and farther (range in metres before it drops).
+  hands: { speed: [17, 28], range: [12, 30], cd: 380, dmg: 1 },
+  sling: { speed: [21, 34], range: [18, 42], cd: 560, dmg: 1 }, // faster and farther, slower to reload
+  blaster: { speed: [30, 30], range: [26, 26], cd: 230, dmg: 0.75, charge: false }, // quick shots that hit a bit softer
 };
 // A player's look and gear, as sent to the other phones: gear, snowball, splat effect, trail, hat, outfit, scarf, cape.
 export const LOADOUT_KEYS = ['gear', 'ball', 'splat', 'trail', 'hat', 'outfit', 'scarf', 'cape'];
@@ -61,10 +74,13 @@ let uidCounter = 0;
 const uid = (pid) => `${pid}.${++uidCounter}.${Math.floor(Math.random() * 1e6)}`;
 
 export class Match {
-  constructor({ pid, name, host, transport, clock = () => Date.now(), practice = false, bots = 0, char = 'knight', botChars = [], botTeams = [], loadout = LOADOUT_DEFAULT, botLoadouts = [], map = 'park' }) {
+  constructor({ pid, name, host, transport, clock = () => Date.now(), practice = false, bots = 0, char = 'knight', botChars = [], botTeams = [], loadout = LOADOUT_DEFAULT, botLoadouts = [], map = 'park', mode = 'team', target = 10 }) {
     this.char = char;
     this.ld = packLoadout(loadout);
     this.map = mapById(map).id;
+    this.mode = MODES[mode] ? mode : 'team';
+    this.target = FFA_TARGETS.includes(target) ? target : 10;
+    this.flags = []; this.caps = [0, 0]; this.snowman = null; this.wave = 0; this.waveAt = 0; this.flagAsk = {};
     this.pid = pid;
     this.name = name;
     this.host = host || practice;
@@ -94,7 +110,7 @@ export class Match {
     { const me = this.addPlayer(pid, name, true); me.char = char; me.ld = unpackLoadout(this.ld); }
     for (let i = 0; i < bots; i++) {
       const bp = `bot${i + 1}`;
-      const b = this.addPlayer(bp, ['Test Bot Ana', 'Test Bot Ben', 'Test Bot Cai', 'Test Bot Dee', 'Test Bot Eli', 'Test Bot Fay'][i] || `Test Bot ${i + 1}`, true, true);
+      const b = this.addPlayer(bp, ['Test Bot Ana', 'Test Bot Ben', 'Test Bot Cai', 'Test Bot Dee', 'Test Bot Eli', 'Test Bot Fay', 'Test Bot Gus', 'Test Bot Hal', 'Test Bot Ivy', 'Test Bot Jo'][i] || `Test Bot ${i + 1}`, true, true);
       if (botChars[i]) b.char = botChars[i];
       if (botLoadouts[i]) b.ld = unpackLoadout(packLoadout(botLoadouts[i]));
       if (botTeams[i] !== undefined) this.setTeam(b, botTeams[i]);
@@ -105,6 +121,18 @@ export class Match {
   }
 
   get me() { return this.players.get(this.pid); }
+  // The host adds bots in the waiting room (the attackers in Snowman Defense with friends). Returns their ids.
+  addBots(n, team) {
+    const names = ['Test Bot Ana', 'Test Bot Ben', 'Test Bot Cai', 'Test Bot Dee', 'Test Bot Eli', 'Test Bot Fay', 'Test Bot Gus', 'Test Bot Hal', 'Test Bot Ivy', 'Test Bot Jo'];
+    const ids = [];
+    for (let i = 0; i < n; i++) {
+      const id = `hb${i + 1}`;
+      const b = this.players.get(id) || this.addPlayer(id, names[i] || `Test Bot ${i + 1}`, true, true);
+      this.setTeam(b, team); this.judge.add(id); ids.push(id);
+    }
+    return ids;
+  }
+  removeBots() { for (const [id, p] of this.players) if (p.bot && p.local) { this.players.delete(id); this.judge.delete(id); } }
   now() { return this.clock() + this.offset; }
 
   addPlayer(pid, name, local = false, bot = false) {
@@ -126,10 +154,23 @@ export class Match {
     const t = this.clock();
     return [...this.players.values()].filter((p) => p.local || t - p.seen < 8000);
   }
-  canStart() { return this.host && this.state === 'lobby' && (this.practice || this.team().length >= 2); }
+  canStart() { return this.host && this.state === 'lobby' && (this.practice || this.team().length >= 2 || (this.mode === 'defense' && this.team().length >= 1)); }
   teamOf(pid) { return this.players.get(pid)?.team ?? 0; }
   members(t) { return this.team().filter((p) => p.team === t); }
   setTeam(p, t) { p.team = t; p.color = TEAMS[t].color; }
+  // Can a and b hit each other? Teams protect each other, except in Free for All.
+  foes(a, b) {
+    if (!a || !b || a.pid === b.pid) return false;
+    return this.mode === 'ffa' ? true : a.team !== b.team;
+  }
+  // The host picks the way to play in the waiting room.
+  chooseMode(mode, target = this.target) {
+    if (!this.host || this.state !== 'lobby' || !MODES[mode]) return false;
+    this.mode = mode; this.target = FFA_TARGETS.includes(target) ? target : this.target;
+    if (!this.practice) this.send({ type: 'mode', mode: this.mode, target: this.target });
+    this.events.push({ type: 'mode', mode: this.mode });
+    return true;
+  }
   // Ask to play on the other team (only in the waiting room, and only if it has room).
   switchTeam() {
     if (this.state !== 'lobby') return false;
@@ -161,10 +202,11 @@ export class Match {
     const team = this.team();
     // everyone gets their team; if one team is empty, the host evens them out
     const teams = Object.fromEntries(team.map((p) => [p.pid, p.team]));
-    if (team.length >= 2 && (team.every((p) => teams[p.pid] === 0) || team.every((p) => teams[p.pid] === 1))) team.forEach((p, i) => (teams[p.pid] = i % 2));
+    if (this.mode === 'defense') for (const p of team) teams[p.pid] = p.bot && p.team === 1 ? 1 : 0; // everyone together against the bots
+    else if (team.length >= 2 && (team.every((p) => teams[p.pid] === 0) || team.every((p) => teams[p.pid] === 1))) team.forEach((p, i) => (teams[p.pid] = i % 2));
     const slots = {}, n = [0, 0];
     for (const p of team) slots[p.pid] = n[teams[p.pid]]++;
-    this.send({ type: 'start', at: this.now() + SNOW.countdownMs, slots, teams, names: Object.fromEntries(team.map((p) => [p.pid, p.name])), chars: Object.fromEntries(team.map((p) => [p.pid, p.char])), lds: Object.fromEntries(team.map((p) => [p.pid, packLoadout(p.ld)])), map: this.map });
+    this.send({ type: 'start', at: this.now() + SNOW.countdownMs, slots, teams, names: Object.fromEntries(team.map((p) => [p.pid, p.name])), chars: Object.fromEntries(team.map((p) => [p.pid, p.char])), lds: Object.fromEntries(team.map((p) => [p.pid, packLoadout(p.ld)])), map: this.map, mode: this.mode, target: this.target });
     return true;
   }
 
@@ -178,7 +220,7 @@ export class Match {
       case 'hello':
         if (!this.host) break;
         if (!this.players.has(m.from)) { this.send({ type: 'full', to: m.from }); break; }
-        this.send({ type: 'room', to: m.from, hostTime: this.now(), state: this.state, startAt: this.startAt, map: this.map, players: this.team().map((p) => [p.pid, p.name, p.char, p.team, packLoadout(p.ld)]) });
+        this.send({ type: 'room', to: m.from, hostTime: this.now(), state: this.state, startAt: this.startAt, map: this.map, mode: this.mode, target: this.target, players: this.team().map((p) => [p.pid, p.name, p.char, p.team, packLoadout(p.ld)]) });
         break;
       case 'full':
         if (m.to === this.pid && !this.synced) { this.state = 'full'; this.events.push({ type: 'full' }); }
@@ -188,6 +230,7 @@ export class Match {
         this.offset = m.hostTime - this.clock();
         this.synced = true;
         if (m.map) { this.map = mapById(m.map).id; this.events.push({ type: 'map', map: this.map }); }
+        if (MODES[m.mode]) { this.mode = m.mode; this.target = FFA_TARGETS.includes(m.target) ? m.target : this.target; }
         for (const [pid, name, ch, tm, ld] of m.players || []) { const p = this.touch(pid, name, ch, undefined, ld); if (pid !== this.pid && (tm === 0 || tm === 1)) this.setTeam(p, tm); }
         // I join the smaller team
         { const c = [0, 0]; for (const q of this.team()) if (q.pid !== this.pid) c[q.team]++; this.setTeam(this.me, c[1] < c[0] ? 1 : 0); this.send({ type: 'team', tm: this.me.team }); }
@@ -197,9 +240,13 @@ export class Match {
       case 'map':
         if (!this.host && this.state === 'lobby' && m.map) { this.map = mapById(m.map).id; this.events.push({ type: 'map', map: this.map }); }
         break;
+      case 'mode':
+        if (!this.host && this.state === 'lobby' && MODES[m.mode]) { this.mode = m.mode; this.target = FFA_TARGETS.includes(m.target) ? m.target : this.target; this.events.push({ type: 'mode', mode: this.mode }); }
+        break;
       case 'start':
         if (m.slots && !(this.pid in m.slots)) break;
         if (m.map) this.map = mapById(m.map).id;
+        if (MODES[m.mode]) { this.mode = m.mode; this.target = FFA_TARGETS.includes(m.target) ? m.target : this.target; }
         for (const [pid, ld] of Object.entries(m.lds || {})) { const q = this.players.get(pid); if (q && pid !== this.pid) q.ld = unpackLoadout(ld); }
         for (const [pid, slot] of Object.entries(m.slots || {})) {
           const p = pid === this.pid ? this.me : this.touch(pid, m.names?.[pid], m.chars?.[pid]);
@@ -241,8 +288,17 @@ export class Match {
           this.firstBlood = true;
           if (first || wasTop) this.dropPowerUp(m.at || victim, first ? 'first' : 'top', victim.pid);
         }
-        if (by && m.ko) by.kos++;
-        this.events.push({ type: 'hit', victim: m.victim, by: m.by, dmg: m.dmg, head: m.head, hp: m.hp, ko: !!m.ko, at: m.at, mine: m.by === this.pid, me: m.victim === this.pid, blocked: m.blocked || 0, pw: !!m.pw, fx: typeof m.fx === 'string' ? m.fx : 'classic', ball: m.ball });
+        if (by && m.ko) {
+          by.kos++;
+          // a splat refills the thrower: full health and a full hand of snowballs
+          if (this.judge.has(by.pid) && by.alive && this.state === 'play') { by.hp = SNOW.hp; by.ammo = Math.max(by.ammo, this.maxBalls(by)); if (by.pid === this.pid) this.ammo = by.ammo; }
+        }
+        if (m.ko && victim) for (const f of this.flags) if (f.carrier === victim.pid) { // the flag falls where its carrier was splatted
+          const at = m.at || victim;
+          Object.assign(f, { carrier: null, atHome: false, x: +at.x.toFixed(2), z: +at.z.toFixed(2), droppedAt: this.now() });
+          this.events.push({ type: 'flag', act: 'drop', team: f.team, pid: victim.pid });
+        }
+        this.events.push({ type: 'hit', victim: m.victim, by: m.by, dmg: m.dmg, head: m.head, hp: m.hp, ko: !!m.ko, at: m.at, mine: m.by === this.pid, refill: !!m.ko && m.by === this.pid, me: m.victim === this.pid, blocked: m.blocked || 0, pw: !!m.pw, fx: typeof m.fx === 'string' ? m.fx : 'classic', ball: m.ball });
         break;
       }
       case 'splat': { // a ball hit the snow or a wall
@@ -252,6 +308,9 @@ export class Match {
         // enough to see whether it hit me first. Fly it up to where it landed before agreeing.
         if (!own && !ball.done && typeof m.t === 'number' && this.judgeBall(ball, ball.t0 + m.t * 1000)) break;
         ball.splat = true; ball.done = true;
+        if (this.host && this.snowman && this.state === 'play' && m.at && this.teamOf(ball.owner) === 1 && Math.hypot(m.at.x - this.snowman.x, m.at.z - this.snowman.z) < this.snowman.r + 0.6) {
+          this.send({ type: 'snowman', hp: Math.max(0, this.snowman.hp - SNOW.snowmanHit), at: m.at });
+        }
         this.events.push({ type: 'splat', at: m.at, what: m.what, id: m.ball });
         break;
       }
@@ -275,15 +334,46 @@ export class Match {
       }
       case 'back': { // came back after a splat
         const p = this.players.get(m.pid || m.from);
-        if (p) { p.alive = true; p.hp = SNOW.hp; p.x = m.x; p.z = m.z; p.yaw = m.yaw; p.safeUntil = m.safeUntil; p.y = 0; p.vy = 0; p.slide = false; }
+        if (p) { p.alive = true; p.hp = SNOW.hp; p.x = m.x; p.z = m.z; p.yaw = m.yaw; p.safeUntil = m.safeUntil; p.y = 0; p.vy = 0; p.slide = false; p.gone = false; if (p.local) p.ammo = SNOW.maxBalls; }
         this.events.push({ type: 'back', pid: p?.pid });
         break;
       }
+      case 'flagReq': // someone asks the host to take, return or score a flag
+        if (this.host) this.flagMove(m.act, m.team, m.pid);
+        break;
+      case 'flag': { // the host's decision about a flag
+        const f = this.flags[m.team];
+        if (!f || this.state !== 'play') break;
+        if (m.act === 'take') Object.assign(f, { carrier: m.pid, atHome: false });
+        else if (m.act === 'return' || m.act === 'cap') Object.assign(f, { carrier: null, atHome: true, x: f.home.x, z: f.home.z });
+        if (m.act === 'cap') this.caps[1 - m.team] = Math.max(this.caps[1 - m.team] + 1, m.caps?.[1 - m.team] ?? 0);
+        this.events.push({ type: 'flag', act: m.act, team: m.team, pid: m.pid, me: m.pid === this.pid });
+        break;
+      }
+      case 'flags': // the host's view of the flags now and then, in case a message got lost
+        if (this.host || this.state !== 'play') break;
+        (m.l || []).forEach(([carrier, x, z, home], i) => { const f = this.flags[i]; if (f) Object.assign(f, { carrier: carrier || null, x, z, atHome: !!home }); });
+        if (m.caps) this.caps = m.caps;
+        break;
+      case 'snowman':
+        if (this.snowman && typeof m.hp === 'number') { this.snowman.hp = m.hp; this.events.push({ type: 'snowman', hp: m.hp, at: m.at }); }
+        break;
+      case 'wave':
+        this.wave = m.n; this.waveAt = m.at || 0; this.events.push({ type: 'wave', n: m.n, at: m.at, cleared: !!m.cleared });
+        break;
+      case 'bp': // where the host's bots are (in a game with friends)
+        if (this.host) break;
+        for (const [pid, name, tm, x, z, y, yaw, a, hp, gone, ch, ld] of m.l || []) {
+          const p = this.touch(pid, name, ch, undefined, ld);
+          p.bot = true; if (tm === 0 || tm === 1) this.setTeam(p, tm);
+          Object.assign(p, { x, z, y: y || 0, yaw, alive: !!a, hp, gone: !!gone });
+        }
+        break;
       case 'end':
         if (this.state === 'play' || this.state === 'countdown') {
           this.state = 'over';
           for (const [pid, kos, outs] of m.scores || []) { const p = this.players.get(pid); if (p) { p.kos = kos; p.outs = outs; } }
-          this.result = { winner: m.winner, winTeam: m.winTeam ?? null, draw: !!m.draw, teamScores: m.teamScores || this.teamScores(), scores: m.scores };
+          this.result = { winner: m.winner, winTeam: m.winTeam ?? null, draw: !!m.draw, teamScores: m.teamScores || this.teamScores(), scores: m.scores, mode: this.mode, wave: m.wave || this.wave };
           this.events.push({ type: 'end', ...this.result });
         }
         break;
@@ -308,11 +398,32 @@ export class Match {
 
   begin(at) {
     if (this.state !== 'lobby') return;
+    setExtras([]);
     setMap(this.map);
     this.startAt = at;
     this.state = 'countdown';
     for (const p of this.players.values()) { p.hp = SNOW.hp; p.alive = true; p.kos = 0; p.outs = 0; p.boost = {}; p.shieldLeft = 0; if (p.local) p.ammo = SNOW.maxBalls; }
     this.pus.clear(); this.taken.clear(); this.firstBlood = false;
+    if (this.mode === 'ffa') [...this.players.values()].sort((a, b) => (a.pid < b.pid ? -1 : 1)).forEach((p, i) => { p.color = FFA_COLORS[i % FFA_COLORS.length]; });
+    this.caps = [0, 0]; this.flags = []; this.snowman = null; this.wave = 0; this.waveCleared = false;
+    // capture the flag: a flag at each team's fort
+    if (this.mode === 'ctf') this.flags = [0, 1].map((t) => { const h = openSpotNear(0, t === 0 ? -15.2 : 15.2) || { x: 0, z: t === 0 ? -15 : 15 }; return { team: t, home: h, x: h.x, z: h.z, carrier: null, atHome: true, droppedAt: 0 }; });
+    // snowman defense: a big snowman on the red side; the bots start out of sight and come in waves
+    if (this.mode === 'defense') {
+      // an open spot on the red half where the snowman can be seen from around it (so it can be attacked and defended)
+      let spot = { x: 0, z: -10 }, bestScore = -1;
+      for (let gx = -8; gx <= 8; gx += 1) for (let gz = -14; gz <= -6; gz += 1) {
+        if (insideObstacle(gx, 1, gz, 2)) continue;
+        let score = 0;
+        for (let a = 0; a < 12; a++) { const ox = gx + Math.cos(a / 12 * Math.PI * 2) * 8, oz = gz + Math.sin(a / 12 * Math.PI * 2) * 8; if (clearLine({ x: ox, y: 1.5, z: oz }, { x: gx, y: 1.3, z: gz })) score++; }
+        score -= Math.hypot(gx, gz + 10) * 0.15; // prefer near the middle of the red half
+        if (score > bestScore) { bestScore = score; spot = { x: gx, z: gz }; }
+      }
+      this.snowman = { x: +spot.x.toFixed(2), z: +spot.z.toFixed(2), r: 1.1, hp: SNOW.snowmanHp };
+      setExtras([{ kind: 'round', x: this.snowman.x, z: this.snowman.z, r: 1.1, h: 2.9, look: 'guard' }]);
+      for (const p of this.players.values()) if (p.team === 1 && p.bot) { p.alive = false; p.gone = true; p.respawnAt = 0; }
+      this.waveAt = at + 1500;
+    }
     this.nextPu = at + SNOW.puFirst;
     this.ammo = SNOW.maxBalls;
     this.events.push({ type: 'countdown', at });
@@ -358,7 +469,46 @@ export class Match {
     if (p.pid === this.pid) this.ammo = p.ammo;
   }
 
-  timeLeft() { return Math.max(0, this.startAt + SNOW.matchMs - this.now()); }
+  timeLeft() { return this.mode === 'defense' ? Infinity : Math.max(0, this.startAt + SNOW.matchMs - this.now()); }
+  // capture the flag: which flag (if any) a player carries
+  carrying(pid) { return this.flags.find((f) => f.carrier === pid) || null; }
+  // A player's phone asks for a flag move; the host checks it and tells everyone.
+  askFlag(act, team, pid) {
+    const k = act + team + pid, t = this.now();
+    if (t - (this.flagAsk[k] || 0) < 500) return;
+    this.flagAsk[k] = t;
+    if (this.host) this.flagMove(act, team, pid); else this.send({ type: 'flagReq', act, team, pid });
+  }
+  flagMove(act, team, pid) {
+    const f = this.flags[team], p = this.players.get(pid);
+    if (!f || !p || !p.alive || this.state !== 'play') return;
+    if (act === 'take' && !f.carrier && p.team !== team && !this.carrying(pid)) this.send({ type: 'flag', act, team, pid });
+    else if (act === 'return' && !f.carrier && !f.atHome && p.team === team) this.send({ type: 'flag', act, team, pid });
+    else if (act === 'cap' && f.carrier === pid && this.flags[p.team]?.atHome) this.send({ type: 'flag', act, team, pid, caps: [this.caps[0] + (team === 1 ? 1 : 0), this.caps[1] + (team === 0 ? 1 : 0)] });
+  }
+  // flags my players walk into
+  touchFlags(p) {
+    if (!p.alive || (p.y || 0) > 1.4) return;
+    for (const f of this.flags) {
+      if (f.carrier || Math.hypot(f.x - p.x, f.z - p.z) > SNOW.flagReach) continue;
+      if (f.team !== p.team && !this.carrying(p.pid)) this.askFlag('take', f.team, p.pid);
+      else if (f.team === p.team && !f.atHome) this.askFlag('return', f.team, p.pid);
+    }
+    const mine = this.carrying(p.pid), home = this.flags[p.team];
+    if (mine && home?.atHome && Math.hypot(home.home.x - p.x, home.home.z - p.z) < SNOW.flagReach + 0.4) this.askFlag('cap', mine.team, p.pid);
+  }
+  // snowman defense: send in the next wave of bots (the host does this)
+  waveBots() { return [...this.players.values()].filter((p) => p.bot && p.team === 1); }
+  nextWave() {
+    const n = this.wave + 1, pool = this.waveBots(), count = Math.min(pool.length, 1 + n);
+    this.send({ type: 'wave', n });
+    const t = this.now();
+    pool.slice(0, count).forEach((p, i) => {
+      const x = Math.max(-ARENA + 2, Math.min(ARENA - 2, (i - (count - 1) / 2) * 3.2)), z = 18;
+      const sp = openSpotNear(x, z) || { x, z };
+      this.send({ type: 'back', pid: p.pid, x: sp.x, z: sp.z, yaw: 0, safeUntil: t + 800 });
+    });
+  }
   playing() { return this.state === 'play'; }
 
   // A local player (me or a bot) moves by (dx, dz) metres; walls stop them.
@@ -434,7 +584,11 @@ export class Match {
     const pw = this.boosted(p, 'power') ? 1 : 0; // a double-damage snowball
     const ld = packLoadout(p.ld); // the gear and looks travel with the snowball
     if (pid === this.pid) this.send({ type: 'throw', id, o, v, t0: t, pw, ld });
-    else this.handle({ type: 'throw', id, o, v, t0: t, pw, ld, from: pid, uid: id }, true); // a practice bot: nothing goes out
+    else { // a bot: in a game with friends, the others see its throws too
+      const m = { type: 'throw', id, o, v, t0: t, pw, ld, from: pid, name: p.name, uid: id };
+      if (!this.practice) { this.seen.add(id); this.net.publish(m); }
+      this.handle(m, true);
+    }
     return { thrown: true, id };
   }
 
@@ -450,7 +604,8 @@ export class Match {
   // Fly one ball up to time t (match ms). Returns true if it hit one of my players (or splatted) on the way.
   judgeBall(b, t) {
     const ownerTeam = this.teamOf(b.owner);
-    const judged = [...this.judge].map((pid) => this.players.get(pid)).filter((p) => p && p.alive && t >= p.safeUntil && (p.team !== ownerTeam || p.pid === b.owner));
+    const owner = this.players.get(b.owner);
+    const judged = [...this.judge].map((pid) => this.players.get(pid)).filter((p) => p && p.alive && t >= p.safeUntil && (owner ? this.foes(p, owner) || p.pid === b.owner : p.team !== ownerTeam));
     const from = ((b.last ?? b.t0) - b.t0) / 1000, to = (t - b.t0) / 1000;
     if (to <= from) return false;
     const hit = flyBall(b, from, to, judged);
@@ -482,7 +637,7 @@ export class Match {
     }
     victim.hp = Math.max(0, victim.hp - dmg);
     const ko = victim.hp === 0;
-    const respawnAt = ko ? this.now() + SNOW.respawnMs : 0;
+    const respawnAt = ko && !(this.mode === 'defense' && victim.bot && victim.team === 1) ? this.now() + SNOW.respawnMs : 0;
     this.send({ type: 'hit', ball: ball.id, victim: victim.pid, by: ball.owner, dmg, head, hp: victim.hp, ko, respawnAt, at, blocked, sh: victim.shieldLeft || 0, pw: ball.pw ? 1 : 0, fx: ball.lo?.splat || 'classic' });
   }
 
@@ -495,9 +650,9 @@ export class Match {
       for (const pid of this.judge) {
         const p = this.players.get(pid);
         if (p && !p.alive && p.respawnAt && t >= p.respawnAt) {
-          const others = [...this.players.values()].filter((q) => q !== p && q.alive && q.team !== p.team);
+          const others = [...this.players.values()].filter((q) => q !== p && q.alive && this.foes(p, q));
           let best = TEAM_SPAWNS[p.team][p.slot % 5], bestD = -1;
-          for (const sp of TEAM_SPAWNS[p.team]) { const d = Math.min(...others.map((q) => Math.hypot(q.x - sp.x, q.z - sp.z)), 99); if (d > bestD) { bestD = d; best = sp; } }
+          for (const sp of this.mode === 'ffa' ? SPAWNS : TEAM_SPAWNS[p.team]) { const d = Math.min(...others.map((q) => Math.hypot(q.x - sp.x, q.z - sp.z)), 99); if (d > bestD) { bestD = d; best = sp; } }
           p.ammo = SNOW.maxBalls; if (pid === this.pid) this.ammo = p.ammo;
           this.send({ type: 'back', pid, x: best.x, z: best.z, yaw: best.yaw, safeUntil: t + SNOW.safeMs });
           p.respawnAt = 0;
@@ -518,7 +673,26 @@ export class Match {
         if (!this.boosted(p, 'ammo') && p.ammo > SNOW.maxBalls) { p.ammo = SNOW.maxBalls; if (pid === this.pid) this.ammo = p.ammo; } // the big sack ran out
         for (const u of this.pus.values()) if (Math.hypot(u.x - p.x, u.z - p.z) < SNOW.puReach && (p.y || 0) < 1.2) { this.takePowerUp(pid, u.id); break; }
       }
-      if (this.host && this.timeLeft() <= 0) this.end();
+      if (this.flags.length) for (const pid of this.judge) { const p = this.players.get(pid); if (p) this.touchFlags(p); }
+      if (this.host) {
+        if (this.timeLeft() <= 0) this.end();
+        else if (this.mode === 'ffa' && [...this.players.values()].some((p) => p.kos >= this.target)) this.end();
+        else if (this.mode === 'ctf' && Math.max(...this.caps) >= SNOW.flagCaps) this.end();
+        else if (this.mode === 'ctf') {
+          for (const f of this.flags) if (!f.carrier && !f.atHome && t - f.droppedAt > SNOW.flagReturnMs) this.send({ type: 'flag', act: 'return', team: f.team, pid: '' });
+          if (!this.practice && t - (this.lastFlags || 0) > 3000) { this.lastFlags = t; this.send({ type: 'flags', l: this.flags.map((f) => [f.carrier || '', f.x, f.z, f.atHome ? 1 : 0]), caps: this.caps }); }
+        } else if (this.mode === 'defense') {
+          if (this.snowman.hp <= 0) this.end();
+          else {
+            const active = this.waveBots().filter((p) => !p.gone && p.alive);
+            if (!active.length && this.wave >= SNOW.waves) this.end();
+            else if (!active.length) {
+              if (this.wave > 0 && !this.waveCleared) { this.waveCleared = true; this.waveAt = t + SNOW.waveBreakMs; this.send({ type: 'wave', n: this.wave, at: this.waveAt, cleared: 1 }); }
+              else if (t >= this.waveAt) { this.waveCleared = false; this.nextWave(); }
+            }
+          }
+        }
+      }
     }
     if (!this.host && !this.synced && this.state !== 'full' && this.clock() - this.lastHello > 2000) {
       this.lastHello = this.clock();
@@ -529,6 +703,10 @@ export class Match {
       const me = this.me;
       this.send({ type: 'p', ch: this.char, ld: this.ld, tm: me.team, x: +me.x.toFixed(2), z: +me.z.toFixed(2), y: +(me.y || 0).toFixed(2), yaw: +me.yaw.toFixed(3), pitch: +me.pitch.toFixed(3), c: me.crouch ? 1 : 0, s: me.slide ? 1 : 0, a: me.alive ? 1 : 0, hp: me.hp, ammo: me.ammo });
     }
+    if (this.host && !this.practice && this.state !== 'lobby' && this.clock() - (this.lastBots || 0) > 120) {
+      const list = [...this.players.values()].filter((p) => p.bot && p.local);
+      if (list.length) { this.lastBots = this.clock(); this.send({ type: 'bp', l: list.map((p) => [p.pid, p.name, p.team, +p.x.toFixed(2), +p.z.toFixed(2), +(p.y || 0).toFixed(2), +p.yaw.toFixed(2), p.alive ? 1 : 0, p.hp, p.gone ? 1 : 0, p.char, packLoadout(p.ld)]) }); }
+    }
     const ev = this.events;
     this.events = [];
     return ev;
@@ -538,6 +716,7 @@ export class Match {
     return this.team().map((p) => ({ pid: p.pid, name: p.name, kos: p.kos, outs: p.outs, color: p.color, team: p.team, char: p.char })).sort((a, b) => b.kos - a.kos || a.outs - b.outs);
   }
   teamScores() {
+    if (this.mode === 'ctf') return [...this.caps];
     const s = [0, 0];
     for (const p of this.team()) s[p.team] += p.kos;
     return s;
@@ -547,9 +726,10 @@ export class Match {
     if (this.endSent) return;
     this.endSent = true;
     const s = this.standings(), ts = this.teamScores();
-    const draw = ts[0] === ts[1];
-    const winTeam = draw ? null : ts[0] > ts[1] ? 0 : 1;
-    const best = s.find((p) => p.team === winTeam);
-    this.send({ type: 'end', winTeam, winner: best?.pid ?? null, draw, teamScores: ts, scores: s.map((p) => [p.pid, p.kos, p.outs]) });
+    let draw = ts[0] === ts[1], winTeam = draw ? null : ts[0] > ts[1] ? 0 : 1;
+    let best = s.find((p) => p.team === winTeam);
+    if (this.mode === 'ffa') { best = s[0]; draw = s.length > 1 && s[0].kos === s[1].kos; winTeam = null; }
+    if (this.mode === 'defense') { draw = false; winTeam = this.snowman && this.snowman.hp > 0 ? 0 : 1; best = s.find((p) => p.team === 0); }
+    this.send({ type: 'end', winTeam, winner: draw ? null : best?.pid ?? null, draw, teamScores: ts, scores: s.map((p) => [p.pid, p.kos, p.outs]), wave: this.wave });
   }
 }
