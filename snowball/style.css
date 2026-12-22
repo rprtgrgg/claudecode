@@ -196,3 +196,42 @@ body.pc .act{margin-bottom:14px}
 #boosts li b{margin-left:3px;color:var(--c);font-size:13px}
 #boosts li::after{content:'';position:absolute;left:0;bottom:0;height:3px;width:calc(var(--f) * 100%);background:var(--c)}
 @media (max-width:700px){#boosts li{font-size:0;gap:2px}#boosts li b{font-size:13px}}
+
+/* candy canes, store and maps */
+svg.cane{width:18px;height:18px;vertical-align:-3px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
+.chip.store{background:#fff3f4;color:#c0182b;border-color:#f3b6bd}
+.chip.store b{margin:0 3px}
+.storeL{width:min(560px,92vw);max-height:96vh;overflow:hidden;display:flex;flex-direction:column}
+.storetop{display:flex;align-items:center;justify-content:space-between}
+.storetop h2{margin:0}
+.wallet{display:flex;align-items:center;gap:5px;background:#fff;border-radius:14px;padding:4px 12px;font-size:20px;font-weight:800;color:#c0182b;box-shadow:0 2px 8px rgba(10,40,70,.15)}
+.wallet svg.cane{width:22px;height:22px}
+.tabs{display:flex;gap:6px;margin:6px 0;flex-wrap:wrap}
+.tabs button{padding:6px 12px;border-radius:12px;border:2px solid #cfe1f0;background:#fff;color:#2b4a68;font-weight:800;font-size:13px}
+.tabs button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;overflow-y:auto;padding:2px 2px 8px;flex:1;min-height:0}
+.item{background:#fff;border-radius:14px;padding:8px 10px;box-shadow:0 2px 8px rgba(10,40,70,.12);display:flex;flex-direction:column;gap:3px;border:2px solid transparent}
+.item.on{border-color:#2ee87e}
+.item .ic{font-size:26px;line-height:1.1}
+.item b{font-size:14px;color:#17324d}
+.item p{margin:0;font-size:11px;color:#55708a;flex:1}
+.item button{margin-top:4px;padding:6px 8px;border-radius:10px;border:0;font-weight:800;font-size:13px;background:#ffcc33;color:#4a2c00}
+.item button.equip{background:var(--blue);color:#fff}
+.item button.equipped{background:#e3f7ea;color:#16803c}
+.item button:disabled{background:#e8eef4;color:#8aa0b5}
+.lobbymap{display:flex;align-items:center;gap:8px;justify-content:center}
+.maplist{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin:8px 0}
+.mapcard{border:3px solid transparent;border-radius:14px;padding:10px;text-align:left;color:#fff;font-weight:800;min-height:74px;box-shadow:0 2px 8px rgba(10,40,70,.18)}
+.mapcard small{display:block;font-weight:600;font-size:11px;opacity:.92}
+.mapcard.on{border-color:#ffd23f}
+.endcanes{display:flex;align-items:center;justify-content:center;gap:6px;font-size:20px;font-weight:800;color:#c0182b;margin:4px 0}
+.endcanes span{font-size:12px;font-weight:600;color:#55708a}
+#caneToast{position:fixed;left:50%;top:96px;transform:translateX(-50%);z-index:8;pointer-events:none;font-weight:800;color:#fff;font-size:16px;text-shadow:0 1px 3px rgba(120,0,20,.6)}
+#caneToast i{display:block;font-style:normal;animation:caneup 1.4s ease-out forwards;text-align:center}
+@keyframes caneup{0%{opacity:0;transform:translateY(8px)}15%{opacity:1}100%{opacity:0;transform:translateY(-22px)}}
+@media (max-height:430px){.storeL{padding:10px 14px}.item p{display:none}.items{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}}
+
+.storeL{background:rgba(240,247,253,.93);border-radius:18px;padding:12px 16px;box-shadow:0 6px 24px rgba(10,40,70,.25);margin:auto 0;max-height:calc(100vh - 20px)}
+.storeL .small{color:#3d5a76;margin:2px 0}
+.menuL .hint{margin:0}
+.item .sw{display:inline-block;width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25)}

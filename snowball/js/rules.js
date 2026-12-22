@@ -5,7 +5,7 @@
 // When time runs out, the team with the most splats wins.
 // Fairness: each phone judges hits on its own player (and on its bots in practice), then tells everyone.
 
-import { flyBall, TEAM_SPAWNS, move, BODY, randomOpenSpot, openSpotNear } from './world.js';
+import { flyBall, TEAM_SPAWNS, move, BODY, randomOpenSpot, openSpotNear, setMap, mapById } from './world.js';
 
 export const SNOW = {
   hp: 100,
@@ -36,6 +36,24 @@ export const POWERUPS = {
   heal: { name: 'Hot Cocoa', text: 'Full health', ms: 0, color: 0x3ee07f, icon: '♥', weight: 2 },
 };
 export const PU_KINDS = Object.keys(POWERUPS);
+// Throwing gear from the store. Each has a trade-off, so nobody buys a straight win.
+// speed: [quick tap, full charge] in m/s; cd: ms between throws; dmg: damage multiplier; charge: false = always the same shot.
+export const GEAR = {
+  hands: { speed: [11, 23], cd: 380, dmg: 1 },
+  sling: { speed: [14, 27], cd: 560, dmg: 1 }, // farther and flatter, slower to reload
+  blaster: { speed: [25, 25], cd: 230, dmg: 0.75, charge: false }, // quick straight shots that hit a bit softer
+};
+// A player's look and gear, as sent to the other phones: gear, snowball, splat effect, trail, hat, outfit, scarf, cape.
+export const LOADOUT_KEYS = ['gear', 'ball', 'splat', 'trail', 'hat', 'outfit', 'scarf', 'cape'];
+export const LOADOUT_DEFAULT = { gear: 'hands', ball: 'classic', splat: 'classic', trail: 'none', hat: 'none', outfit: 'default', scarf: 'team', cape: 'default' };
+export const packLoadout = (ld) => LOADOUT_KEYS.map((k) => (ld && ld[k]) || LOADOUT_DEFAULT[k]).join('.');
+export function unpackLoadout(s) {
+  const parts = typeof s === 'string' ? s.split('.') : [];
+  const ld = {};
+  LOADOUT_KEYS.forEach((k, i) => { const v = parts[i]; ld[k] = v && /^[a-z]{1,12}$/.test(v) ? v : LOADOUT_DEFAULT[k]; });
+  if (!GEAR[ld.gear]) ld.gear = 'hands';
+  return ld;
+}
 export const TEAMS = [{ name: 'Red', color: 0xe8424f }, { name: 'Blue', color: 0x2f7de1 }];
 export const COLORS = TEAMS.map((t) => t.color);
 
@@ -43,8 +61,10 @@ let uidCounter = 0;
 const uid = (pid) => `${pid}.${++uidCounter}.${Math.floor(Math.random() * 1e6)}`;
 
 export class Match {
-  constructor({ pid, name, host, transport, clock = () => Date.now(), practice = false, bots = 0, char = 'knight', botChars = [], botTeams = [] }) {
+  constructor({ pid, name, host, transport, clock = () => Date.now(), practice = false, bots = 0, char = 'knight', botChars = [], botTeams = [], loadout = LOADOUT_DEFAULT, botLoadouts = [], map = 'park' }) {
     this.char = char;
+    this.ld = packLoadout(loadout);
+    this.map = mapById(map).id;
     this.pid = pid;
     this.name = name;
     this.host = host || practice;
@@ -71,16 +91,17 @@ export class Match {
     this.lastPuList = 0;
     this.rand = Math.random;
     this.judge = new Set([pid]); // players whose hits this phone decides
-    this.addPlayer(pid, name, true).char = char;
+    { const me = this.addPlayer(pid, name, true); me.char = char; me.ld = unpackLoadout(this.ld); }
     for (let i = 0; i < bots; i++) {
       const bp = `bot${i + 1}`;
       const b = this.addPlayer(bp, ['Test Bot Ana', 'Test Bot Ben', 'Test Bot Cai', 'Test Bot Dee', 'Test Bot Eli', 'Test Bot Fay'][i] || `Test Bot ${i + 1}`, true, true);
       if (botChars[i]) b.char = botChars[i];
+      if (botLoadouts[i]) b.ld = unpackLoadout(packLoadout(botLoadouts[i]));
       if (botTeams[i] !== undefined) this.setTeam(b, botTeams[i]);
       this.judge.add(bp);
     }
     this.net.onMessage((m) => this.handle(m));
-    if (!this.host) { this.lastHello = clock(); this.send({ type: 'hello', ch: this.char, tm: this.me.team }); }
+    if (!this.host) { this.lastHello = clock(); this.send({ type: 'hello', ch: this.char, tm: this.me.team, ld: this.ld }); }
   }
 
   get me() { return this.players.get(this.pid); }
@@ -95,7 +116,7 @@ export class Match {
     const team = counts[1] < counts[0] ? 1 : 0;
     const sp = TEAM_SPAWNS[team][counts[team] % 5];
     const p = { pid, name: name || 'Player', team, color: TEAMS[team].color, slot: counts[team], bot, local, hp: SNOW.hp, kos: 0, outs: 0, alive: true, respawnAt: 0, safeUntil: 0,
-      x: sp.x, z: sp.z, y: 0, vy: 0, yaw: sp.yaw, pitch: 0, crouch: false, slide: false, seen: this.clock(), ammo: SNOW.maxBalls, char: 'knight' };
+      x: sp.x, z: sp.z, y: 0, vy: 0, yaw: sp.yaw, pitch: 0, crouch: false, slide: false, seen: this.clock(), ammo: SNOW.maxBalls, char: 'knight', ld: { ...LOADOUT_DEFAULT } };
     this.players.set(pid, p);
     if (pid !== this.pid) this.events.push({ type: 'player', pid });
     return p;
@@ -118,6 +139,16 @@ export class Match {
     return true;
   }
 
+  // The host picks the map in the waiting room; everyone gets it with the start.
+  chooseMap(id) {
+    if (!this.host || this.state !== 'lobby') return false;
+    this.map = mapById(id).id;
+    if (!this.practice) this.send({ type: 'map', map: this.map });
+    this.events.push({ type: 'map', map: this.map });
+    return true;
+  }
+  setLoadout(ld) { this.ld = packLoadout(ld); this.me.ld = unpackLoadout(this.ld); }
+
   send(msg) {
     const m = { ...msg, from: this.pid, name: this.name, uid: uid(this.pid) };
     this.seen.add(m.uid);
@@ -133,7 +164,7 @@ export class Match {
     if (team.length >= 2 && (team.every((p) => teams[p.pid] === 0) || team.every((p) => teams[p.pid] === 1))) team.forEach((p, i) => (teams[p.pid] = i % 2));
     const slots = {}, n = [0, 0];
     for (const p of team) slots[p.pid] = n[teams[p.pid]]++;
-    this.send({ type: 'start', at: this.now() + SNOW.countdownMs, slots, teams, names: Object.fromEntries(team.map((p) => [p.pid, p.name])), chars: Object.fromEntries(team.map((p) => [p.pid, p.char])) });
+    this.send({ type: 'start', at: this.now() + SNOW.countdownMs, slots, teams, names: Object.fromEntries(team.map((p) => [p.pid, p.name])), chars: Object.fromEntries(team.map((p) => [p.pid, p.char])), lds: Object.fromEntries(team.map((p) => [p.pid, packLoadout(p.ld)])), map: this.map });
     return true;
   }
 
@@ -141,13 +172,13 @@ export class Match {
     if (!own) {
       if (!m || m.from === this.pid || this.seen.has(m.uid)) return;
       this.seen.add(m.uid);
-      if (m.type !== 'hello' || (this.host && (this.players.has(m.from) || this.team().length < SNOW.maxPlayers))) this.touch(m.from, m.name, m.ch, m.tm);
+      if (m.type !== 'hello' || (this.host && (this.players.has(m.from) || this.team().length < SNOW.maxPlayers))) this.touch(m.from, m.name, m.ch, m.tm, m.ld);
     }
     switch (m.type) {
       case 'hello':
         if (!this.host) break;
         if (!this.players.has(m.from)) { this.send({ type: 'full', to: m.from }); break; }
-        this.send({ type: 'room', to: m.from, hostTime: this.now(), state: this.state, startAt: this.startAt, players: this.team().map((p) => [p.pid, p.name, p.char, p.team]) });
+        this.send({ type: 'room', to: m.from, hostTime: this.now(), state: this.state, startAt: this.startAt, map: this.map, players: this.team().map((p) => [p.pid, p.name, p.char, p.team, packLoadout(p.ld)]) });
         break;
       case 'full':
         if (m.to === this.pid && !this.synced) { this.state = 'full'; this.events.push({ type: 'full' }); }
@@ -156,14 +187,20 @@ export class Match {
         if (this.host || m.to !== this.pid || this.synced) break;
         this.offset = m.hostTime - this.clock();
         this.synced = true;
-        for (const [pid, name, ch, tm] of m.players || []) { const p = this.touch(pid, name, ch); if (pid !== this.pid && (tm === 0 || tm === 1)) this.setTeam(p, tm); }
+        if (m.map) { this.map = mapById(m.map).id; this.events.push({ type: 'map', map: this.map }); }
+        for (const [pid, name, ch, tm, ld] of m.players || []) { const p = this.touch(pid, name, ch, undefined, ld); if (pid !== this.pid && (tm === 0 || tm === 1)) this.setTeam(p, tm); }
         // I join the smaller team
         { const c = [0, 0]; for (const q of this.team()) if (q.pid !== this.pid) c[q.team]++; this.setTeam(this.me, c[1] < c[0] ? 1 : 0); this.send({ type: 'team', tm: this.me.team }); }
         this.events.push({ type: 'joined' });
         if (m.state === 'countdown' || m.state === 'play') this.begin(m.at || m.startAt);
         break;
+      case 'map':
+        if (!this.host && this.state === 'lobby' && m.map) { this.map = mapById(m.map).id; this.events.push({ type: 'map', map: this.map }); }
+        break;
       case 'start':
         if (m.slots && !(this.pid in m.slots)) break;
+        if (m.map) this.map = mapById(m.map).id;
+        for (const [pid, ld] of Object.entries(m.lds || {})) { const q = this.players.get(pid); if (q && pid !== this.pid) q.ld = unpackLoadout(ld); }
         for (const [pid, slot] of Object.entries(m.slots || {})) {
           const p = pid === this.pid ? this.me : this.touch(pid, m.names?.[pid], m.chars?.[pid]);
           if (p) { p.slot = slot; this.setTeam(p, m.teams?.[pid] ?? p.team); this.toSpawn(p, slot); }
@@ -179,11 +216,12 @@ export class Match {
         const p = this.players.get(m.from);
         if (!p || p.local) break;
         Object.assign(p, { x: m.x, z: m.z, y: m.y || 0, yaw: m.yaw, pitch: m.pitch, crouch: !!m.c, slide: !!m.s, alive: m.a !== 0, hp: m.hp ?? p.hp });
+        if (m.ld && m.ld !== packLoadout(p.ld)) p.ld = unpackLoadout(m.ld);
         if (typeof m.ammo === 'number') p.ammo = m.ammo;
         break;
       }
       case 'throw':
-        if (!this.balls.has(m.id)) this.balls.set(m.id, { id: m.id, owner: m.from, o: m.o, v: m.v, t0: m.t0, done: false, pw: m.pw ? 1 : 0 });
+        if (!this.balls.has(m.id)) this.balls.set(m.id, { id: m.id, owner: m.from, o: m.o, v: m.v, t0: m.t0, done: false, pw: m.pw ? 1 : 0, lo: unpackLoadout(m.ld) });
         if (m.from !== this.pid) this.events.push({ type: 'thrown', pid: m.from, id: m.id });
         break;
       case 'hit': { // a hit decided by the victim's phone
@@ -204,7 +242,7 @@ export class Match {
           if (first || wasTop) this.dropPowerUp(m.at || victim, first ? 'first' : 'top', victim.pid);
         }
         if (by && m.ko) by.kos++;
-        this.events.push({ type: 'hit', victim: m.victim, by: m.by, dmg: m.dmg, head: m.head, hp: m.hp, ko: !!m.ko, at: m.at, mine: m.by === this.pid, me: m.victim === this.pid, blocked: m.blocked || 0, pw: !!m.pw });
+        this.events.push({ type: 'hit', victim: m.victim, by: m.by, dmg: m.dmg, head: m.head, hp: m.hp, ko: !!m.ko, at: m.at, mine: m.by === this.pid, me: m.victim === this.pid, blocked: m.blocked || 0, pw: !!m.pw, fx: typeof m.fx === 'string' ? m.fx : 'classic', ball: m.ball });
         break;
       }
       case 'splat': { // a ball hit the snow or a wall
@@ -252,13 +290,14 @@ export class Match {
     }
   }
 
-  touch(pid, name, ch, tm) {
+  touch(pid, name, ch, tm, ld) {
     let p = this.players.get(pid);
     if (!p) p = this.addPlayer(pid, name);
     p.seen = this.clock();
     if (name) p.name = name;
     if (typeof ch === 'string' && ch && pid !== this.pid) p.char = ch.slice(0, 20);
     if ((tm === 0 || tm === 1) && pid !== this.pid && this.state === 'lobby') this.setTeam(p, tm);
+    if (ld && pid !== this.pid) p.ld = unpackLoadout(ld);
     return p;
   }
 
@@ -269,6 +308,7 @@ export class Match {
 
   begin(at) {
     if (this.state !== 'lobby') return;
+    setMap(this.map);
     this.startAt = at;
     this.state = 'countdown';
     for (const p of this.players.values()) { p.hp = SNOW.hp; p.alive = true; p.kos = 0; p.outs = 0; p.boost = {}; p.shieldLeft = 0; if (p.local) p.ammo = SNOW.maxBalls; }
@@ -279,6 +319,7 @@ export class Match {
   }
 
   // ---------- power-ups ----------
+  gearOf(p) { return GEAR[p?.ld?.gear] || GEAR.hands; }
   boosted(p, kind) { return !!p && (p.boost?.[kind] || 0) > this.now(); }
   boostLeft(p, kind) { return p ? Math.max(0, (p.boost?.[kind] || 0) - this.now()) : 0; }
   maxBalls(p) { return this.boosted(p, 'ammo') ? SNOW.bigBag : SNOW.maxBalls; }
@@ -385,14 +426,15 @@ export class Match {
     if (!p.alive) return { thrown: false, why: 'out' };
     if (p.ammo <= 0) return { thrown: false, why: 'empty' };
     const t = this.now();
-    if (t - (p.lastThrow || -1e12) < SNOW.throwMs) return { thrown: false, why: 'cooldown' };
+    if (t - (p.lastThrow || -1e12) < this.gearOf(p).cd) return { thrown: false, why: 'cooldown' };
     p.lastThrow = t;
     p.ammo--;
     if (pid === this.pid) this.ammo = p.ammo;
     const id = uid(pid);
     const pw = this.boosted(p, 'power') ? 1 : 0; // a double-damage snowball
-    if (pid === this.pid) this.send({ type: 'throw', id, o, v, t0: t, pw });
-    else this.handle({ type: 'throw', id, o, v, t0: t, pw, from: pid, uid: id }, true); // a practice bot: nothing goes out
+    const ld = packLoadout(p.ld); // the gear and looks travel with the snowball
+    if (pid === this.pid) this.send({ type: 'throw', id, o, v, t0: t, pw, ld });
+    else this.handle({ type: 'throw', id, o, v, t0: t, pw, ld, from: pid, uid: id }, true); // a practice bot: nothing goes out
     return { thrown: true, id };
   }
 
@@ -431,7 +473,7 @@ export class Match {
 
   landHit(ball, victim, head, at) {
     if (!victim || !victim.alive || this.state !== 'play') return;
-    let dmg = (head ? SNOW.head : SNOW.body) * (ball.pw ? 2 : 1);
+    let dmg = Math.round((head ? SNOW.head : SNOW.body) * (GEAR[ball.lo?.gear] || GEAR.hands).dmg) * (ball.pw ? 2 : 1);
     let blocked = 0;
     if (this.boosted(victim, 'shield') && victim.shieldLeft > 0) { // the shield soaks up damage first
       blocked = Math.min(victim.shieldLeft, dmg);
@@ -441,7 +483,7 @@ export class Match {
     victim.hp = Math.max(0, victim.hp - dmg);
     const ko = victim.hp === 0;
     const respawnAt = ko ? this.now() + SNOW.respawnMs : 0;
-    this.send({ type: 'hit', ball: ball.id, victim: victim.pid, by: ball.owner, dmg, head, hp: victim.hp, ko, respawnAt, at, blocked, sh: victim.shieldLeft || 0, pw: ball.pw ? 1 : 0 });
+    this.send({ type: 'hit', ball: ball.id, victim: victim.pid, by: ball.owner, dmg, head, hp: victim.hp, ko, respawnAt, at, blocked, sh: victim.shieldLeft || 0, pw: ball.pw ? 1 : 0, fx: ball.lo?.splat || 'classic' });
   }
 
   update() {
@@ -485,7 +527,7 @@ export class Match {
     if (!this.practice && this.synced && this.clock() - this.lastSent > (this.team().length > 4 ? 110 : 80)) {
       this.lastSent = this.clock();
       const me = this.me;
-      this.send({ type: 'p', ch: this.char, tm: me.team, x: +me.x.toFixed(2), z: +me.z.toFixed(2), y: +(me.y || 0).toFixed(2), yaw: +me.yaw.toFixed(3), pitch: +me.pitch.toFixed(3), c: me.crouch ? 1 : 0, s: me.slide ? 1 : 0, a: me.alive ? 1 : 0, hp: me.hp, ammo: me.ammo });
+      this.send({ type: 'p', ch: this.char, ld: this.ld, tm: me.team, x: +me.x.toFixed(2), z: +me.z.toFixed(2), y: +(me.y || 0).toFixed(2), yaw: +me.yaw.toFixed(3), pitch: +me.pitch.toFixed(3), c: me.crouch ? 1 : 0, s: me.slide ? 1 : 0, a: me.alive ? 1 : 0, hp: me.hp, ammo: me.ammo });
     }
     const ev = this.events;
     this.events = [];

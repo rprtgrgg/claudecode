@@ -72,7 +72,7 @@ export async function makeCharacter(id, color) {
   const act = {};
   for (const [name, clip] of Object.entries(clips)) act[name] = mixer.clipAction(clip);
   for (const n of ['Jump_Start', 'Jump_Land', 'Hit_A', 'Hit_B', 'Death_A', 'Dodge_Forward', 'Throw']) { act[n].setLoop(THREE.LoopOnce); act[n].clampWhenFinished = true; }
-  return { id, holder, model, mixer, act, ball, scarf, stuck, cur: null, curName: '', throwState: 'none', lastAir: false, hitUntil: 0, landUntil: 0, deadPlayed: false, oneShot: null };
+  return { id, holder, model, mixer, act, ball, scarf, scarfMats: [scarfMat, stripe], teamColor: color, stuck, cur: null, curName: '', throwState: 'none', lastAir: false, hitUntil: 0, landUntil: 0, deadPlayed: false, oneShot: null };
 }
 
 function play(ch, name, fade = 0.18, opts = {}) {
@@ -169,6 +169,7 @@ export function setOutline(ch, color) {
     ch.model.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
     for (const o of meshes) {
       const out = new THREE.SkinnedMesh(o.geometry, ch.outlineMat);
+      out.userData.src = o.name; out.visible = o.visible;
       out.bind(o.skeleton, o.bindMatrix);
       out.position.copy(o.position); out.quaternion.copy(o.quaternion); out.scale.copy(o.scale);
       out.frustumCulled = false; out.castShadow = false; out.receiveShadow = false;
@@ -177,4 +178,99 @@ export function setOutline(ch, color) {
     }
   }
   ch.outlineMat.color.set(color);
+}
+
+// ---------- store items on a character: hats and throwing gear ----------
+// Sizes are in the model's own units (the head is about 1.1 wide; its top is about 1.0 above the head bone).
+const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...o });
+export function buildHat(id) {
+  const g = new THREE.Group();
+  const add = (geo, m, x = 0, y = 0, z = 0, rx = 0, rz = 0) => { const k = new THREE.Mesh(geo, m); k.position.set(x, y, z); k.rotation.set(rx, 0, rz); k.castShadow = true; g.add(k); return k; };
+  if (id === 'beanie') {
+    const red = M(0xd8333f), white = M(0xffffff, { roughness: 0.9 });
+    const dome = add(new THREE.SphereGeometry(0.6, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), red, 0, 0.62); dome.scale.set(1, 0.75, 1);
+    add(new THREE.TorusGeometry(0.58, 0.09, 10, 28), white, 0, 0.64, 0, Math.PI / 2);
+    add(new THREE.SphereGeometry(0.16, 12, 10), white, 0, 1.12);
+  } else if (id === 'santa') {
+    const red = M(0xd2202e), white = M(0xffffff, { roughness: 0.95 });
+    const cone = add(new THREE.ConeGeometry(0.56, 1.0, 20), red, 0, 1.12, -0.08, -0.35); cone.scale.set(1, 1, 0.95);
+    add(new THREE.TorusGeometry(0.56, 0.12, 10, 28), white, 0, 0.66, 0, Math.PI / 2);
+    add(new THREE.SphereGeometry(0.15, 12, 10), white, 0, 1.55, -0.32);
+  } else if (id === 'antlers') {
+    const brown = M(0x8a5a33), nose = M(0xff2b2b, { emissive: 0xff0000, emissiveIntensity: 0.6 });
+    for (const s of [-1, 1]) {
+      add(new THREE.CylinderGeometry(0.05, 0.07, 0.6, 8), brown, s * 0.32, 1.1, 0, 0, s * -0.35);
+      add(new THREE.CylinderGeometry(0.04, 0.05, 0.32, 8), brown, s * 0.5, 1.3, 0, 0, s * -1.1);
+      add(new THREE.CylinderGeometry(0.035, 0.045, 0.3, 8), brown, s * 0.38, 1.45, 0, 0, s * 0.3);
+    }
+    add(new THREE.SphereGeometry(0.11, 12, 10), nose, 0, 0.4, 0.56);
+  } else if (id === 'elf') {
+    const green = M(0x2fa14b), white = M(0xffffff), gold = M(0xffcc33, { metalness: 0.6, roughness: 0.3 });
+    add(new THREE.ConeGeometry(0.55, 1.2, 20), green, 0, 1.2, -0.1, -0.5);
+    add(new THREE.TorusGeometry(0.55, 0.08, 10, 28), white, 0, 0.66, 0, Math.PI / 2);
+    add(new THREE.SphereGeometry(0.1, 12, 10), gold, 0, 1.68, -0.42);
+  } else if (id === 'crown') {
+    const ice = M(0x9fe6ff, { emissive: 0x3aa8ff, emissiveIntensity: 0.4, roughness: 0.2, metalness: 0.3 }), gold = M(0xffd24a, { metalness: 0.7, roughness: 0.25 });
+    add(new THREE.CylinderGeometry(0.5, 0.48, 0.22, 24, 1, true), gold, 0, 0.95);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; add(new THREE.ConeGeometry(0.09, 0.32, 6), ice, Math.cos(a) * 0.48, 1.2, Math.sin(a) * 0.48); }
+    add(new THREE.OctahedronGeometry(0.12), ice, 0, 1.0, 0.5);
+  }
+  return g;
+}
+export function buildGear(id) {
+  const g = new THREE.Group();
+  const add = (geo, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(geo, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); k.castShadow = true; g.add(k); return k; };
+  if (id === 'sling') {
+    const wood = M(0x8a5a2b), band = M(0xd8333f);
+    add(new THREE.CylinderGeometry(0.06, 0.07, 0.45, 8), wood, 0, 0.05, 0);
+    for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.055, 0.35, 8), wood, s * 0.11, 0.38, 0, 0, 0, s * -0.45);
+    add(new THREE.BoxGeometry(0.42, 0.04, 0.04), band, 0, 0.52, 0);
+  } else if (id === 'blaster') {
+    const blue = M(0x2f7de1, { roughness: 0.4 }), white = M(0xf4f8ff, { roughness: 0.4 }), orange = M(0xff8a1e, { roughness: 0.4 });
+    add(new THREE.BoxGeometry(0.22, 0.26, 0.62), blue, 0, 0.12, 0.15);
+    add(new THREE.CylinderGeometry(0.08, 0.08, 0.45, 14), white, 0, 0.17, 0.62, Math.PI / 2);
+    add(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 14), orange, 0, 0.17, 0.86, Math.PI / 2);
+    add(new THREE.SphereGeometry(0.16, 14, 10), white, 0, 0.36, 0.05); // the snow tank on top
+    add(new THREE.BoxGeometry(0.12, 0.28, 0.14), blue, 0, -0.1, -0.05, -0.3);
+  }
+  return g;
+}
+const HIDE_FOR_HAT = /Helmet|_Hat$/;
+// colours multiply the character's own painted texture, so light colours keep its detail
+const OUTFIT = { default: 0xffffff, arctic: 0xeaf7ff, forest: 0x7fd39a, royal: 0xb79bff, midnight: 0x6f7fa6, gold: 0xffd75a };
+const CAPE = { default: 0xffffff, none: 0xffffff, red: 0xff6b6b, blue: 0x8fdcff, green: 0x7fe08f, purple: 0xb08bff, gold: 0xffd75a };
+const SCARF = { candy: [0xe2283a, 0xffffff], mint: [0x5fe0b0, 0xe8fff6], black: [0x22262e, 0x6b7380], rainbow: [0xff4d9a, 0x4dc3ff], gold: [0xffcf3f, 0xfff1b8] };
+// Put on a hat and gear (ids from the store). Safe to call again with new ids.
+export function dressCharacter(ch, ld) {
+  const hat = ld?.hat || 'none', gear = ld?.gear || 'hands';
+  if (ch.hatId !== hat) {
+    if (ch.hat) ch.hat.parent.remove(ch.hat);
+    ch.hat = null; ch.hatId = hat;
+    const head = ch.model.getObjectByName('head');
+    ch.model.traverse((o) => { if (o.isMesh && (HIDE_FOR_HAT.test(o.name) || HIDE_FOR_HAT.test(o.userData.src || ''))) o.visible = hat === 'none'; });
+    if (hat !== 'none' && head) { ch.hat = buildHat(hat); head.add(ch.hat); }
+  }
+  // outfit colour (clothes), scarf and cape
+  const outfit = ld?.outfit || 'default', scarf = ld?.scarf || 'team', cape = ld?.cape || 'default';
+  if (ch.outfitId !== outfit || ch.capeId !== cape) {
+    ch.outfitId = outfit; ch.capeId = cape;
+    ch.model.traverse((o) => {
+      if (!o.isMesh || !o.material?.color) return;
+      if (/_Body$|_Leg(Left|Right)$/.test(o.name)) o.material.color.setHex(OUTFIT[outfit] ?? 0xffffff);
+      if (/_Cape$/.test(o.name)) { o.visible = cape !== 'none'; o.material.color.setHex(CAPE[cape] ?? 0xffffff); }
+    });
+    ch.model.traverse((o) => { if (o.isSkinnedMesh && /_Cape$/.test(o.userData.src || '')) o.visible = cape !== 'none'; });
+  }
+  if (ch.scarfId !== scarf) {
+    ch.scarfId = scarf;
+    const [a, b] = scarf === 'team' ? [ch.teamColor, new THREE.Color(ch.teamColor).lerp(new THREE.Color(0xffffff), 0.6).getHex()] : SCARF[scarf] || SCARF.mint;
+    ch.scarfMats[0].color.setHex(a); ch.scarfMats[1].color.setHex(b);
+  }
+  if (ch.gearId !== gear) {
+    if (ch.gear) ch.gear.parent.remove(ch.gear);
+    ch.gear = null; ch.gearId = gear;
+    const slot = ch.model.getObjectByName('handslotr') || ch.model.getObjectByName('handr');
+    if (gear !== 'hands' && slot) { ch.gear = buildGear(gear); ch.gear.rotation.y = Math.PI / 2; slot.add(ch.gear); }
+    ch.ball.visible = gear !== 'blaster'; // the blaster keeps its snow in the tank
+  }
 }

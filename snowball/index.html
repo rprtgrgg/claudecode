@@ -27,6 +27,10 @@
       <button id="join" class="big ghost">Join</button>
     </div>
     <div class="row small-row">
+      <button id="storeBtn" class="chip store"><svg class="cane" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 22V8a4 4 0 0 1 8 0v1" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/><path d="M8 22V8a4 4 0 0 1 8 0v1" fill="none" stroke="#e2283a" stroke-width="4.2" stroke-linecap="round" stroke-dasharray="2.4 2.4"/></svg><b id="canes">0</b> Store</button>
+      <button id="mapBtn" class="chip">Map: <b id="mapName">Snow Fort Park</b></button>
+    </div>
+    <div class="row small-row">
       <button id="howBtn" class="chip">How to play</button>
       <button id="soundBtn" class="chip">Sound: on</button>
     </div>
@@ -54,6 +58,7 @@
       <li><b>On a computer:</b> click the game to aim with your mouse. WASD or arrows move, hold left click (or F) to throw, Space jumps, Shift slides, C ducks, hold E or right click to make snowballs, V changes the view, Esc frees the mouse.</li>
       <li><b>Who is who:</b> your team has a green outline and a green arrow over their heads. The other team has a red outline.</li>
       <li><b>Power-ups:</b> glowing gems appear around the field. Walk over one: ❄ carry 10 snowballs, 💥 double damage, ⚡ run faster, 🛡 shield, ♥ full health. They last 15 seconds, and you lose them if you get splatted.</li>
+      <li><b>Candy canes:</b> you earn them for splats (5), the first splat of a game (10), splatting the top scorer (10), power-ups (2), finishing a game (10) and winning (20). Spend them in the Store on gear, snowball looks, splats, trails and hats.</li>
       <li><b>Score:</b> a hit takes 20 health, a head hit 35. At zero you're splatted. Most splats in 3 minutes wins.</li>
     </ul>
     <button id="howClose" class="big">Got it</button>
@@ -72,6 +77,7 @@
       <div class="teamcol blue"><h3>Blue team <span id="blueCount">0/5</span></h3><ul id="blueList" class="plist"></ul></div>
     </div>
     <p id="netNote" class="small"></p>
+    <p class="small lobbymap">Map: <b id="lobbyMap">Snow Fort Park</b> <button id="lobbyMapBtn" class="chip">Change map</button></p>
     <div class="row">
       <button id="switchTeam" class="big ghost">Switch team</button>
       <button id="startMatch" class="big" disabled>Start</button>
@@ -113,12 +119,36 @@
   <div class="card">
     <h2 id="endTitle">You win!</h2>
     <p id="endSub" class="small"></p>
+    <div id="endCanes" class="endcanes"><svg class="cane" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 22V8a4 4 0 0 1 8 0v1" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/><path d="M8 22V8a4 4 0 0 1 8 0v1" fill="none" stroke="#e2283a" stroke-width="4.2" stroke-linecap="round" stroke-dasharray="2.4 2.4"/></svg><b id="endCanesN">+0</b><span id="endCanesWhy"></span></div>
     <ol id="endList" class="plist"></ol>
     <button id="again" class="big">Play again</button>
     <button id="home2" class="ghost">Back to home</button>
   </div>
 </section>
 
+<!-- Store: spend candy canes -->
+<section id="store" class="screen menu" hidden>
+  <div class="menuL storeL">
+    <div class="storetop"><h2>Store</h2><div class="wallet"><svg class="cane" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 22V8a4 4 0 0 1 8 0v1" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/><path d="M8 22V8a4 4 0 0 1 8 0v1" fill="none" stroke="#e2283a" stroke-width="4.2" stroke-linecap="round" stroke-dasharray="2.4 2.4"/></svg><b id="storeCanes">0</b></div></div>
+    <p class="small">Earn candy canes by playing: splats, wins, first splats and power-ups. They're saved on this phone or computer.</p>
+    <div id="storeTabs" class="tabs"></div>
+    <div id="storeItems" class="items"></div>
+    <!-- Later: a "Get more candy canes" button can go here (#buyCanes), once accounts and payments exist. -->
+    <div id="buyCanes" hidden></div>
+    <button id="storeBack" class="big ghost">Back</button>
+  </div>
+</section>
+
+<!-- Map picker -->
+<section id="maps" class="screen" hidden>
+  <div class="card wide">
+    <h2>Pick a map</h2>
+    <div id="mapList" class="maplist"></div>
+    <button id="mapsBack" class="ghost">Back</button>
+  </div>
+</section>
+
+<div id="caneToast"></div>
 <div id="rotate" hidden><div>↻<p>Turn your phone sideways</p></div></div>
 <div id="nogl" hidden><div><p>This browser can't show 3D games. Try Chrome on your phone.</p></div></div>
 <pre id="dbg" hidden></pre>

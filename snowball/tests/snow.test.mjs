@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { move, clearLine, flyBall, aimAt, OBSTACLES, SPAWNS, insideObstacle, BODY, yawTo, lookDir, bodyShape } from '../js/world.js';
-import { Match, SNOW, POWERUPS } from '../js/rules.js';
+import { Match, SNOW, POWERUPS, GEAR } from '../js/rules.js';
+import { MAPS, setMap, MAP, OBSTACLES as OBS } from '../js/world.js';
 import { Bot } from '../js/bots.js';
 
 // ---------- the arena ----------
@@ -210,6 +211,7 @@ test('practice: you and 2 bot friends against 3 bots; enemy bots splat you, frie
   let r = 1;
   const rand = () => ((r = (r * 1103515245 + 12345) % 2147483648) / 2147483648);
   const m = new Match({ pid: 'me', name: 'Test Player 1', practice: true, bots: 5, botTeams: [0, 0, 1, 1, 1], transport: { publish() { throw new Error('practice sends nothing'); }, onMessage() {} }, clock: () => clock.t });
+  m.rand = rand; // power-ups too, so the test plays out the same every time
   const bots = ['bot1', 'bot2', 'bot3', 'bot4', 'bot5'].map((p) => new Bot(p, rand));
   assert.equal(m.members(0).length, 3); assert.equal(m.members(1).length, 3);
   assert.ok(m.startMatch());
@@ -411,4 +413,42 @@ test('splatting the top scorer drops a power-up; splatting anyone else after the
   assert.ok(!g.me.alive);
   assert.equal(host.pus.size, 1, 'a power-up dropped on the top scorer');
   assert.ok(ev[1].some((e) => e.type === 'pu' && e.why === 'top'));
+});
+
+// ---------- store gear and maps ----------
+test('gear from the store travels with each player: the blaster hits softer and reloads faster, the slingshot reloads slower', () => {
+  const r = room(10_000_000);
+  r.host.setLoadout({ gear: 'blaster', ball: 'fire', splat: 'confetti', trail: 'stars', hat: 'crown' });
+  run(r.clock, 1500, 50, r.all); r.host.startMatch(); run(r.clock, SNOW.countdownMs + 200, 50, r.all);
+  const [g] = r.guests;
+  assert.equal(g.players.get('a').ld.hat, 'crown', 'the friend sees my hat');
+  assert.equal(g.players.get('a').ld.gear, 'blaster');
+  g.me.x = 12; g.me.z = -6; r.host.me.x = 12; r.host.me.z = 4; r.host.nextPu = Infinity;
+  run(r.clock, 300, 50, r.all);
+  assert.ok(throwAt(r.host, 'a', 'b').thrown);
+  r.clock.t += GEAR.blaster.cd + 5;
+  assert.ok(throwAt(r.host, 'a', 'b').thrown, 'the blaster fires again quickly');
+  const ev = run(r.clock, 2000, 20, r.all);
+  assert.equal(g.me.hp, SNOW.hp - 2 * Math.round(SNOW.body * GEAR.blaster.dmg));
+  assert.ok(ev[0].some((e) => e.type === 'hit' && e.fx === 'confetti'), 'my splat effect shows on the hit');
+  r.host.setLoadout({ gear: 'sling' });
+  assert.ok(throwAt(r.host, 'a', 'b').thrown);
+  r.clock.t += GEAR.hands.cd + 10;
+  assert.equal(throwAt(r.host, 'a', 'b').why, 'cooldown', 'the slingshot is slower to reload than hands');
+});
+test('every map keeps both start lines clear, and the host\u2019s map choice reaches everyone', () => {
+  for (const m of MAPS) {
+    setMap(m.id);
+    assert.ok(OBS.length > 10, `${m.id} has things to hide behind`);
+  }
+  assert.ok(MAPS.length >= 5);
+  const r = room(11_000_000);
+  run(r.clock, 1500, 50, r.all);
+  r.host.chooseMap('castle');
+  run(r.clock, 300, 50, r.all);
+  assert.equal(r.guests[0].map, 'castle', 'the friend sees the chosen map in the waiting room');
+  r.host.chooseMap('candy');
+  r.host.startMatch(); run(r.clock, SNOW.countdownMs + 200, 50, r.all);
+  assert.equal(r.guests[0].map, 'candy');
+  setMap('park');
 });

@@ -2,14 +2,15 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt } from './world.js?v=6';
-import { Match, SNOW, COLORS, TEAMS, POWERUPS } from './rules.js?v=6';
-import { Bot } from './bots.js?v=6';
-import { buildCharacter, animate } from './character.js?v=6';
-import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE } from './characters.js?v=6';
-import { loopback, relay, tabs } from './net.js?v=6';
+import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt, MAPS, setMap, mapById, clearLine } from './world.js?v=7';
+import { Match, SNOW, COLORS, TEAMS, POWERUPS, GEAR, packLoadout } from './rules.js?v=7';
+import { CATEGORIES, ITEMS, item, wallet, EARN, randomLoadout } from './store.js?v=7';
+import { Bot } from './bots.js?v=7';
+import { buildCharacter, animate } from './character.js?v=7';
+import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE, dressCharacter, buildGear } from './characters.js?v=7';
+import { loopback, relay, tabs } from './net.js?v=7';
 
-const VERSION = 6;
+const VERSION = 7;
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const debug = location.hash.includes('debug');
@@ -44,16 +45,16 @@ scene.fog = new THREE.Fog(SKY, 30, 95);
   const g = new THREE.SphereGeometry(160, 32, 16);
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sunDir: { value: new THREE.Vector3(-14, 22, 10).normalize() } },
+    uniforms: { sunDir: { value: new THREE.Vector3(-14, 22, 10).normalize() }, cTop: { value: new THREE.Color(0x5294e0) }, cMid: { value: new THREE.Color(0xb8d9f5) }, cLow: { value: new THREE.Color(0xdbebfa) }, sunK: { value: 1 } },
     vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: `varying vec3 vP; uniform vec3 sunDir;
+    fragmentShader: `varying vec3 vP; uniform vec3 sunDir; uniform vec3 cTop; uniform vec3 cMid; uniform vec3 cLow; uniform float sunK;
       void main(){
         float h = clamp(vP.y, -0.1, 1.0);
-        vec3 top = vec3(0.32,0.58,0.88), mid = vec3(0.72,0.85,0.96), low = vec3(0.86,0.92,0.98);
+        vec3 top = cTop, mid = cMid, low = cLow;
         vec3 c = mix(low, mid, smoothstep(0.0, 0.18, h));
         c = mix(c, top, smoothstep(0.18, 0.85, h));
         float s = max(dot(vP, sunDir), 0.0);
-        c += vec3(1.0,0.86,0.62) * (pow(s, 24.0) * 0.55 + pow(s, 400.0) * 1.2);
+        c += vec3(1.0,0.86,0.62) * (pow(s, 24.0) * 0.55 + pow(s, 400.0) * 1.2) * sunK;
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
@@ -65,7 +66,8 @@ scene.fog = new THREE.Fog(SKY, 30, 95);
 const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
-scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x9fb7c9, 1.7));
+const hemi = new THREE.HemisphereLight(0xeaf6ff, 0x9fb7c9, 1.7);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff3df, 2.2);
 sun.position.set(-14, 22, 10);
 sun.castShadow = true;
@@ -261,7 +263,6 @@ function buildWall(ob) {
   return g;
 }
 const statics = new THREE.Group();
-for (const ob of OBSTACLES) statics.add(ob.look === 'tree' ? buildTree(ob) : ob.look === 'snowman' ? buildSnowman(ob) : buildWall(ob));
 // trees outside the arena, for a forest feel
 for (let i = 0; i < 60; i++) {
   const a = R() * Math.PI * 2, d = ARENA + 4 + R() * 26;
@@ -272,7 +273,7 @@ for (let i = 0; i < 60; i++) {
 }
 // Phones draw faster with a few big pieces than hundreds of small ones: join everything that never moves, by material.
 mergeStatic(statics);
-function mergeStatic(root) {
+function mergeStatic(root, target = scene) {
   root.updateMatrixWorld(true);
   const groups = new Map();
   root.traverse((o) => {
@@ -286,9 +287,177 @@ function mergeStatic(root) {
   for (const { mat: m, cast, geos } of groups.values()) {
     const merged = new THREE.Mesh(mergeGeometries(geos), m);
     merged.castShadow = cast; merged.receiveShadow = true;
-    scene.add(merged);
+    target.add(merged);
     geos.forEach((g) => g.dispose());
   }
+}
+
+// ---------- the maps: pieces, looks and switching ----------
+Object.assign(mat, {
+  stone: new THREE.MeshStandardMaterial({ color: 0x8e96a3, roughness: 0.95 }),
+  stoneDark: new THREE.MeshStandardMaterial({ color: 0x6d7482, roughness: 0.95 }),
+  wood: new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.9 }),
+  woodDark: new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.95 }),
+  roofRed: new THREE.MeshStandardMaterial({ color: 0xa8443a, roughness: 0.8 }),
+  windowGlow: new THREE.MeshStandardMaterial({ color: 0xffd58a, emissive: 0xffb347, emissiveIntensity: 1.5 }),
+  caneRed: new THREE.MeshStandardMaterial({ color: 0xe2283a, roughness: 0.45 }),
+  caneWhite: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 }),
+  ginger: new THREE.MeshStandardMaterial({ color: 0xb06a33, roughness: 0.85 }),
+  icing: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }),
+  gum: [0xff5fa2, 0x5fd3ff, 0x8be36b, 0xffd23f, 0xb38bff].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35 })),
+  lake: new THREE.MeshStandardMaterial({ color: 0xbfe6ff, roughness: 0.08, metalness: 0.25 }),
+  flag: new THREE.MeshStandardMaterial({ color: 0x2f7de1, roughness: 0.8, side: THREE.DoubleSide }),
+});
+const box = (w, h, d, m, x, y, z, r = 0.06) => { const k = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, r), m); k.position.set(x, y, z); return shadowy(k); };
+function buildBlocks(ob, m, rows) { // stacked blocks, like the snow walls but in any material
+  const g = new THREE.Group();
+  const long = Math.max(ob.w, ob.d), alongX = ob.w >= ob.d, thick = Math.min(ob.w, ob.d), bh = ob.h / rows;
+  for (let r = 0; r < rows; r++) {
+    const n = Math.max(1, Math.round(long / 1.1)), bl = long / n, off = r % 2 ? bl / 2 : 0;
+    for (let i = 0; i < n + (r % 2 ? 1 : 0); i++) {
+      let a = -long / 2 + i * bl - off, b2 = a + bl;
+      a = Math.max(a, -long / 2); b2 = Math.min(b2, long / 2);
+      if (b2 - a < 0.15) continue;
+      const c = (a + b2) / 2;
+      g.add(box(alongX ? b2 - a - 0.04 : thick, bh - 0.04, alongX ? thick : b2 - a - 0.04, (r + i) % 3 ? m : (m === mat.stone ? mat.stoneDark : m), alongX ? c : 0, bh * r + bh / 2, alongX ? 0 : c, 0.05));
+    }
+  }
+  return g;
+}
+function buildPiece(ob) {
+  let g;
+  switch (ob.look) {
+    case 'tree': return buildTree(ob);
+    case 'snowman': return buildSnowman(ob);
+    case 'wall': case 'tall': return buildWall(ob);
+    case 'castle': case 'stone': {
+      g = buildBlocks(ob, mat.stone, ob.look === 'castle' ? 4 : 2);
+      if (ob.look === 'castle') { // battlements on top
+        const long = Math.max(ob.w, ob.d), alongX = ob.w >= ob.d, n = Math.floor(long / 0.9);
+        for (let i = 0; i < n; i += 2) { const c = -long / 2 + 0.45 + i * 0.9; g.add(box(alongX ? 0.6 : Math.min(ob.w, ob.d), 0.45, alongX ? Math.min(ob.w, ob.d) : 0.6, mat.stone, alongX ? c : 0, ob.h + 0.22, alongX ? 0 : c)); }
+      }
+      g.add(box(ob.w + 0.08, 0.12, ob.d + 0.08, mat.snow, 0, ob.h + (ob.look === 'castle' ? 0.48 : 0.02), 0));
+      break;
+    }
+    case 'log': {
+      g = new THREE.Group();
+      const long = Math.max(ob.w, ob.d), alongX = ob.w >= ob.d;
+      for (let i = 0; i < 3; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, long, 10), i % 2 ? mat.woodDark : mat.wood); l.rotation.set(alongX ? 0 : Math.PI / 2, 0, alongX ? Math.PI / 2 : 0); l.position.y = 0.17 + i * 0.3; g.add(shadowy(l)); }
+      g.add(box(alongX ? long : 0.36, 0.1, alongX ? 0.36 : long, mat.snow, 0, ob.h + 0.03, 0));
+      break;
+    }
+    case 'fence': {
+      g = new THREE.Group();
+      const long = Math.max(ob.w, ob.d), alongX = ob.w >= ob.d;
+      for (let i = 0; i <= Math.round(long / 0.6); i++) { const c = -long / 2 + i * (long / Math.round(long / 0.6)); g.add(box(0.12, ob.h, 0.12, mat.wood, alongX ? c : 0, ob.h / 2, alongX ? 0 : c, 0.03)); }
+      for (const y of [0.35, 0.75]) g.add(box(alongX ? long : 0.08, 0.1, alongX ? 0.08 : long, mat.woodDark, 0, y, 0, 0.03));
+      break;
+    }
+    case 'house': {
+      g = new THREE.Group();
+      const wallH = ob.h - 1.1;
+      g.add(box(ob.w, wallH, ob.d, mat.wood, 0, wallH / 2, 0));
+      const alongX = ob.w >= ob.d, span = alongX ? ob.d : ob.w, long = (alongX ? ob.w : ob.d) + 0.4;
+      for (const s of [-1, 1]) {
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(alongX ? long : span * 0.62, 0.14, alongX ? span * 0.62 : long), mat.roofRed);
+        roof.position.set(alongX ? 0 : s * span * 0.24, wallH + 0.55, alongX ? s * span * 0.24 : 0);
+        roof.rotation.set(alongX ? s * 0.72 : 0, 0, alongX ? 0 : -s * 0.72);
+        g.add(shadowy(roof));
+        const snow = roof.clone(); snow.material = mat.snow; snow.scale.set(alongX ? 1 : 0.85, 0.9, alongX ? 0.85 : 1); snow.position.y += 0.1; g.add(snow);
+      }
+      for (const s of [-1, 1]) for (const k of [-0.25, 0.25]) {
+        const w = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), mat.windowGlow);
+        if (alongX) { w.position.set(k * ob.w, wallH * 0.55, s * (ob.d / 2 + 0.01)); w.rotation.y = s > 0 ? 0 : Math.PI; } else { w.position.set(s * (ob.w / 2 + 0.01), wallH * 0.55, k * ob.d); w.rotation.y = s * Math.PI / 2; }
+        g.add(w);
+      }
+      break;
+    }
+    case 'ginger': {
+      g = new THREE.Group();
+      g.add(box(ob.w, ob.h, ob.d, mat.ginger, 0, ob.h / 2, 0, 0.12));
+      g.add(box(ob.w + 0.06, 0.14, ob.d + 0.06, mat.icing, 0, ob.h, 0, 0.06));
+      const long = Math.max(ob.w, ob.d), alongX = ob.w >= ob.d;
+      for (let i = 0; i < Math.round(long / 0.7); i++) for (const s of [-1, 1]) { const c = -long / 2 + 0.35 + i * 0.7; const dot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), mat.gum[i % 5]); dot.position.set(alongX ? c : s * (ob.w / 2 + 0.03), ob.h * 0.5, alongX ? s * (ob.d / 2 + 0.03) : c); g.add(dot); }
+      break;
+    }
+    case 'pillar': {
+      g = new THREE.Group();
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 0.85, ob.r, ob.h, 8), mat.ice); c.position.y = ob.h / 2; g.add(shadowy(c));
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(ob.r * 1.05, ob.r * 0.9, 0.2, 8), mat.snow); cap.position.y = ob.h + 0.05; g.add(shadowy(cap));
+      break;
+    }
+    case 'rock': {
+      g = new THREE.Group();
+      const r = new THREE.Mesh(new THREE.DodecahedronGeometry(ob.r, 0), mat.rock); r.scale.set(1.1, ob.h / ob.r / 1.6, 1); r.position.y = ob.h * 0.42; r.rotation.y = R() * 3; g.add(shadowy(r));
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(ob.r * 0.75, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat.snow); cap.position.y = ob.h * 0.72; cap.scale.y = 0.45; g.add(cap);
+      break;
+    }
+    case 'tower': {
+      g = new THREE.Group();
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(ob.r, ob.r * 1.08, ob.h, 14), mat.stone); c.position.y = ob.h / 2; g.add(shadowy(c));
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(ob.r * 1.3, 2, 14), mat.roofRed); roof.position.y = ob.h + 1; g.add(shadowy(roof));
+      const snow = new THREE.Mesh(new THREE.ConeGeometry(ob.r * 0.8, 1.1, 14), mat.snow); snow.position.y = ob.h + 1.5; g.add(snow);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.2, 6), mat.woodDark); pole.position.y = ob.h + 2.5; g.add(pole);
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.4), mat.flag); flag.position.set(0.36, ob.h + 2.9, 0); g.add(flag);
+      for (let i = 0; i < 4; i++) { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 0.55), mat.windowGlow); const a = (i / 4) * Math.PI * 2 + 0.4; w.position.set(Math.cos(a) * (ob.r + 0.03), ob.h * 0.65, Math.sin(a) * (ob.r + 0.03)); w.rotation.y = Math.PI / 2 - a; g.add(w); }
+      break;
+    }
+    case 'cane': {
+      g = new THREE.Group();
+      const n = 8, seg = ob.h / n;
+      for (let i = 0; i < n; i++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(ob.r, ob.r, seg, 12), i % 2 ? mat.caneWhite : mat.caneRed); c.position.y = seg * i + seg / 2; c.rotation.y = i * 0.4; g.add(shadowy(c)); }
+      const hook = new THREE.Mesh(new THREE.TorusGeometry(0.5, ob.r, 10, 16, Math.PI), mat.caneRed); hook.position.set(0.5, ob.h, 0); g.add(shadowy(hook));
+      g.rotation.y = R() * Math.PI * 2;
+      break;
+    }
+    case 'gumdrop': {
+      g = new THREE.Group();
+      const d = new THREE.Mesh(new THREE.SphereGeometry(ob.r, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat.gum[Math.floor(R() * 5)]); d.scale.y = ob.h / ob.r; g.add(shadowy(d));
+      break;
+    }
+    case 'bigtree': {
+      g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 1.4, 10), mat.bark); trunk.position.y = 0.7; g.add(shadowy(trunk));
+      for (let i = 0; i < 4; i++) { const r = 2.6 - i * 0.55, h = 2.2; const c = new THREE.Mesh(new THREE.ConeGeometry(r, h, 12), mat.pine); c.position.y = 1.4 + i * 1.3 + h / 2; g.add(shadowy(c)); const sc = new THREE.Mesh(new THREE.ConeGeometry(r * 0.6, h * 0.45, 12), mat.pineSnow); sc.position.y = 1.4 + i * 1.3 + h * 0.8; g.add(sc); }
+      const colors = [0xff4d4d, 0xffd84d, 0x4dd2ff, 0x7dff6a, 0xff7ae0];
+      for (let i = 0; i < 40; i++) { const h = R(), y = 1.6 + h * 5, rr = (2.5 - h * 2.2) * 0.95, a = R() * Math.PI * 2; const b = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 5), new THREE.MeshBasicMaterial({ color: colors[i % 5] })); b.position.set(Math.cos(a) * rr, y, Math.sin(a) * rr); g.add(b); }
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.4), new THREE.MeshStandardMaterial({ color: 0xffe066, emissive: 0xffcc00, emissiveIntensity: 1.5 })); star.position.y = 7.3; g.add(star);
+      break;
+    }
+    default: return buildWall(ob);
+  }
+  g.position.set(ob.x, 0, ob.z);
+  return g;
+}
+// The frozen lake, the stars at night, and switching the whole look of the arena.
+const lakeDisk = new THREE.Mesh(new THREE.CircleGeometry(7.2, 48).rotateX(-Math.PI / 2), mat.lake);
+lakeDisk.position.y = 0.012; lakeDisk.receiveShadow = true; lakeDisk.visible = false; scene.add(lakeDisk);
+const stars = (() => {
+  const n = 500, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, e = 0.12 + Math.random() * 1.35; pos.set([Math.cos(a) * Math.cos(e) * 150, Math.sin(e) * 150, Math.sin(a) * Math.cos(e) * 150], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false }));
+  p.visible = false; scene.add(p); return p;
+})();
+let arenaGroup = null, arenaMap = '', baseHemi = 1.7;
+function buildArena(id) {
+  const map = setMap(id);
+  if (arenaGroup) { scene.remove(arenaGroup); arenaGroup.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
+  arenaGroup = new THREE.Group();
+  const pieces = new THREE.Group();
+  for (const ob of OBSTACLES) pieces.add(buildPiece(ob));
+  mergeStatic(pieces, arenaGroup);
+  scene.add(arenaGroup);
+  arenaMap = map.id;
+  const L = map.look;
+  const sky = scene.userData.sky.material.uniforms;
+  sky.cTop.value.setHex(L.sky[0]); sky.cMid.value.setHex(L.sky[1]); sky.cLow.value.setHex(L.sky[2]); sky.sunK.value = L.night ? 0 : 1;
+  scene.fog.color.setHex(L.fog); scene.fog.near = L.fogNear || 30; scene.fog.far = L.fogFar || 95;
+  baseHemi = 1.7 * L.light; hemi.intensity = baseHemi; sun.intensity = 2.2 * L.light * (L.night ? 0.8 : 1); sun.color.setHex(L.sun);
+  mat.snow.color.setHex(L.ground);
+  lakeDisk.visible = !!L.lake; stars.visible = !!L.night;
+  mat.windowGlow.emissiveIntensity = L.night ? 2.4 : 1.5;
+  placeShowcase();
 }
 
 // ---------- decorations around the arena ----------
@@ -388,6 +557,14 @@ function nameTag(text, color, rel = '') {
   return s;
 }
 const avatars = new Map();
+function dressAvatar(a, p) {
+  if (!a.ch) return;
+  const key = packLoadout(p.ld);
+  if (a.ldKey === key) return;
+  a.ldKey = key;
+  dressCharacter(a.ch, p.ld);
+  a.ch.ball.material = p.ld?.ball && p.ld.ball !== 'classic' ? (ballLooks[p.ld.ball] || ballLooks.classic)() : a.ch.ball.material;
+}
 const relOf = (p) => (!match || p.pid === match.pid ? '' : p.team === match.me.team ? 'ally' : 'enemy');
 let allyArrowTex = null;
 function allyArrow() {
@@ -416,6 +593,7 @@ function buildAvatar(p) {
   makeCharacter(p.char || 'knight', p.color).then((ch) => {
     if (avatars.get(p.pid) !== a) return;
     g.remove(rig.root); g.add(ch.holder); a.ch = ch;
+    dressAvatar(a, match.players.get(p.pid) || p);
     if (a.rel) setOutline(ch, a.rel === 'ally' ? ALLY : ENEMY);
   }).catch((e) => console.warn('character did not load; keeping the simple one', e));
   return a;
@@ -438,6 +616,7 @@ function syncAvatars(dt) {
     let a = avatars.get(p.pid);
     if (!a || a.name !== p.name || a.color !== p.color || a.char !== p.char || a.rel !== relOf(p)) { if (a) scene.remove(a.g); a = buildAvatar(p); avatars.set(p.pid, a); }
     a.mark.visible = a.rel === 'ally' && p.alive;
+    dressAvatar(a, p);
     // a glowing ring for a power-up, and a bubble for a shield
     const kinds = Object.keys(POWERUPS).filter((k) => POWERUPS[k].ms && match.boosted(p, k));
     if (!a.aura) {
@@ -518,6 +697,15 @@ const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.3, 12), m
 sleeve.rotation.x = Math.PI / 2 - 0.3; sleeve.position.set(0.02, -0.05, 0.15);
 hand.add(mitten, myBall, sleeve);
 camera.add(hand);
+let fpGearId = 'hands', fpGear = null;
+function setFpGear(id) {
+  if (id === fpGearId) return;
+  fpGearId = id;
+  if (fpGear) hand.remove(fpGear);
+  fpGear = null;
+  if (id !== 'hands') { fpGear = buildGear(id); fpGear.scale.setScalar(0.16); fpGear.rotation.set(-0.15, Math.PI, 0); fpGear.position.set(0, -0.02, 0.02); hand.add(fpGear); }
+  myBall.visible = id !== 'blaster';
+}
 const handRest = new THREE.Vector3(0.3, -0.27, -0.6);
 hand.position.copy(handRest);
 
@@ -554,8 +742,28 @@ function textSprite(text, color, size = 1) {
   s.scale.set(1.6 * size, 0.6 * size, 1); s.renderOrder = 12;
   return s;
 }
-function hitFx(at, head, dmg, ko) {
+function splatStyle(fx, at, ko) {
+  const n = ko ? 40 : 18;
+  if (fx === 'confetti') for (let i = 0; i < n; i++) { const c = [0xff4d6d, 0xffd23f, 0x4dd2ff, 0x7dff6a, 0xb38bff][i % 5]; const m = new THREE.Mesh(confettiGeo, sparkMat(c)); m.position.set(at.x, at.y, at.z); const a = Math.random() * 6.3, sp = 1 + Math.random() * (ko ? 4 : 2.5); puffs.push({ m, slow: true, v: new THREE.Vector3(Math.cos(a) * sp, 2 + Math.random() * 3, Math.sin(a) * sp), age: 0, life: 1.2 + Math.random() * 0.6 }); m.rotation.set(Math.random() * 3, Math.random() * 3, 0); scene.add(m); }
+  else if (fx === 'candy') { sparkle(at, 0xe2283a, n / 2, 0.9); sparkle(at, 0xffffff, n / 2, 0.9); }
+  else if (fx === 'fireworks') { for (const c of [0xff4d6d, 0x4dd2ff, 0xffd23f]) sparkle({ x: at.x, y: at.y + (ko ? 1 : 0.3), z: at.z }, c, ko ? 22 : 10, 1.0); const ring = new THREE.Mesh(ringFxGeo, new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide })); ring.position.set(at.x, at.y + 0.3, at.z); ring.lookAt(camera.position); scene.add(ring); puffs.push({ m: ring, ring: true, age: 0, life: 0.5 }); }
+  else if (fx === 'lightning') {
+    sparkle(at, 0x7fd8ff, ko ? 20 : 8, 0.6);
+    if (ko) { // a bolt from the sky
+      const pts = []; let x = at.x, z = at.z;
+      for (let y = 14; y > at.y; y -= 1.4) { pts.push(new THREE.Vector3(x, y, z)); x += (Math.random() - 0.5) * 0.9; z += (Math.random() - 0.5) * 0.9; }
+      pts.push(new THREE.Vector3(at.x, at.y, at.z));
+      const bolt = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xbfefff, transparent: true }));
+      scene.add(bolt); puffs.push({ m: bolt, bolt: true, age: 0, life: 0.35 });
+      flash = 0.6; sfx.zap();
+    }
+  }
+}
+const confettiGeo = new THREE.PlaneGeometry(0.08, 0.05);
+let flash = 0;
+function hitFx(at, head, dmg, ko, fx = 'classic') {
   splatFx(at, true);
+  if (fx && fx !== 'classic') splatStyle(fx, at, ko);
   // a burst of snow chunks
   for (let i = 0; i < (ko ? 34 : 20); i++) {
     const m = new THREE.Mesh(puffGeo, mat.ball);
@@ -587,13 +795,38 @@ function stepFx(dt) {
   for (let i = puffs.length - 1; i >= 0; i--) {
     const f = puffs[i];
     f.age += dt;
-    if (f.ring) { const k = f.age / f.life; f.m.scale.setScalar(1 + k * 3.5); f.m.material.opacity = 0.95 * (1 - k); }
+    if (f.bolt) { f.m.material.opacity = 1 - f.age / f.life; }
+    else if (f.ring) { const k = f.age / f.life; f.m.scale.setScalar(1 + k * 3.5); f.m.material.opacity = 0.95 * (1 - k); }
     else if (f.rise) { f.m.position.y += dt * 1.3; f.m.material.opacity = Math.min(1, 2.2 * (1 - f.age / f.life)); }
     else if (f.star) { const a = f.a0 + f.age * 7, r = 0.32; f.m.position.set(f.cx + Math.cos(a) * r, f.cy + Math.sin(f.age * 9) * 0.04, f.cz + Math.sin(a) * r); f.m.material.opacity = Math.min(1, 2 * (1 - f.age / f.life)); }
-    else if (!f.mark) { f.v.y -= 9 * dt; f.m.position.addScaledVector(f.v, dt); if (f.m.position.y < 0.03) { f.m.position.y = 0.03; f.v.y *= -0.3; f.v.x *= 0.6; f.v.z *= 0.6; } f.m.scale.multiplyScalar(1 - dt * 1.2); }
+    else if (f.float) { f.m.position.addScaledVector(f.v, dt); f.m.scale.multiplyScalar(1 - dt * 2.2); }
+    else if (!f.mark) { f.v.y -= (f.slow ? 2.5 : 9) * dt; f.m.position.addScaledVector(f.v, dt); if (f.m.position.y < 0.03) { f.m.position.y = 0.03; f.v.y *= -0.3; f.v.x *= 0.6; f.v.z *= 0.6; } f.m.scale.multiplyScalar(1 - dt * 1.2); }
     else f.m.material.opacity = Math.max(0, (f.own ? 0.55 : 0.9) * (1 - f.age / f.life));
-    if (f.age > f.life) { scene.remove(f.m); if (f.mark || f.ring) { if (!f.own && !f.ring) f.m.geometry.dispose(); f.m.material.dispose(); } if (f.rise || f.star) { f.m.material.map.dispose(); f.m.material.dispose(); } puffs.splice(i, 1); }
+    if (f.age > f.life) { scene.remove(f.m); if (f.mark || f.ring) { if (!f.own && !f.ring) f.m.geometry.dispose(); f.m.material.dispose(); } if (f.rise || f.star) { f.m.material.map.dispose(); f.m.material.dispose(); } if (f.bolt) { f.m.geometry.dispose(); f.m.material.dispose(); } puffs.splice(i, 1); }
   }
+}
+// what each snowball looks like (from the store), and what it leaves behind
+const ballLooks = {
+  classic: () => mat.ball,
+  ice: () => new THREE.MeshStandardMaterial({ color: 0xa8e4ff, emissive: 0x3aa8ff, emissiveIntensity: 0.5, roughness: 0.1, metalness: 0.3, flatShading: true }),
+  fire: () => new THREE.MeshStandardMaterial({ color: 0xffb347, emissive: 0xff4d00, emissiveIntensity: 1.2, roughness: 0.6 }),
+  rainbow: () => new THREE.MeshStandardMaterial({ color: 0xff5fa2, emissive: 0x333333, roughness: 0.4 }),
+  gold: () => new THREE.MeshStandardMaterial({ color: 0xffd24a, emissive: 0x7a5200, emissiveIntensity: 0.4, metalness: 0.85, roughness: 0.25 }),
+};
+const iceGeo = new THREE.IcosahedronGeometry(BALL.r * 1.15, 0);
+function makeBallMesh(kind = 'classic', pw = false) {
+  const m = new THREE.Mesh(kind === 'ice' ? iceGeo : ballGeo, pw ? powerBallMat : (ballLooks[kind] || ballLooks.classic)());
+  m.castShadow = true;
+  if (pw || kind === 'fire') m.scale.setScalar(pw ? 1.35 : 1.15);
+  return m;
+}
+const TRAIL = { sparkle: [0xffffff, 0xfff2a8], flakes: [0xe8f6ff, 0xffffff], stars: [0xffd23f, 0xffe98a], rainbow: [0xff4d4d, 0xffa64d, 0xffe14d, 0x5be36b, 0x4dc3ff, 0xa36bff] };
+function ballTrail(q, look, pw, t) {
+  if (quality >= 2 && Math.random() < 0.5) return; // fewer bits on a slow phone
+  if (pw && Math.random() < 0.6) trailBit(q, 0xff7a2a, 1.2, 0.35);
+  if (look.ball === 'fire') { trailBit(q, Math.random() < 0.5 ? 0xff5a10 : 0xffc23f, 1.6, 0.4); if (Math.random() < 0.4) trailBit(q, 0x555555, 1.3, 0.6); }
+  const c = TRAIL[look.trail];
+  if (c) trailBit(q, c[Math.floor((look.trail === 'rainbow' ? t / 60 : Math.random() * 99)) % c.length], look.trail === 'stars' ? 1.4 : 1, 0.55);
 }
 const powerBallMat = new THREE.MeshStandardMaterial({ color: 0xffc9a0, emissive: 0xff5a10, emissiveIntensity: 0.9, roughness: 0.4 });
 // ---------- power-ups on the field ----------
@@ -641,8 +874,18 @@ function syncPowerUps(now) {
 }
 function clearPowerUps() { for (const g of puMeshes.values()) scene.remove(g); puMeshes.clear(); }
 // coloured sparks (power-up pickup, double-damage trail)
+const sparkMats = new Map();
+const sparkMat = (color) => { if (!sparkMats.has(color)) sparkMats.set(color, new THREE.MeshBasicMaterial({ color })); return sparkMats.get(color); };
+// one small glowing bit that hangs in the air and fades (snowball trails)
+function trailBit(at, color, size = 1, life = 0.45) {
+  const m = new THREE.Mesh(puffGeo, sparkMat(color));
+  m.position.set(at.x + (Math.random() - 0.5) * 0.08, at.y + (Math.random() - 0.5) * 0.08, at.z + (Math.random() - 0.5) * 0.08);
+  m.scale.setScalar(size * (0.8 + Math.random() * 0.5));
+  puffs.push({ m, float: true, v: new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.2 + Math.random() * 0.3, (Math.random() - 0.5) * 0.4), age: 0, life });
+  scene.add(m);
+}
 function sparkle(at, color, n = 24, life = 0.8) {
-  const m0 = new THREE.MeshBasicMaterial({ color });
+  const m0 = sparkMat(color);
   for (let i = 0; i < n; i++) {
     const m = new THREE.Mesh(puffGeo, m0);
     m.position.set(at.x, at.y ?? 0.8, at.z);
@@ -657,8 +900,12 @@ function syncBalls() {
   for (const b of match.balls.values()) {
     let m = ballMeshes.get(b.id);
     if (b.done || t < b.t0) { if (m) { scene.remove(m); ballMeshes.delete(b.id); } continue; }
-    if (!m) { m = new THREE.Mesh(ballGeo, b.pw ? powerBallMat : mat.ball); m.castShadow = true; if (b.pw) m.scale.setScalar(1.35); scene.add(m); ballMeshes.set(b.id, m); }
-    if (b.pw && Math.random() < 0.5) { const q = ballAt(b.o, b.v, (t - b.t0) / 1000); sparkle(q, 0xff7a2a, 1, 0.35); }
+    const look = b.lo || {};
+    if (!m) { m = makeBallMesh(look.ball, b.pw); scene.add(m); ballMeshes.set(b.id, m); }
+    const q = ballAt(b.o, b.v, (t - b.t0) / 1000);
+    ballTrail(q, look, b.pw, t);
+    if (look.ball === 'rainbow') m.material.color.setHSL(((t / 600) % 1), 0.9, 0.6);
+    m.rotation.x += 0.2; m.rotation.y += 0.13;
     const p = ballAt(b.o, b.v, (t - b.t0) / 1000);
     m.position.set(p.x, p.y, p.z);
   }
@@ -737,6 +984,9 @@ const sfx = {
   slide: () => burst({ dur: 0.6, f0: 2200, f1: 600, type: 'bandpass', q: 0.8, vol: 0.28 }),
   chime: (v = 0.3) => [1318, 1760].forEach((f, i) => tone({ f, dur: 0.18, type: 'sine', vol: 0.12 * v / 0.3, at: i * 0.07 })),
   powerUp: () => [523, 784, 1046, 1568].forEach((f, i) => tone({ f, dur: 0.16, type: 'triangle', vol: 0.16, at: i * 0.06 })),
+  zap: () => { burst({ dur: 0.35, f0: 4000, f1: 300, type: 'highpass', vol: 0.4 }); tone({ f: 90, f1: 40, dur: 0.4, type: 'sawtooth', vol: 0.12 }); },
+  cane: () => [880, 1320].forEach((f, i) => tone({ f, dur: 0.1, type: 'triangle', vol: 0.1, at: i * 0.05 })),
+  buy: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone({ f, dur: 0.12, type: 'square', vol: 0.06, at: i * 0.05 })),
   win: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone({ f, dur: 0.22, type: 'triangle', vol: 0.18, at: i * 0.12 })),
   lose: () => [392, 349, 311, 262].forEach((f, i) => tone({ f, dur: 0.3, type: 'triangle', vol: 0.16, at: i * 0.18 })),
 };
@@ -901,7 +1151,8 @@ function aimPoint() {
 }
 // The throw goes where the crosshair points, if it can reach; holding longer throws harder (flatter and farther).
 function throwVelocity(c) {
-  const speed = SNOW.minSpeed + (SNOW.maxSpeed - SNOW.minSpeed) * c;
+  const gear = match.gearOf(me());
+  const speed = gear.charge === false ? gear.speed[0] : gear.speed[0] + (gear.speed[1] - gear.speed[0]) * c;
   const o = throwOrigin(), t = aimPoint();
   const v = aimAt(o, t, speed);
   if (v) return v;
@@ -916,13 +1167,27 @@ function throwOrigin() {
 }
 function releaseThrow() {
   if (!input.throwDown) return;
+  if (match && match.gearOf(me()).charge === false) { // the blaster: letting go just stops firing (a quick tap still fires once)
+    const pressed = input.throwDown; input.throwDown = 0; hideArc();
+    if (lastThrowAt < pressed) { input.throwDown = pressed; lastThrowAt = 0; blasterAuto(); input.throwDown = 0; }
+    return;
+  }
   const c = charge();
   input.throwDown = 0;
   hideArc();
   const r = match.throwBall(match.pid, throwOrigin(), throwVelocity(c));
   if (r.thrown) { sfx.throw(c); buzz(12); lastThrowAt = performance.now(); const a = avatars.get(match.pid); if (a) a.throwAt = performance.now(); }
   else if (r.why === 'empty') { sfx.empty(); flashEmpty(); }
-  else if (r.why === 'cooldown') { input.throwDown = performance.now() - SNOW.chargeMs * c; setTimeout(() => input.throwDown && releaseThrow(), SNOW.throwMs); }
+  else if (r.why === 'cooldown') { input.throwDown = performance.now() - SNOW.chargeMs * c; setTimeout(() => input.throwDown && releaseThrow(), match.gearOf(me()).cd); }
+}
+// The blaster keeps firing while you hold THROW.
+function blasterAuto() {
+  if (!match || !input.throwDown || match.state !== 'play' || !me().alive) return;
+  const g = match.gearOf(me());
+  if (g.charge !== false || performance.now() - lastThrowAt < g.cd + 20) return;
+  const r = match.throwBall(match.pid, throwOrigin(), throwVelocity(0));
+  if (r.thrown) { sfx.throw(0.2); buzz(8); lastThrowAt = performance.now(); const a = avatars.get(match.pid); if (a) a.throwAt = performance.now(); }
+  else if (r.why === 'empty') { input.throwDown = 0; hideArc(); sfx.empty(); flashEmpty(); }
 }
 function doJump() { if (match && match.jump(match.pid)) { sfx.jump(); buzz(10); } }
 function doSlide() {
@@ -968,7 +1233,7 @@ function hud() {
   if (m.state === 'countdown') {
     const n = Math.max(1, Math.ceil((m.startAt - m.now()) / 1000));
     if ($('banner').dataset.n !== String(n)) { $('banner').dataset.n = String(n); sfx.beep(false); }
-    $('banner').innerHTML = `${n}<small>${m.practice ? 'Practice' : 'Get ready'}</small>`; bannerUntil = performance.now() + 300;
+    $('banner').innerHTML = `${n}<small>${esc(mapById(m.map).name)}</small>`; bannerUntil = performance.now() + 300;
   }
   const t = Math.ceil(m.timeLeft() / 1000);
   const board = m.standings();
@@ -1014,7 +1279,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // ---------- the game ----------
 let match = null, bots = [], transport = null, mode = 'practice', code = '';
 let myChar = CHARACTERS.some((c) => c.id === localStorage.getItem('bsnow_char')) ? localStorage.getItem('bsnow_char') : 'knight';
-const SHOW = { x: 2.5, z: -15.8 }; // a quiet snowy spot for the menu character
+const SHOW = { x: 2.5, z: -15.8 }; // a quiet snowy spot for the menu character (moved to suit each map)
 let view = Number(qs.get('view') || localStorage.getItem('bsnow_view') || 3); // 3 = see your own player, 1 = through your eyes
 let shake = 0;
 const me = () => match.me;
@@ -1024,7 +1289,7 @@ $('name').value = localStorage.getItem('bsnow_name') || '';
 const myName = () => ($('name').value.trim() || 'Test Player 1').slice(0, 16);
 
 function show(id) {
-  for (const s of ['home', 'lobby', 'end']) $(s).hidden = s !== id;
+  for (const s of ['home', 'lobby', 'end', 'store', 'maps']) $(s).hidden = s !== id;
   $('hud').hidden = id !== 'hud';
   if (id !== 'hud' && locked()) document.exitPointerLock();
   resize(); updateLockNote();
@@ -1041,7 +1306,7 @@ async function begin(m, joinCode = '') {
     transport = loopback();
     const ids = CHARACTERS.map((c) => c.id);
     const botChars = [0, 1, 2, 3, 4].map((i) => ids[(charIndex(myChar) + 1 + i) % ids.length]);
-    match = new Match({ pid, name: myName(), practice: true, bots: 5, botTeams: [0, 0, 1, 1, 1], botChars, char: myChar, transport });
+    match = new Match({ pid, name: myName(), practice: true, bots: 5, botTeams: [0, 0, 1, 1, 1], botChars, char: myChar, transport, loadout: wallet.loadout, botLoadouts: [0, 1, 2, 3, 4].map(() => randomLoadout()), map: pickMap() });
     bots = ['bot1', 'bot2', 'bot3', 'bot4', 'bot5'].map((b) => new Bot(b));
     match.startMatch();
     return;
@@ -1057,7 +1322,7 @@ async function begin(m, joinCode = '') {
     return;
   } finally { ['practice', 'host', 'join'].forEach((id) => ($(id).disabled = false)); }
   bots = [];
-  match = new Match({ pid, name: myName(), host: m === 'host', char: myChar, transport });
+  match = new Match({ pid, name: myName(), host: m === 'host', char: myChar, transport, loadout: wallet.loadout, map: m === 'host' ? pickMap() : 'park' });
   $('lobbyCode').textContent = code;
   $('lobbyHint').innerHTML = m === 'host' ? 'Friends open the game, type this code and tap <b>Join</b>. Up to 5 on each team.' : 'Waiting for the player who started the game…';
   show('lobby');
@@ -1078,6 +1343,8 @@ function renderLobby() {
   sw.disabled = match.members(other).length >= SNOW.teamSize;
   sw.textContent = `Switch to ${TEAMS[other].name}`;
   sw.className = `big ghost sw${other}`;
+  $('lobbyMap').textContent = mapById(match.map).name;
+  $('lobbyMapBtn').hidden = !match.host;
   const b = $('startMatch');
   b.hidden = !match.host;
   b.disabled = !match.canStart();
@@ -1124,15 +1391,88 @@ function buildShowcase() {
     if (token !== showcase.token) return;
     if (showcase.ch) showcase.g.remove(showcase.ch.holder);
     showcase.ch = ch; showcase.id = id; showcase.g.add(ch.holder);
+    dressShowcase();
   }).catch(report);
+}
+function dressShowcase() {
+  if (!showcase.ch) return;
+  const ld = wallet.loadout;
+  dressCharacter(showcase.ch, ld);
+  showcase.ch.ball.material = (ballLooks[ld.ball] || ballLooks.classic)();
+}
+// the menu character needs a clear spot with a clear view on every map
+function placeShowcase() {
+  const tries = [[2.5, -15.8], [-9, -15.8], [10, -15.8], [-4.5, -15.8], [6, -15.8], [2.5, 15.8]];
+  for (const [x, z] of tries) {
+    const cz = z + (z < 0 ? 3.7 : -3.7);
+    const ok = !insideObstacle(x, 0.5, z, 0.9) && [-1.05, 0].every((side) => !insideObstacle(x + side, 1.35, cz, 0.4) && clearLine({ x: x + side, y: 1.35, z: cz }, { x, y: 1.1, z }));
+    if (ok) { SHOW.x = x; SHOW.z = z; SHOW.dir = z < 0 ? 1 : -1; break; }
+  }
+  if (typeof showcase !== 'undefined') { showcase.g.position.set(SHOW.x, 0, SHOW.z); showcase.g.rotation.y = (SHOW.dir || 1) > 0 ? Math.PI + 0.3 : 0.3; }
 }
 preloadAll().then(() => { $('loadNote').hidden = true; }).catch((e) => { report(e); $('loadNote').textContent = 'Characters did not load. The game still works with simple ones.'; });
 setChar(myChar);
+
+// ---------- the store ----------
+let storeCat = 'gear';
+function renderStore() {
+  updateCanes();
+  $('storeTabs').innerHTML = CATEGORIES.map((c) => `<button data-cat="${c.id}" class="${c.id === storeCat ? 'on' : ''}">${esc(c.name)}</button>`).join('');
+  const ld = wallet.loadout;
+  $('storeItems').innerHTML = ITEMS.filter((i) => i.cat === storeCat).map((i) => {
+    const own = wallet.owned(i.cat, i.id), on = ld[i.cat] === i.id;
+    const btn = on ? '<button class="equipped" disabled>Using</button>' : own ? `<button class="equip" data-equip="${i.id}">Use</button>`
+      : `<button data-buy="${i.id}" ${wallet.canes < i.price ? 'disabled' : ''}>Buy for ${i.price}</button>`;
+    return `<div class="item ${on ? 'on' : ''}"><div class="ic">${i.swatch ? `<span class="sw" style="background:${i.swatch}"></span>` : i.icon}</div><b>${esc(i.name)}</b><p>${esc(i.text)}</p>${btn}</div>`;
+  }).join('');
+}
+$('storeTabs').addEventListener('click', (e) => { const c = e.target.closest('button')?.dataset.cat; if (c) { storeCat = c; renderStore(); } });
+$('storeItems').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.buy) { if (wallet.buy(storeCat, b.dataset.buy)) { wallet.equip(storeCat, b.dataset.buy); sfx.buy(); showcase.cheerUntil = performance.now() + 1700; } }
+  else if (b.dataset.equip) { wallet.equip(storeCat, b.dataset.equip); sfx.made(); }
+  dressShowcase(); renderStore();
+});
+$('storeBtn').onclick = () => { audio(); renderStore(); show('store'); };
+$('storeBack').onclick = () => { updateCanes(); show('home'); };
+updateCanes();
+
+// ---------- maps ----------
+let mapChoice = localStorage.getItem('bsnow_map') || 'park', mapsBack = 'home';
+const mapLabel = (c) => c === 'random' ? 'Random' : c === 'mix' ? 'A new one each game' : mapById(c).name;
+// what to play this time: the chosen map, a random one, or the next in the list
+function pickMap() {
+  if (mapChoice === 'random') return MAPS[Math.floor(Math.random() * MAPS.length)].id;
+  if (mapChoice === 'mix') { const i = (Number(localStorage.getItem('bsnow_mixi') || -1) + 1) % MAPS.length; localStorage.setItem('bsnow_mixi', String(i)); return MAPS[i].id; }
+  return mapById(mapChoice).id;
+}
+const css = (c) => '#' + c.toString(16).padStart(6, '0');
+function renderMaps() {
+  const cur = mapsBack === 'lobby' && match ? match.map : mapChoice;
+  const cards = MAPS.map((m) => ({ id: m.id, name: m.name, text: m.text, bg: `linear-gradient(160deg, ${css(m.look.sky[0])}, ${css(m.look.sky[1])} 70%, ${css(m.look.ground)})` }));
+  if (mapsBack === 'home') cards.push({ id: 'random', name: 'Random', text: 'A surprise map', bg: 'linear-gradient(160deg,#7a5cff,#ff5fa2)' }, { id: 'mix', name: 'Play them all', text: 'A new map each game', bg: 'linear-gradient(160deg,#1f9d6b,#4dd2ff)' });
+  $('mapList').innerHTML = cards.map((c) => `<button class="mapcard ${c.id === cur ? 'on' : ''}" data-map="${c.id}" style="background:${c.bg}">${esc(c.name)}<small>${esc(c.text)}</small></button>`).join('');
+}
+function openMaps(from) { mapsBack = from; renderMaps(); show('maps'); }
+$('mapList').addEventListener('click', (e) => {
+  const id = e.target.closest('button')?.dataset.map; if (!id) return;
+  sfx.made();
+  if (mapsBack === 'lobby' && match) { match.chooseMap(id); buildArena(match.map); show('lobby'); renderLobby(); return; }
+  mapChoice = id; localStorage.setItem('bsnow_map', id); $('mapName').textContent = mapLabel(id);
+  if (MAPS.some((m) => m.id === id)) buildArena(id);
+  show('home');
+});
+$('mapBtn').onclick = () => openMaps('home');
+$('lobbyMapBtn').onclick = () => openMaps('lobby');
+$('mapsBack').onclick = () => show(mapsBack);
+$('mapName').textContent = mapLabel(mapChoice);
+buildArena(MAPS.some((m) => m.id === mapChoice) ? mapChoice : 'park');
 $('leaveLobby').onclick = () => { if (transport) transport.close(); match = null; show('home'); };
 $('leave').addEventListener('pointerdown', (e) => { e.stopPropagation(); if (confirmLeave()) { if (transport && mode !== 'practice') transport.close(); match = null; show('home'); } });
 function confirmLeave() { return true; }
 $('again').onclick = () => { if (mode === 'practice') begin('practice'); else begin('host'); };
 $('home2').onclick = () => { if (transport) transport.close(); match = null; show('home'); };
+$('again').addEventListener('click', () => updateCanes());
 
 function enterGame() {
   show('hud');
@@ -1145,17 +1485,33 @@ function enterGame() {
 }
 
 let scoopFrom = 0, stepAcc = 0, myOutBy = '';
+// ---------- candy canes: earned while playing, kept in this browser ----------
+let gotCanes = { total: 0, why: {} }, lastKo = null;
+const CANE_WHY = { splat: 'splats', firstSplat: 'first splat', topSplat: 'top scorer', powerUp: 'power-ups', played: 'finishing', win: 'winning', draw: 'a tie' };
+function earn(n, why) {
+  if (!n) return;
+  wallet.add(n);
+  gotCanes.total += n; gotCanes.why[why] = (gotCanes.why[why] || 0) + n;
+  updateCanes();
+  const t = document.createElement('i'); t.textContent = `+${n} candy canes`; $('caneToast').appendChild(t); setTimeout(() => t.remove(), 1500);
+  sfx.cane();
+}
+function updateCanes() { const c = wallet.canes; $('canes').textContent = c; $('storeCanes').textContent = c; }
 function events(evs) {
   for (const e of evs) {
     switch (e.type) {
       case 'player': case 'joined': case 'teams': renderLobby(); break;
       case 'full': show('home'); homeError('That game is full (5 on each team). Ask for a new code, or start your own.'); break;
-      case 'countdown': enterGame(); banner('3', '', 400); break;
+      case 'countdown':
+        if (arenaMap !== match.map) buildArena(match.map); // everyone plays on the map the host picked
+        gotCanes = { total: 0, why: {} }; lastKo = null;
+        enterGame(); banner('3', '', 400); break;
+      case 'map': renderLobby(); break;
       case 'fight': banner('Snowball fight!', match.practice ? 'Splat the bots' : 'Splat your friends', 1500); sfx.beep(true); break;
       case 'thrown': { const a = avatars.get(e.pid); if (a) a.throwAt = performance.now(); const p = match.players.get(e.pid); if (p) { const d = Math.hypot(p.x - me().x, p.z - me().z); if (d < 18) sfx.throw(0.3); } break; }
       case 'splat': if (e.at) { splatFx(e.at); const d = Math.hypot(e.at.x - me().x, e.at.z - me().z); sfx.splat(Math.max(0.15, 1 - d / 25)); } break;
       case 'hit': {
-        if (e.at) { if (e.me) splatFx(e.at, true); else hitFx(e.at, e.head, e.dmg, e.ko); }
+        if (e.at) { if (e.me) { splatFx(e.at, true); if (e.fx !== 'classic') splatStyle(e.fx, e.at, e.ko); } else hitFx(e.at, e.head, e.dmg, e.ko, e.fx); }
         const victim = match.players.get(e.victim), by = match.players.get(e.by);
         const va = avatars.get(e.victim); if (va) { va.hit = 1; if (va.ch) stickSnow(va.ch, e.head); }
         if (e.me) {
@@ -1169,7 +1525,7 @@ function events(evs) {
           else banner(e.head ? 'Snow in the face!' : '', `${by?.name || 'Someone'} hit you  -${e.dmg}${e.pw ? ' (double damage)' : ''}`, 900);
         } else if (e.mine) {
           hitMark();
-          if (e.ko) { sfx.ko(); pop(`SPLAT! ${victim?.name || ''}`, 'ko'); }
+          if (e.ko) { sfx.ko(); pop(`SPLAT! ${victim?.name || ''}`, 'ko'); earn(EARN.splat, 'splat'); lastKo = { pid: e.victim, at: performance.now() }; }
           else if (e.blocked && !e.dmg) { sfx.hit(); pop('BLOCKED'); }
           else if (e.head) { sfx.head(); pop(`HEADSHOT +${e.dmg}`, 'head'); }
           else { sfx.hit(); pop(`HIT +${e.dmg}`); }
@@ -1180,6 +1536,7 @@ function events(evs) {
         const u = match.pus.get(e.id);
         if (u) { sparkle({ x: u.x, y: 0.6, z: u.z }, POWERUPS[u.kind].color, e.why ? 30 : 14, 0.8); const d = Math.hypot(u.x - me().x, u.z - me().z); if (d < 25 || e.why) sfx.chime(e.why ? 0.4 : 0.35 * Math.max(0.3, 1 - d / 25)); }
         const who = match.players.get(e.pid)?.name || 'Someone';
+        if (e.why && lastKo && lastKo.pid === e.pid && performance.now() - lastKo.at < 5000) earn(e.why === 'first' ? EARN.firstSplat : EARN.topSplat, e.why === 'first' ? 'firstSplat' : 'topSplat');
         if (e.why === 'first') banner('First splat!', `${who} dropped a power-up`, 1500);
         if (e.why === 'top') banner('Top scorer splatted!', `${who} dropped a power-up`, 1500);
         break;
@@ -1187,7 +1544,7 @@ function events(evs) {
       case 'power': {
         const d = POWERUPS[e.kind], who = match.players.get(e.pid);
         sparkle({ x: e.at.x, y: 0.8, z: e.at.z }, d.color, 30, 0.9);
-        if (e.me) { sfx.powerUp(); buzz([30, 40, 30]); banner(`${d.icon} ${d.name}!`, d.ms ? `${d.text} for ${d.ms / 1000} seconds` : d.text, 1500); }
+        if (e.me) { sfx.powerUp(); buzz([30, 40, 30]); earn(EARN.powerUp, 'powerUp'); banner(`${d.icon} ${d.name}!`, d.ms ? `${d.text} for ${d.ms / 1000} seconds` : d.text, 1500); }
         else if (who) { const d2 = Math.hypot(e.at.x - me().x, e.at.z - me().z); if (d2 < 20) sfx.chime(0.25); if (performance.now() > bannerUntil) banner('', `${who.name} got ${d.name}`, 1100); }
         break;
       }
@@ -1205,6 +1562,10 @@ function finish(e) {
   $('endList').innerHTML = s.map((b) => `<li><i style="background:#${TEAMS[b.team].color.toString(16).padStart(6, '0')}"></i>${esc(b.name)}<span>${b.kos} ${b.kos === 1 ? 'splat' : 'splats'} · out ${b.outs}</span></li>`).join('');
   $('again').textContent = mode === 'practice' ? 'Play again' : 'New game';
   if (won) sfx.win(); else sfx.lose();
+  earn(EARN.played, 'played');
+  if (won) earn(EARN.win, 'win'); else if (draw) earn(EARN.draw, 'draw');
+  $('endCanesN').textContent = `+${gotCanes.total}`;
+  $('endCanesWhy').textContent = Object.entries(gotCanes.why).map(([k, v]) => `${CANE_WHY[k] || k} ${v}`).join(' · ');
   setTimeout(() => show('end'), 2200); // see your team cheer first
   input.throwDown = 0; hideArc();
 }
@@ -1304,19 +1665,23 @@ function frame() {
       syncAvatars(dt);
       syncBalls();
       syncPowerUps(now);
+      blasterAuto();
+      setFpGear(me().ld?.gear || 'hands');
     }
     stepFx(dt);
+    if (flash > 0) { flash = Math.max(0, flash - dt * 2.5); hemi.intensity = baseHemi * (1 + flash * 3); } else if (hemi.intensity !== baseHemi) hemi.intensity = baseHemi;
     if (quality < 2 || Math.floor(now / 50) % 2) stepSnow(dt, now / 1000);
     if (!$('hud').hidden) watchSpeed(dt);
     if (!match || $('hud').hidden) { // a slow look around the arena behind the menus
       hand.visible = false; hideArc();
-      const onHome = !$('home').hidden;
+      const onHome = !$('home').hidden || !$('store').hidden;
       showcase.g.visible = onHome;
       if (onHome) {
         const wide = innerWidth / innerHeight;
-        const side = wide > 1.1 ? 1.05 : 0; // on a wide screen the character stands to the right of the menu
-        camera.position.set(SHOW.x - side, 1.35, SHOW.z + 3.7);
-        camera.lookAt(SHOW.x - side, 1.05, SHOW.z);
+        const side = wide > 1.1 ? (!$('store').hidden ? 1.75 : 1.05) : 0; // on a wide screen the character stands to the right of the menu (further right beside the store)
+        const dir = SHOW.dir || 1;
+        camera.position.set(SHOW.x - side * dir, 1.35, SHOW.z + 3.7 * dir);
+        camera.lookAt(SHOW.x - side * dir, 1.05, SHOW.z);
         if (showcase.ch) animateCharacter(showcase.ch, { speed: 0, air: false, slide: false, crouch: false, scoop: false, charge: 0, sinceThrow: 9, hit: 0, dead: false, hasBall: true, cheer: performance.now() < showcase.cheerUntil, sad: false, back: false }, dt);
       } else {
         const a = now / 9000;

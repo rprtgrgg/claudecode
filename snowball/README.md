@@ -35,7 +35,21 @@ Version 6 (Dec 22): power-ups come 2 at a time at random open places (every 9 s 
 The first player splatted in a match drops a random power-up where they fell, and so does anyone who had the most
 splats when they get splatted. The host decides the drops and tells everyone.
 
-## Credits
+Version 7 (Dec 22): candy canes, a store, character maker and 6 maps.
+- Candy canes (game currency, earn-only for now): splat 5, first splat of the game 10, splatting the top scorer 10,
+  power-up 2, finishing 10, winning 20 (tie 8). New players get 100. Kept in this browser's localStorage (`js/store.js`,
+  `wallet`), behind one small object so it can later move to player accounts on a server. `#buyCanes` in index.html is
+  the empty spot for a future "get more candy canes" button.
+- Store: gear (hands, slingshot, snowball blaster), snowball looks, splat effects, trails, hats, outfit colours, scarves,
+  capes. Gear has trade-offs (`GEAR` in rules.js): slingshot 14-27 m/s but 560 ms reload; blaster fixed 25 m/s,
+  230 ms reload, 75% damage. Looks travel with each player (`ld` in hello/room/start/p) and each snowball.
+- Maps (`MAPS` in world.js): Snow Fort Park, Frozen Lake, Pine Forest, Snow Village, Night Castle, Candy Cane Lane,
+  plus Random and "Play them all". The host picks; the start message carries the map to everyone.
+
+## Credits and licences
+- three.js (MIT), mqtt.js (MIT), Baloo 2 font (SIL Open Font License): all fine for a commercial game.
+- Sounds and all map pieces, hats, gear and effects are made in code for this game.
+- The free public relay servers (EMQX, HiveMQ) are meant for testing; a published game needs its own server.
 - Characters and animations: KayKit Adventurers by Kay Lousberg (kaylousberg.com), CC0 (free to use, no credit
   needed, given anyway). Trimmed for phones: weapons removed, one shared `models/moves.glb` for the animations.
 

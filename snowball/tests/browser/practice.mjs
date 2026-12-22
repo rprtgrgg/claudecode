@@ -70,7 +70,7 @@ check('the bots walk around and throw snowballs', s2.throws > 5, JSON.stringify(
 await p.screenshot({ path: '/home/user/chrome/shots/bots.png' });
 console.log('frames per second in this test browser (software 3D, no graphics chip):', frames0);
 // throw at a bot standing in front of me
-await p.evaluate(() => { const m = __game.match, me = m.me, b = [...m.players.values()].find((q) => q.bot && q.team !== me.team); window.__tid = b.pid; me.alive = true; me.hp = 100; me.x = 12; me.z = 6; b.x = 12; b.z = -2; b.alive = true; me.yaw = 0; me.pitch = 0; me.ammo = 5; me.safeUntil = m.now() + 4000; __game.botsFrozen = true; });
+await p.evaluate(() => { const m = __game.match, me = m.me, b = [...m.players.values()].find((q) => q.bot && q.team !== me.team); window.__tid = b.pid; me.alive = true; me.hp = 100; me.x = 12; me.z = 6; b.x = 12; b.z = -2; b.alive = true; me.yaw = 0; me.pitch = 0; me.ammo = 5; me.safeUntil = m.now() + 4000; __game.botsFrozen = true; m.nextPu = Infinity; m.pus.clear(); for (const q of m.players.values()) q.boost = {}; });
 await p.evaluate(() => { __game.bots.length = 0; const m = __game.match, b = m.players.get(window.__tid); b.hp = 100; b.respawnAt = 0; window.__freeze = setInterval(() => { b.x = 12; b.z = -2; b.y = 0; b.slide = false; b.crouch = false; b.alive = true; }, 5); });
 for (let i = 0; i < 5; i++) { // point the crosshair at the bot's chest
   await p.evaluate(() => { const c = __game.camera.position, me = __game.match.me; me.yaw = Math.atan2(-(12 - c.x), -(-2 - c.z)); me.pitch = Math.atan2(1.0 - c.y, Math.hypot(12 - c.x, -2 - c.z)); });

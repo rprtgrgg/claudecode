@@ -19,30 +19,97 @@ export function bodyShape(p) {
   return { headY, bodyTop: headY - BODY.headR * 0.9, feet };
 }
 
-// Obstacles: boxes (snow walls, forts) and round things (trees, snowmen). All block walking and snowballs.
-// box: { kind:'box', x, z, w (along x), d (along z), h, rot? (0 or 90 only, folded into w/d) }
-// round: { kind:'round', x, z, r, h, look:'tree'|'snowman'|'rock' }
-function layout() {
-  const o = [];
-  const wall = (x, z, w, d, h = 1.1, look = 'wall') => o.push({ kind: 'box', x, z, w, d, h, look });
-  const fort = (cx, cz, fx, fz) => {
-    // a U-shaped low fort facing the middle (fx, fz is the direction to the middle, +1/-1)
-    wall(cx + fx * 1.6, cz, 0.6, 3.6); // front wall facing the middle along x
-    wall(cx, cz + fz * 1.6, 3.6, 0.6); // front wall along z
-  };
-  // four corner forts where players start
+// Obstacles: boxes (snow walls, forts, houses) and round things (trees, snowmen, pillars). All block walking and snowballs.
+// box: { kind:'box', x, z, w (along x), d (along z), h, look }
+// round: { kind:'round', x, z, r, h, look }
+// Each map is a layout plus a look (sky, light, ground). Both teams start at the north and south edges, which stay clear.
+const wallOf = (o) => (x, z, w, d, h = 1.1, look = 'wall') => o.push({ kind: 'box', x, z, w, d, h, look });
+const roundOf = (o) => (x, z, r, h, look) => o.push({ kind: 'round', x, z, r, h, look });
+const mirror = (list) => list.flatMap(([x, z, ...rest]) => [[x, z, ...rest], [-x, -z, ...rest]]); // the same for both halves
+
+function parkLayout() {
+  const o = [], wall = wallOf(o), round = roundOf(o);
+  const fort = (cx, cz, fx, fz) => { wall(cx + fx * 1.6, cz, 0.6, 3.6); wall(cx, cz + fz * 1.6, 3.6, 0.6); };
   fort(-14, -14, 1, 1); fort(14, -14, -1, 1); fort(-14, 14, 1, -1); fort(14, 14, -1, -1);
-  // the middle: a ring of low walls with gaps
   wall(0, -3.2, 4, 0.6); wall(0, 3.2, 4, 0.6); wall(-3.2, 0, 0.6, 4); wall(3.2, 0, 0.6, 4);
-  // tall walls to hide behind fully
   wall(-8, 0, 0.7, 5, 2.1, 'tall'); wall(8, 0, 0.7, 5, 2.1, 'tall'); wall(0, -9, 5, 0.7, 2.1, 'tall'); wall(0, 9, 5, 0.7, 2.1, 'tall');
-  // trees and snowmen
-  const tree = (x, z) => o.push({ kind: 'round', x, z, r: 0.45, h: 6, look: 'tree' });
-  [[-17, -4], [-17, 5], [17, -5], [17, 4], [-5, -17], [6, -17], [-6, 17], [5, 17], [-10, -10], [10, 10], [-10, 10.5], [10.5, -10], [-18.2, -18.2], [18.2, 18.2]].forEach(([x, z]) => tree(x, z));
-  [[-6, -6], [6, 6], [6, -6.5], [-6.5, 6]].forEach(([x, z]) => o.push({ kind: 'round', x, z, r: 0.55, h: 1.75, look: 'snowman' }));
+  [[-17, -4], [-17, 5], [17, -5], [17, 4], [-5, -17], [6, -17], [-6, 17], [5, 17], [-10, -10], [10, 10], [-10, 10.5], [10.5, -10], [-18.2, -18.2], [18.2, 18.2]].forEach(([x, z]) => round(x, z, 0.45, 6, 'tree'));
+  [[-6, -6], [6, 6], [6, -6.5], [-6.5, 6]].forEach(([x, z]) => round(x, z, 0.55, 1.75, 'snowman'));
   return o;
 }
-export const OBSTACLES = layout();
+function lakeLayout() {
+  const o = [], wall = wallOf(o), round = roundOf(o);
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; round(+(Math.cos(a) * 8.5).toFixed(2), +(Math.sin(a) * 8.5).toFixed(2), 0.6, 2.6, 'pillar'); }
+  wall(-14, 0, 0.8, 8, 2.1, 'tall'); wall(14, 0, 0.8, 8, 2.1, 'tall');
+  mirror([[-5, -12.5, 4.5, 0.6], [7, -12, 3.5, 0.6], [-13, -8, 0.6, 3], [12.5, -6.5, 3, 0.6]]).forEach(([x, z, w, d]) => wall(x, z, w, d));
+  mirror([[-10.5, -4.5], [4, -14.5], [-17, -12]]).forEach(([x, z]) => round(x, z, 0.8, 1.3, 'rock'));
+  mirror([[-18, -6], [18, -14.5], [-12, -15.5]]).forEach(([x, z]) => round(x, z, 0.45, 6, 'tree'));
+  return o;
+}
+function forestLayout() {
+  const o = [], wall = wallOf(o), round = roundOf(o);
+  // pines in a loose grid, never in the very middle or on the start lines
+  const spots = [];
+  for (let gx = -16; gx <= 16; gx += 4) for (let gz = -12; gz <= 0; gz += 4) {
+    const x = gx + ((gx * 7 + gz * 3) % 5) * 0.35, z = gz + ((gx * 3 - gz * 5) % 4) * 0.4;
+    if (Math.hypot(x, z) < 3.5) continue;
+    spots.push([+x.toFixed(2), +z.toFixed(2)]);
+  }
+  mirror(spots).forEach(([x, z]) => { if (!o.some((q) => Math.hypot(q.x - x, q.z - z) < 1.5)) round(x, z, 0.45, 6, 'tree'); });
+  mirror([[-6, -6.2, 3, 0.6], [6.5, -10, 0.6, 3]]).forEach(([x, z, w, d]) => wall(x, z, w, d, 0.9, 'log'));
+  round(0, 0, 0.9, 1.4, 'rock');
+  return o;
+}
+function villageLayout() {
+  const o = [], wall = wallOf(o), round = roundOf(o);
+  mirror([[-10, -7, 5, 4], [10, -8, 4, 5], [-1, -11, 4.5, 3.5], [-17, -1.5, 4, 5]]).forEach(([x, z, w, d]) => wall(x, z, w, d, 3.2, 'house'));
+  round(0, 0, 0.8, 7, 'bigtree');
+  mirror([[-5, -3.5, 3, 0.5], [5.5, -4, 0.5, 3], [14, -13, 4, 0.5]]).forEach(([x, z, w, d]) => wall(x, z, w, d, 1.0, 'fence'));
+  mirror([[-6, -12.5], [15, -3]]).forEach(([x, z]) => round(x, z, 0.55, 1.75, 'snowman'));
+  return o;
+}
+function castleLayout() {
+  const o = [], wall = wallOf(o), round = roundOf(o);
+  // the keep in the middle: four walls with gaps to run through
+  mirror([[-3, -4, 3.2, 0.8], [4, -3, 0.8, 3.2]]).forEach(([x, z, w, d]) => wall(x, z, w, d, 2.2, 'castle'));
+  mirror([[-9, -9], [9, -9]]).forEach(([x, z]) => round(x, z, 1.3, 5, 'tower'));
+  mirror([[-9, -3.5, 0.8, 5], [9, -3.5, 0.8, 5], [-14.5, -9, 5, 0.8], [3.5, -12, 5, 0.8]]).forEach(([x, z, w, d]) => wall(x, z, w, d, 2.2, 'castle'));
+  mirror([[-15, -2, 3, 0.6], [15, -5.5, 0.6, 3], [-4, -9.5, 2.6, 0.6]]).forEach(([x, z, w, d]) => wall(x, z, w, d, 1.1, 'stone'));
+  return o;
+}
+function candyLayout() {
+  const o = [], wall = wallOf(o), round = roundOf(o);
+  for (let i = -3; i <= 3; i++) for (const z of [-6, 6]) if (i !== 0) round(i * 4.2, z, 0.3, 3, 'cane');
+  mirror([[-11, -11, 4, 0.7], [11, -11, 4, 0.7], [-2.5, -2.5, 3, 0.7], [-16, -4, 0.7, 4]]).forEach(([x, z, w, d]) => wall(x, z, w, d, 1.2, 'ginger'));
+  wall(0, 0, 0.7, 2.6, 2.2, 'ginger');
+  mirror([[-6.5, -12], [6.5, -14.5], [-15.5, -12.5], [15, -9], [0, -10]]).forEach(([x, z]) => round(x, z, 0.85, 1.2, 'gumdrop'));
+  return o;
+}
+// The maps. sky: top, middle, low colours; light: how bright; night: lamps glow and stars show.
+export const MAPS = [
+  { id: 'park', name: 'Snow Fort Park', text: 'Forts, ice walls and snowmen', build: parkLayout,
+    look: { sky: [0x5294e0, 0xb8d9f5, 0xdbebfa], fog: 0xc9e2f5, light: 1, sun: 0xfff3df, ground: 0xffffff } },
+  { id: 'lake', name: 'Frozen Lake', text: 'Open ice in the middle, pillars around it', build: lakeLayout,
+    look: { sky: [0x3f8fe8, 0xa9d8fb, 0xe3f3ff], fog: 0xd2ecff, light: 1.08, sun: 0xffffff, ground: 0xf3fbff, lake: true } },
+  { id: 'forest', name: 'Pine Forest', text: 'Lots of trees to hide behind', build: forestLayout,
+    look: { sky: [0x5d7f8f, 0xa9bdc2, 0xd3dfdc], fog: 0xbfcfcf, fogNear: 16, fogFar: 62, light: 0.85, sun: 0xf4f0e0, ground: 0xf4f8f4 } },
+  { id: 'village', name: 'Snow Village', text: 'Houses and a big tree at sunset', build: villageLayout,
+    look: { sky: [0x4b5fa8, 0xf2a37a, 0xffd9a8], fog: 0xf1c8a8, light: 0.85, sun: 0xffb36b, ground: 0xfff5ec } },
+  { id: 'castle', name: 'Night Castle', text: 'Stone walls and towers under the stars', build: castleLayout,
+    look: { sky: [0x050b24, 0x14244f, 0x2d3f72], fog: 0x1c2b52, fogNear: 22, fogFar: 80, light: 0.42, sun: 0x9fb8ff, ground: 0xdfe6ff, night: true } },
+  { id: 'candy', name: 'Candy Cane Lane', text: 'Candy canes, gingerbread and gumdrops', build: candyLayout,
+    look: { sky: [0xd56fb6, 0xffc2de, 0xffe8f2], fog: 0xffd7ea, light: 1, sun: 0xfff0f6, ground: 0xfff1f7 } },
+];
+export const mapById = (id) => MAPS.find((m) => m.id === id) || MAPS[0];
+export const OBSTACLES = parkLayout();
+export let MAP = MAPS[0];
+// Switch the arena to another map (every phone in a game does this with the same id).
+export function setMap(id) {
+  MAP = mapById(id);
+  OBSTACLES.length = 0;
+  OBSTACLES.push(...MAP.build());
+  return MAP;
+}
 
 // Two teams start on opposite sides: red at the north edge (-z), blue at the south edge (+z), five spots each.
 const SPOTS = [-11, -7.5, -2.5, 2.5, 8.5];
@@ -91,7 +158,8 @@ export function insideObstacle(x, y, z, m = 0) {
     if (y > ob.h + m || y < -m) continue;
     if (ob.kind === 'round') {
       // trees: the trunk is thin near the ground but the branches are wide; a snowman is round
-      const r = ob.look === 'tree' ? (y < 1 ? 0.25 : 0.25 + (1.25 * (ob.h - y)) / (ob.h - 1)) : ob.r;
+      const r = ob.look === 'tree' ? (y < 1 ? 0.25 : 0.25 + (1.25 * (ob.h - y)) / (ob.h - 1))
+        : ob.look === 'bigtree' ? (y < 1.2 ? 0.5 : 0.5 + (2.4 * (ob.h - y)) / (ob.h - 1.2)) : ob.r;
       if (Math.hypot(x - ob.x, z - ob.z) < r + m) return ob;
     } else if (Math.abs(x - ob.x) < ob.w / 2 + m && Math.abs(z - ob.z) < ob.d / 2 + m) return ob;
   }
