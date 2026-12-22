@@ -2,14 +2,14 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt } from './world.js?v=3';
-import { Match, SNOW, COLORS, TEAMS } from './rules.js?v=3';
-import { Bot } from './bots.js?v=3';
-import { buildCharacter, animate } from './character.js?v=3';
-import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion } from './characters.js?v=3';
-import { loopback, relay, tabs } from './net.js?v=3';
+import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt } from './world.js?v=4';
+import { Match, SNOW, COLORS, TEAMS } from './rules.js?v=4';
+import { Bot } from './bots.js?v=4';
+import { buildCharacter, animate } from './character.js?v=4';
+import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE } from './characters.js?v=4';
+import { loopback, relay, tabs } from './net.js?v=4';
 
-const VERSION = 3;
+const VERSION = 4;
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const debug = location.hash.includes('debug');
@@ -98,6 +98,7 @@ function resize() {
   camera.aspect = w / h;
   camera.fov = w > h ? 62 : 78;
   camera.updateProjectionMatrix();
+  OUTLINE.res.value.set(w, h); OUTLINE.px.value = 3;
   $('rotate').hidden = !(h > w && 'ontouchstart' in window && !$('hud').hidden);
 }
 window.addEventListener('resize', resize);
@@ -370,34 +371,52 @@ function stepSnow(dt, t) {
 }
 
 // ---------- players ----------
-function nameTag(text, color) {
+const ALLY = 0x2ee87e, ENEMY = 0xff2d46; // green outline = your team, red outline = the other team
+function nameTag(text, color, rel = '') {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const x = c.getContext('2d');
   x.font = '800 34px "Baloo 2", system-ui, sans-serif';
   const w = Math.min(240, x.measureText(text).width + 30);
-  x.fillStyle = 'rgba(16,40,64,.6)'; x.beginPath(); x.roundRect((256 - w) / 2, 8, w, 46, 20); x.fill();
+  x.fillStyle = rel === 'ally' ? 'rgba(18,140,75,.82)' : rel === 'enemy' ? 'rgba(200,24,48,.85)' : 'rgba(16,40,64,.6)';
+  x.beginPath(); x.roundRect((256 - w) / 2, 8, w, 46, 20); x.fill();
+  x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 3; x.stroke();
   x.fillStyle = '#' + color.toString(16).padStart(6, '0'); x.beginPath(); x.arc((256 - w) / 2 + 16, 31, 7, 0, 7); x.fill();
   x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 128 + 6, 32);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
-  s.scale.set(1.2, 0.3, 1);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true, sizeAttenuation: false }));
+  s.scale.set(0.26, 0.065, 1); // a fixed size on screen, so names stay readable far away
   s.renderOrder = 10;
   return s;
 }
 const avatars = new Map();
+const relOf = (p) => (!match || p.pid === match.pid ? '' : p.team === match.me.team ? 'ally' : 'enemy');
+let allyArrowTex = null;
+function allyArrow() {
+  if (allyArrowTex) return allyArrowTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#2ee87e'; x.strokeStyle = '#ffffff'; x.lineWidth = 5; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(10, 14); x.lineTo(54, 14); x.lineTo(32, 52); x.closePath(); x.stroke(); x.fill();
+  return (allyArrowTex = new THREE.CanvasTexture(c));
+}
 const ringGeo = new THREE.RingGeometry(0.42, 0.55, 28);
 function buildAvatar(p) {
   const rig = buildCharacter(p.color);
   const g = new THREE.Group();
   g.add(rig.root);
-  const tag = nameTag(p.name, p.color); tag.position.y = 2.05; g.add(tag);
+  const rel = relOf(p);
+  const tag = nameTag(p.name, p.color, rel); tag.position.y = 2.05; g.add(tag);
+  // a small arrow over teammates' heads that shows through walls, so you always know where your team is
+  const mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: allyArrow(), depthTest: false, transparent: true }));
+  mark.material.sizeAttenuation = false; mark.scale.set(0.035, 0.035, 1); mark.position.y = 2.45; mark.renderOrder = 11; g.add(mark);
   // a team-coloured ring on the snow under each player
-  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.75, depthWrite: false }));
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: rel === 'enemy' ? ENEMY : rel === 'ally' ? ALLY : p.color, transparent: true, opacity: 0.8, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring);
   scene.add(g);
-  const a = { g, rig, ring, tag, name: p.name, color: p.color, char: p.char, ch: null, shown: { x: p.x, z: p.z, y: p.y || 0, yaw: p.yaw }, speed: 0, back: false, throwAt: -1e9, hit: 0, dead: 0, stepAcc: 0, wasAir: false, wasSlide: false };
+  const a = { g, rig, ring, tag, mark, rel, name: p.name, color: p.color, char: p.char, ch: null, shown: { x: p.x, z: p.z, y: p.y || 0, yaw: p.yaw }, speed: 0, back: false, throwAt: -1e9, hit: 0, dead: 0, stepAcc: 0, wasAir: false, wasSlide: false };
   makeCharacter(p.char || 'knight', p.color).then((ch) => {
     if (avatars.get(p.pid) !== a) return;
     g.remove(rig.root); g.add(ch.holder); a.ch = ch;
+    if (a.rel) setOutline(ch, a.rel === 'ally' ? ALLY : ENEMY);
   }).catch((e) => console.warn('character did not load; keeping the simple one', e));
   return a;
 }
@@ -417,7 +436,8 @@ function syncAvatars(dt) {
   for (const p of match.players.values()) {
     const mine = p.pid === match.pid;
     let a = avatars.get(p.pid);
-    if (!a || a.name !== p.name || a.color !== p.color || a.char !== p.char) { if (a) scene.remove(a.g); a = buildAvatar(p); avatars.set(p.pid, a); }
+    if (!a || a.name !== p.name || a.color !== p.color || a.char !== p.char || a.rel !== relOf(p)) { if (a) scene.remove(a.g); a = buildAvatar(p); avatars.set(p.pid, a); }
+    a.mark.visible = a.rel === 'ally' && p.alive;
     const fresh = p.local || match.clock() - p.seen < 8000;
     a.g.visible = fresh && (!mine || view === 3) && (p.alive || a.dead < 2.5);
     a.tag.visible = !mine && p.alive;
@@ -655,11 +675,28 @@ const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch {
 const input = { mx: 0, mz: 0, look: { x: 0, y: 0 }, throwDown: 0, scoopDown: 0, duck: false, keys: new Set() };
 let stickId = null, stickO = { x: 0, y: 0 }, lookId = null, lookLast = null;
 const LOOK_SPEED = 0.0052;
+const MOUSE_SPEED = 0.45; // the mouse moves more pixels than a thumb, so it turns you a bit less per pixel
+// On a computer (a real mouse, no touch screen) the game uses mouse look and keys.
+let isPC = !('ontouchstart' in window) && !matchMedia('(pointer: coarse)').matches && !qs.has('touch');
+const locked = () => document.pointerLockElement === canvas;
+document.body.classList.toggle('pc', isPC);
+function setPC(on) { isPC = on; document.body.classList.toggle('pc', on); updateLockNote(); }
+function lockMouse() { if (isPC && canvas.requestPointerLock && !locked()) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch {} } }
+function updateLockNote() { $('lockNote').hidden = !(isPC && playingScreen() && !locked() && !qs.has('noLockNote')); }
+document.addEventListener('pointerlockchange', () => { if (!locked()) { input.throwDown && releaseThrow(); input.scoopDown = 0; } updateLockNote(); });
 function onDown(e) {
+  if (e.pointerType === 'touch' && isPC) setPC(false);
   if (!playingScreen()) return;
   const t = e.target;
   if (t.closest && t.closest('button')) return;
   audio();
+  if (e.pointerType === 'mouse' && isPC) {
+    // first click grabs the mouse; after that left button throws, right button makes snowballs
+    if (!locked()) { lockMouse(); if (canvas.requestPointerLock) return; }
+    if (e.button === 0) startThrow();
+    else if (e.button === 2) input.scoopDown = performance.now();
+    return;
+  }
   if (e.clientX < window.innerWidth * 0.42 && stickId === null && e.pointerType !== 'mouse') {
     stickId = e.pointerId; stickO = { x: e.clientX, y: e.clientY };
     const s = $('stick'); s.style.left = `${e.clientX}px`; s.style.top = `${e.clientY}px`; s.classList.add('on');
@@ -679,11 +716,17 @@ function onMove(e) {
   } else if (e.pointerId === lookId) {
     input.look.x += e.clientX - lookLast.x; input.look.y += e.clientY - lookLast.y;
     lookLast = { x: e.clientX, y: e.clientY };
-  } else if (document.pointerLockElement === canvas) {
-    input.look.x += e.movementX; input.look.y += e.movementY;
+  } else if (locked()) {
+    // some browsers send one huge jump right after the mouse is grabbed; skip it
+    if (Math.abs(e.movementX) < 250 && Math.abs(e.movementY) < 250) { input.look.x += e.movementX * MOUSE_SPEED; input.look.y += e.movementY * MOUSE_SPEED; }
   }
 }
 function onUp(e) {
+  if (e.pointerType === 'mouse' && isPC && locked()) {
+    if (e.button === 0 && input.throwDown) releaseThrow();
+    if (e.button === 2) input.scoopDown = 0;
+    return;
+  }
   if (e.pointerId === stickId) { stickId = null; input.mx = input.mz = 0; $('stick').classList.remove('on'); }
   if (e.pointerId === lookId) { lookId = null; if (e.pointerType === 'mouse' && input.throwDown) releaseThrow(); }
 }
@@ -726,9 +769,24 @@ tapButton('slideBtn', () => doSlide());
 tapButton('view', () => { view = view === 3 ? 1 : 3; localStorage.setItem('bsnow_view', String(view)); $('view').textContent = view === 3 ? '1st' : '3rd'; });
 holdButton('scoop', () => { input.scoopDown = performance.now(); }, () => { input.scoopDown = 0; });
 $('duck').addEventListener('pointerdown', (e) => { e.preventDefault(); input.duck = !input.duck; $('duck').classList.toggle('on', input.duck); });
+// Keys go by their place on the keyboard, so they work the same with Caps Lock or another layout.
+function keyName(e) {
+  const c = e.code || '';
+  if (c.startsWith('Key')) return c.slice(3).toLowerCase();
+  if (c.startsWith('Digit')) return c.slice(5);
+  if (c === 'Space') return ' ';
+  if (c.startsWith('Shift')) return 'shift';
+  if (c.startsWith('Arrow')) return c.toLowerCase();
+  return (e.key || '').toLowerCase();
+}
+const GAME_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'shift', 'q', 'e', 'r', 'f', 'c', 'v', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+function setDuck(on) { input.duck = on; $('duck').classList.toggle('on', on); }
 window.addEventListener('keydown', (e) => {
-  if (!playingScreen() || e.target.tagName === 'INPUT') return;
-  const k = e.key.toLowerCase();
+  if (e.target.tagName === 'INPUT') return;
+  if (!playingScreen()) { if (e.key === 'Enter' && !$('home').hidden) $('practice').click(); return; }
+  if (!isPC && !('ontouchstart' in window)) setPC(true);
+  const k = keyName(e);
+  if (GAME_KEYS.has(k)) e.preventDefault(); // Space would scroll the page
   if (input.keys.has(k)) return;
   input.keys.add(k);
   if (k === 'f') startThrow();
@@ -736,15 +794,16 @@ window.addEventListener('keydown', (e) => {
   if (k === 'shift' || k === 'q') doSlide();
   if (k === 'v') $('view').dispatchEvent(new PointerEvent('pointerdown'));
   if (k === 'r' || k === 'e') input.scoopDown = performance.now();
-  if (k === 'c' || k === 'control') { input.duck = !input.duck; $('duck').classList.toggle('on', input.duck); }
+  if (k === 'c') setDuck(!input.duck);
 });
 window.addEventListener('keyup', (e) => {
-  const k = e.key.toLowerCase();
+  const k = keyName(e);
   input.keys.delete(k);
-  if (k === 'f') releaseThrow();
-  if (k === 'r' || k === 'e') input.scoopDown = 0;
+  if (k === 'f' && input.throwDown) releaseThrow();
+  if (k === "r" || k === "e") input.scoopDown = 0;
 });
-canvas.addEventListener('dblclick', () => { if (playingScreen() && canvas.requestPointerLock) canvas.requestPointerLock(); });
+window.addEventListener('blur', () => { input.keys.clear(); input.scoopDown = 0; });
+$('lockNote').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); lockMouse(); if (!canvas.requestPointerLock) $('lockNote').hidden = true; });
 
 // ---------- throwing ----------
 let lastThrowAt = 0;
@@ -826,11 +885,11 @@ function showHitFrom(by) {
   const rx = W / 2 - 60, ry = H / 2 - 60, a = -ang - Math.PI / 2;
   const el = document.createElement('div'); el.className = 'hitfrom';
   el.style.left = `${W / 2 + Math.cos(a) * rx}px`; el.style.top = `${H / 2 + Math.sin(a) * ry}px`;
-  el.innerHTML = `<i style="--a:${deg}deg"></i>`;
+  el.innerHTML = `<i style="--a:${deg}deg"></i><b style="--a:${deg}deg"></b><em style="--a:${deg}deg"></em>`;
   $('hitDirs').appendChild(el);
-  setTimeout(() => el.remove(), 1200);
+  setTimeout(() => el.remove(), 2300);
 }
-let frost = 0;
+let frost = 0, dizzy = 0;
 let lastHud = '';
 function hud() {
   const m = match, p = me();
@@ -866,8 +925,11 @@ function hud() {
   // being splatted
   $('out').hidden = p.alive || m.state !== 'play';
   if (!p.alive) $('outIn').textContent = `Back in ${Math.max(1, Math.ceil(((p.respawnAt || m.now()) - m.now()) / 1000))}…`;
-  frost = Math.max(0, frost - 0.016 * 0.6);
-  $('frost').style.opacity = String(Math.min(0.95, frost + (p.hp <= 40 && p.alive ? 0.25 : 0)));
+  frost = Math.max(0, frost - 0.016 * 0.45);
+  // red around the edges when you're hit; it builds up and gets darker if hits keep coming
+  const hurt = Math.min(1, frost + (p.hp <= 40 && p.alive ? 0.3 : 0));
+  $('frost').style.opacity = String(hurt);
+  $('hurtDark').style.opacity = String(Math.max(0, frost - 0.45) * 1.6);
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -883,7 +945,12 @@ const pid = (() => { let p = sessionStorage.getItem('bsnow_pid'); if (!p) { p = 
 $('name').value = localStorage.getItem('bsnow_name') || '';
 const myName = () => ($('name').value.trim() || 'Test Player 1').slice(0, 16);
 
-function show(id) { for (const s of ['home', 'lobby', 'end']) $(s).hidden = s !== id; $('hud').hidden = id !== 'hud'; resize(); }
+function show(id) {
+  for (const s of ['home', 'lobby', 'end']) $(s).hidden = s !== id;
+  $('hud').hidden = id !== 'hud';
+  if (id !== 'hud' && locked()) document.exitPointerLock();
+  resize(); updateLockNote();
+}
 function homeError(t) { $('homeErr').hidden = !t; $('homeErr').textContent = t || ''; }
 
 async function begin(m, joinCode = '') {
@@ -939,14 +1006,14 @@ function renderLobby() {
   b.textContent = match.canStart() ? `Start (${team.length} players)` : 'Waiting for a friend…';
   if (!match.host) $('lobbyHint').textContent = match.synced ? 'You\u2019re in! Waiting for the game to start…' : 'Looking for that game…';
 }
-$('practice').onclick = () => begin('practice');
+$('practice').onclick = () => { begin('practice'); lockMouse(); };
 $('host').onclick = () => begin('host');
 $('join').onclick = () => {
   const c = $('code').value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
   if (c.length !== 4) { homeError('Type the 4-letter code from your friend\u2019s screen.'); return; }
   begin('join', c);
 };
-$('startMatch').onclick = () => { match.startMatch(); };
+$('startMatch').onclick = () => { match.startMatch(); lockMouse(); };
 $('switchTeam').onclick = () => { if (match) { match.switchTeam(); renderLobby(); } };
 $('howBtn').onclick = () => { $('how').hidden = false; };
 $('howClose').onclick = () => { $('how').hidden = true; };
@@ -1009,12 +1076,13 @@ function events(evs) {
       case 'thrown': { const a = avatars.get(e.pid); if (a) a.throwAt = performance.now(); const p = match.players.get(e.pid); if (p) { const d = Math.hypot(p.x - me().x, p.z - me().z); if (d < 18) sfx.throw(0.3); } break; }
       case 'splat': if (e.at) { splatFx(e.at); const d = Math.hypot(e.at.x - me().x, e.at.z - me().z); sfx.splat(Math.max(0.15, 1 - d / 25)); } break;
       case 'hit': {
-        if (e.at) hitFx(e.at, e.head, e.dmg, e.ko);
+        if (e.at) { if (e.me) splatFx(e.at, true); else hitFx(e.at, e.head, e.dmg, e.ko); }
         const victim = match.players.get(e.victim), by = match.players.get(e.by);
         const va = avatars.get(e.victim); if (va) { va.hit = 1; if (va.ch) stickSnow(va.ch, e.head); }
         if (e.me) {
           sfx.ouch(); buzz(e.head ? [120, 50, 120] : 90); shake = e.head ? 0.5 : 0.3;
-          frost = Math.min(1, frost + (e.head ? 0.7 : 0.4));
+          frost = Math.min(1, frost + (e.head ? 0.55 : 0.35));
+          dizzy = Math.min(1.4, dizzy + (e.head ? 0.9 : 0.5));
           if (e.head) { const f = $('faceSplat'); f.classList.add('on'); setTimeout(() => f.classList.remove('on'), 60); }
           showHitFrom(e.by);
           if (e.ko) { sfx.out(); myOutBy = by?.name || 'someone'; $('outBy').textContent = `${myOutBy} got you`; input.throwDown = 0; hideArc(); }
@@ -1027,7 +1095,7 @@ function events(evs) {
         } else if (e.ko && victim && by) banner('', `${by.name} splatted ${victim.name}`, 1200);
         break;
       }
-      case 'back': if (e.pid === match.pid) { banner('You\u2019re back!', 'Get them', 900); frost = 0; } break;
+      case 'back': if (e.pid === match.pid) { banner('You\u2019re back!', 'Get them', 900); frost = 0; dizzy = 0; } break;
       case 'end': finish(e); break;
     }
   }
@@ -1069,9 +1137,11 @@ function controlMe(dt, rawDt = dt) {
   const l = Math.hypot(mx, mz);
   if (l > 0.12 && !scooping && !p.slide) {
     if (l > 1) { mx /= l; mz /= l; }
-    const sp = (p.crouch ? SNOW.crouchWalk : SNOW.walk) * dt;
+    // walk by the real time passed (so a slow computer doesn't make you slow), in small steps so walls still stop you
+    const sp = (p.crouch ? SNOW.crouchWalk : SNOW.walk) * rawDt;
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
-    match.walk(match.pid, (fx * -mz + rx * mx) * sp, (fz * -mz + rz * mx) * sp);
+    const n = Math.max(1, Math.ceil(sp / 0.2));
+    for (let i = 0; i < n; i++) match.walk(match.pid, (fx * -mz + rx * mx) * sp / n, (fz * -mz + rz * mx) * sp / n);
     stepAcc += sp;
     if (stepAcc > 0.7) { stepAcc = 0; sfx.step(); }
   }
@@ -1114,8 +1184,16 @@ function frame() {
           camera.position.set(p.x + sx, py + (moving ? Math.sin(bob) * 0.03 : 0) + sy, p.z);
           camera.rotation.set(p.alive ? p.pitch : -0.5, p.yaw, p.alive ? 0 : 0.35);
         }
+        // dizzy wobble after a hit: the view tilts and sways for a moment
+        dizzy = Math.max(0, dizzy - dt * 0.55);
+        if (dizzy > 0 && p.alive) {
+          const w = Math.min(1, dizzy), t = now / 1000;
+          camera.rotation.z += Math.sin(t * 6.3) * 0.075 * w;
+          camera.rotation.y += Math.sin(t * 4.1) * 0.03 * w;
+          camera.rotation.x += Math.sin(t * 5.2 + 1) * 0.02 * w;
+        }
         // run faster, see wider
-        const fovT = (window.innerWidth > window.innerHeight ? 62 : 78) + (p.slide ? 8 : 0);
+        const fovT = (window.innerWidth > window.innerHeight ? 62 : 78) + (p.slide ? 8 : 0) + (dizzy > 0 ? Math.sin(now / 160) * 2.5 * Math.min(1, dizzy) : 0);
         camera.fov += (fovT - camera.fov) * Math.min(1, dt * 6); camera.updateProjectionMatrix();
         // hand: wind up while charging, punch forward right after a throw
         const c = charge(), since = (now - lastThrowAt) / 1000;

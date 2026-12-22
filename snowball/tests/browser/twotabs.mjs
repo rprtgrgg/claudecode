@@ -23,7 +23,8 @@ await B.click('#switchTeam'); await sleep(1500);
 check('switching back works', (await A.$eval('#blueList', (e) => e.textContent)).includes('Test Player 2'));
 check('the friend sees they are in', (await B.$eval('#lobbyHint', (e) => e.textContent)).includes('in!'));
 await A.click('#startMatch');
-await sleep(4200);
+await sleep(3500);
+await Promise.all([A, B].map((p) => p.waitForFunction(() => __game.match.state === 'play', { timeout: 15000 }).catch(() => {})));
 const st = await Promise.all([A, B].map((p) => p.evaluate(() => __game.match.state)));
 check('both phones start the fight together', st.every((s) => s === 'play'), st.join(','));
 // stand 9 m apart in the open; A turns to face B and aims so a quick tap lands on B's body

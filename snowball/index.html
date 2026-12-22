@@ -51,6 +51,8 @@
       <li><b>Throw:</b> hold THROW for a longer throw. While holding, slide your thumb on it to aim. Let go to throw.</li>
       <li><b>Make snowballs:</b> hold MAKE. You can carry 5.</li>
       <li><b>Jump, slide, duck:</b> dodge throws and hide behind snow walls.</li>
+      <li><b>On a computer:</b> click the game to aim with your mouse. WASD or arrows move, hold left click (or F) to throw, Space jumps, Shift slides, C ducks, hold E or right click to make snowballs, V changes the view, Esc frees the mouse.</li>
+      <li><b>Who is who:</b> your team has a green outline and a green arrow over their heads. The other team has a red outline.</li>
       <li><b>Score:</b> a hit takes 20 health, a head hit 35. At zero you're splatted. Most splats in 3 minutes wins.</li>
     </ul>
     <button id="howClose" class="big">Got it</button>
@@ -80,6 +82,7 @@
 <!-- In the game -->
 <section id="hud" hidden>
   <div id="frost"></div>
+  <div id="hurtDark"></div>
   <div id="faceSplat"></div>
   <div id="hitDirs"></div>
   <div id="cross"><i></i><i></i><i></i><i></i><b id="hitmark"></b></div>
@@ -94,13 +97,14 @@
   <div id="out" hidden><div><b>SPLAT!</b><p id="outBy"></p><p id="outIn"></p></div></div>
   <div id="stick"><i></i></div>
   <button id="leave" class="pill" aria-label="Leave the game">✕</button>
-  <button id="duck" class="act" aria-label="Duck">DUCK</button>
-  <button id="jump" class="act" aria-label="Jump"><span>JUMP</span></button>
-  <button id="slideBtn" class="act" aria-label="Slide"><span>SLIDE</span></button>
-  <button id="view" class="pill" aria-label="Change view">1st</button>
-  <button id="scoop" class="act" aria-label="Make snowballs"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" id="scoopRing"/></svg><span>MAKE</span></button>
-  <button id="throw" class="act big1" aria-label="Throw"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" id="powerRing"/></svg><span>THROW</span></button>
-  <p id="help">Left side: move · Right side: look · Hold THROW and slide your thumb to aim</p>
+  <div id="lockNote" hidden><b>Click to aim with your mouse</b><span>Esc lets the mouse go again</span></div>
+  <button id="duck" class="act" data-key="C" aria-label="Duck">DUCK</button>
+  <button id="jump" class="act" data-key="Space" aria-label="Jump"><span>JUMP</span></button>
+  <button id="slideBtn" class="act" data-key="Shift" aria-label="Slide"><span>SLIDE</span></button>
+  <button id="view" class="pill" data-key="V" aria-label="Change view">1st</button>
+  <button id="scoop" class="act" data-key="E" aria-label="Make snowballs"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" id="scoopRing"/></svg><span>MAKE</span></button>
+  <button id="throw" class="act big1" data-key="Click" aria-label="Throw"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" id="powerRing"/></svg><span>THROW</span></button>
+  <p id="help"><span class="touchOnly">Left side: move · Right side: look · Hold THROW and slide your thumb to aim</span><span class="pcOnly"><b>WASD</b> move · <b>Mouse</b> aim · <b>Hold left click</b> throw · <b>Space</b> jump · <b>Shift</b> slide · <b>C</b> duck · <b>E</b> or <b>right click</b> make snowballs · <b>V</b> view · <b>Esc</b> free the mouse</span></p>
 </section>
 
 <section id="end" class="screen" hidden>

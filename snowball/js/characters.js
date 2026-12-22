@@ -146,3 +146,35 @@ export function stickSnow(ch, head) {
     ch.stuck.push(m);
   }
 }
+
+// ---------- a coloured outline around a character (green = your team, red = the other team) ----------
+// Drawn as a slightly bigger copy turned inside out, pushed out a fixed number of pixels, so it stays visible far away.
+export const OUTLINE = { res: { value: new THREE.Vector2(1280, 720) }, px: { value: 3.2 } };
+function outlineMaterial(color) {
+  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide, fog: false });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uRes = OUTLINE.res; sh.uniforms.uPx = OUTLINE.px;
+    sh.vertexShader = 'uniform vec2 uRes; uniform float uPx;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      #ifdef USE_SKINNING
+      vec4 cn = projectionMatrix * vec4(normalMatrix * objectNormal, 0.0); // the real outward normal (BackSide flips transformedNormal)
+      if (length(cn.xy) > 0.0001) gl_Position.xy += normalize(cn.xy) * uPx * gl_Position.w * 2.0 / uRes;
+      #endif`);
+  };
+  return m;
+}
+export function setOutline(ch, color) {
+  if (!ch.outlineMat) {
+    ch.outlineMat = outlineMaterial(color);
+    const meshes = [];
+    ch.model.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+    for (const o of meshes) {
+      const out = new THREE.SkinnedMesh(o.geometry, ch.outlineMat);
+      out.bind(o.skeleton, o.bindMatrix);
+      out.position.copy(o.position); out.quaternion.copy(o.quaternion); out.scale.copy(o.scale);
+      out.frustumCulled = false; out.castShadow = false; out.receiveShadow = false;
+      out.renderOrder = -0.5;
+      o.parent.add(out);
+    }
+  }
+  ch.outlineMat.color.set(color);
+}

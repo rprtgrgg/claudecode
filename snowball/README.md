@@ -9,8 +9,9 @@ Controls: left side of the screen moves, right side looks around. Hold THROW to 
 same thumb on THROW (or drag the right side with the other thumb) to aim. The throw lands where the crosshair points
 if it can reach. JUMP jumps (balls at your feet miss), SLIDE dashes low and fast in the stick's direction.
 The view button switches between behind-your-player (default) and through-your-eyes.
-On a computer: WASD to move, drag to look (double-click to lock the mouse), click or F to throw, Space to jump,
-Shift or Q to slide, R to make snowballs, C to duck, V to change view.
+On a computer: click the game once and the mouse aims (Esc frees it). WASD or arrows move, hold left click or F to
+throw, Space jumps, Shift or Q slides, C ducks, hold E, R or right click to make snowballs, V changes the view.
+The buttons show their keys, and the key list is at the bottom of the screen.
 
 Version 2 (Dec 22): over-the-shoulder 3D view, animated players (`js/character.js`: walk, run, crouch, scoop,
 jump, slide, wind-up and throw, flinch, fall), footprints and snow spray, aim while holding THROW, JUMP and SLIDE.
@@ -19,6 +20,10 @@ Version 3 (Dec 22): menu page with a character picker (5 characters), 5 v 5 team
 bigger hit effects (snow burst, puff ring, damage numbers, stars on head hits, snow stuck on players), a nicer arena
 (sky, snow texture, cabins, a lit tree, string lights, lamps). `js/character.js` is now the stand-in while the
 models load, and the fallback if they fail.
+
+Version 4 (Dec 22): computer controls (mouse aim with a grabbed pointer, keys for every button, key labels),
+your team in green (outline, ring, name tag, arrow over their heads) and the other team in red, a red arrow on the
+side a hit came from, red screen edges that darken as hits keep coming, and a short dizzy wobble.
 
 ## Credits
 - Characters and animations: KayKit Adventurers by Kay Lousberg (kaylousberg.com), CC0 (free to use, no credit

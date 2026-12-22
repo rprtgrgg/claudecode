@@ -166,3 +166,25 @@ ol.plist{counter-reset:n}
 #board li.t0 i{background:#e8424f!important}
 #board li.t1 i{background:#2f7de1!important}
 #endList{max-height:38vh;overflow-y:auto}
+
+/* computer controls */
+.pcOnly{display:none}
+body.pc .pcOnly{display:inline}
+body.pc .touchOnly{display:none}
+body.pc #help{font-size:12px;opacity:.95;text-shadow:0 1px 2px rgba(0,40,80,.35)}
+body.pc #help b{font-weight:800}
+body.pc [data-key]::after{content:attr(data-key);position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);background:#16324f;color:#fff;font-size:10px;font-weight:800;line-height:1;padding:3px 6px;border-radius:6px;white-space:nowrap;pointer-events:none}
+body.pc #view::after{bottom:auto;top:-8px}
+#lockNote{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);background:rgba(18,45,75,.82);color:#fff;padding:14px 22px;border-radius:16px;text-align:center;cursor:pointer;z-index:6;box-shadow:0 6px 24px rgba(0,30,60,.3)}
+#lockNote b{display:block;font-size:20px}
+#lockNote span{display:block;font-size:13px;opacity:.85;margin-top:4px}
+
+/* red edge when hit, darker if hits keep coming */
+#frost{background:radial-gradient(ellipse at center,rgba(160,0,10,0) 38%,rgba(185,10,20,.42) 66%,rgba(140,0,10,.85) 88%,rgba(90,0,5,.97) 100%);transition:opacity .15s}
+#hurtDark{position:absolute;inset:0;opacity:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(60,0,0,.05) 20%,rgba(70,0,0,.55) 70%,rgba(30,0,0,.9) 100%);transition:opacity .2s}
+/* where the hit came from: a red wedge on that edge plus an arrow pointing at the thrower */
+.hitfrom{width:150px;height:150px;margin:-75px 0 0 -75px;animation:hitfade 2.2s ease-out forwards}
+.hitfrom i{border-width:12px}
+.hitfrom b{position:absolute;left:50%;top:50%;width:0;height:0;margin:-34px 0 0 -18px;border-left:18px solid transparent;border-right:18px solid transparent;border-bottom:34px solid rgba(255,40,55,.95);transform-origin:18px 34px;transform:rotate(var(--a)) translateY(-26px);filter:drop-shadow(0 0 6px rgba(255,0,20,.9))}
+.hitfrom em{position:absolute;inset:-20px;border-radius:50%;background:radial-gradient(circle,rgba(255,30,40,.55),rgba(255,30,40,0) 70%)}
+body.pc .act{margin-bottom:14px}
