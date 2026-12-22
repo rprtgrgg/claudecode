@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { move, clearLine, flyBall, aimAt, OBSTACLES, SPAWNS, insideObstacle, BODY, yawTo, lookDir } from '../js/world.js';
+import { move, clearLine, flyBall, aimAt, OBSTACLES, SPAWNS, insideObstacle, BODY, yawTo, lookDir, bodyShape } from '../js/world.js';
 import { Match, SNOW } from '../js/rules.js';
 import { Bot } from '../js/bots.js';
 
@@ -174,7 +174,7 @@ test('practice: three bots move, throw, and can splat you; you can splat them', 
   const evs = [];
   const start = m.players.get('bot1').x;
   // I stand still in the open in the middle
-  for (let i = 0; i < 2000; i++) {
+  for (let i = 0; i < 3400; i++) { // nearly a whole 3-minute match
     clock.t += 50;
     if (m.state === 'play') { m.me.x = 0; m.me.z = 0; }
     bots.forEach((b) => b.update(m, 0.05));
@@ -214,4 +214,40 @@ test('on a slow connection, a "it landed" message from the thrower can\u2019t ca
   run(clock, 500, 50, all);
   assert.equal(g.me.hp, SNOW.hp - SNOW.body, 'the guest still counts the hit');
   assert.equal(host.players.get('b').hp, SNOW.hp - SNOW.body);
+});
+
+test('jumping lifts you about a metre and lands you again; a ball at your feet misses while you are up', () => {
+  const { clock, host, all } = room(9_000_000);
+  run(clock, 1500, 50, all); host.startMatch(); run(clock, SNOW.countdownMs + 200, 50, all);
+  const me = host.me;
+  assert.ok(host.jump('a'));
+  assert.equal(host.jump('a'), false, 'no double jump');
+  let top = 0;
+  for (let i = 0; i < 60; i++) { host.stepBody('a', 1 / 60); top = Math.max(top, me.y); }
+  assert.ok(top > 0.8 && top < 1.3, `top ${top}`);
+  assert.equal(me.y, 0, 'landed');
+  // a ball skimming the snow passes under a jumping player
+  const jumper = { pid: 'j', x: 0, z: 13, y: 0.9, alive: true };
+  const low = flyBall({ o: { x: 0, y: 0.35, z: 16 }, v: { x: 0, y: 0.6, z: -12 }, owner: 'x' }, 0, 1, [jumper]);
+  assert.notEqual(low?.what === 'player' && !low.head, true, 'went under');
+  assert.equal(flyBall({ o: { x: 0, y: 0.35, z: 16 }, v: { x: 0, y: 0.6, z: -12 }, owner: 'x' }, 0, 1, [{ ...jumper, y: 0 }])?.what, 'player', 'would have hit on the ground');
+});
+
+test('sliding moves you fast and low for a moment, then you have to wait a bit', () => {
+  const { clock, host, all } = room(10_000_000);
+  run(clock, 1500, 50, all); host.startMatch(); run(clock, SNOW.countdownMs + 200, 50, all);
+  const me = host.me; me.x = 12; me.z = 4;
+  assert.ok(host.slide('a', 0, -1));
+  assert.ok(me.slide);
+  const z0 = me.z;
+  for (let i = 0; i < 30; i++) { clock.t += 1000 / 60; host.stepBody('a', 1 / 60); }
+  assert.ok(z0 - me.z > 2.5, `slid ${z0 - me.z} m`);
+  for (let i = 0; i < 12; i++) { clock.t += 1000 / 60; host.stepBody('a', 1 / 60); }
+  assert.equal(me.slide, false, 'slide ends');
+  assert.equal(host.slide('a', 0, -1), false, 'must wait before sliding again');
+  clock.t += SNOW.slideEvery + 50;
+  assert.ok(host.slide('a', 0, 1));
+  // sliding makes you a small target
+  const sl = { pid: 's', x: 0, z: 0, slide: true, alive: true };
+  assert.ok(bodyShape(sl).headY < 0.7);
 });

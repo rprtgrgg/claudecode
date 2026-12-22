@@ -2,9 +2,9 @@
 // crouch to make snowballs when they run out, and throw with a little bit of miss so they're beatable.
 
 import { SNOW } from './rules.js';
-import { yawTo, clearLine, aimAt, BODY, bodyShape, BALL } from './world.js';
+import { yawTo, clearLine, aimAt, BODY, bodyShape, BALL, ballAt } from './world.js';
 
-export const BOT_LEVEL = { aimError: 0.07, thinkMs: [1100, 1900], reactMs: 600 };
+export const BOT_LEVEL = { aimError: 0.07, thinkMs: [1100, 1900], reactMs: 600, dodge: 0.3 };
 
 export class Bot {
   constructor(pid, rand = Math.random) {
@@ -16,11 +16,31 @@ export class Bot {
     this.scoopUntil = 0;
     this.seenAt = new Map(); // when I first saw each player (reaction time)
     this.last = new Map(); // last positions, to lead moving targets
+    this.dodged = new Set();
+  }
+
+  // Sometimes jump or slide out of the way of a snowball coming at me.
+  dodge(match, me, now) {
+    for (const b of match.balls.values()) {
+      if (b.done || b.owner === this.pid || this.dodged.has(b.id)) continue;
+      const t = (now - b.t0) / 1000, p = ballAt(b.o, b.v, t);
+      const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz);
+      if (d > 7 || d < 1.5 || dx * b.v.x + dz * b.v.z <= 0) continue;
+      this.dodged.add(b.id);
+      if (this.rand() > BOT_LEVEL.dodge) continue;
+      if (this.rand() < 0.5) match.jump(this.pid);
+      else { const s = this.rand() < 0.5 ? -1 : 1; match.slide(this.pid, -b.v.z * s, b.v.x * s); }
+      return;
+    }
+    if (this.dodged.size > 200) this.dodged.clear();
   }
 
   update(match, dt, now = match.now()) {
     const me = match.players.get(this.pid);
+    if (me) match.stepBody(this.pid, dt);
     if (!me || !me.alive || match.state !== 'play') { if (me) me.crouch = false; return; }
+    if (!me.slide && !(me.y > 0)) this.dodge(match, me, now);
+    if (me.slide) return;
     // out of snowballs: crouch and make one
     if (me.ammo <= 0 || this.scoopUntil) {
       me.crouch = true;

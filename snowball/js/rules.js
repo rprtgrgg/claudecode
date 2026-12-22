@@ -21,6 +21,8 @@ export const SNOW = {
   countdownMs: 3000,
   maxPlayers: 4,
   walk: 4.2, crouchWalk: 1.8, // m/s
+  jumpSpeed: 5.4, gravity: 15, // a jump about 1 m high
+  slideMs: 650, slideSpeed: 9, slideEvery: 1100, // a quick low dash
 };
 export const COLORS = [0xe8424f, 0x2f7de1, 0x2fb36a, 0xf2a31b];
 
@@ -68,7 +70,7 @@ export class Match {
     const i = this.players.size;
     const sp = SPAWNS[i % SPAWNS.length];
     const p = { pid, name: name || 'Player', color: COLORS[i % COLORS.length], slot: i, bot, local, hp: SNOW.hp, kos: 0, outs: 0, alive: true, respawnAt: 0, safeUntil: 0,
-      x: sp.x, z: sp.z, yaw: sp.yaw, pitch: 0, crouch: false, seen: this.clock(), ammo: SNOW.maxBalls };
+      x: sp.x, z: sp.z, y: 0, vy: 0, yaw: sp.yaw, pitch: 0, crouch: false, slide: false, seen: this.clock(), ammo: SNOW.maxBalls };
     this.players.set(pid, p);
     if (pid !== this.pid) this.events.push({ type: 'player', pid });
     return p;
@@ -130,7 +132,7 @@ export class Match {
       case 'p': { // where a player is
         const p = this.players.get(m.from);
         if (!p || p.local) break;
-        Object.assign(p, { x: m.x, z: m.z, yaw: m.yaw, pitch: m.pitch, crouch: !!m.c, alive: m.a !== 0, hp: m.hp ?? p.hp });
+        Object.assign(p, { x: m.x, z: m.z, y: m.y || 0, yaw: m.yaw, pitch: m.pitch, crouch: !!m.c, slide: !!m.s, alive: m.a !== 0, hp: m.hp ?? p.hp });
         if (typeof m.ammo === 'number') p.ammo = m.ammo;
         break;
       }
@@ -159,7 +161,7 @@ export class Match {
       }
       case 'back': { // came back after a splat
         const p = this.players.get(m.pid || m.from);
-        if (p) { p.alive = true; p.hp = SNOW.hp; p.x = m.x; p.z = m.z; p.yaw = m.yaw; p.safeUntil = m.safeUntil; }
+        if (p) { p.alive = true; p.hp = SNOW.hp; p.x = m.x; p.z = m.z; p.yaw = m.yaw; p.safeUntil = m.safeUntil; p.y = 0; p.vy = 0; p.slide = false; }
         this.events.push({ type: 'back', pid: p?.pid });
         break;
       }
@@ -205,6 +207,55 @@ export class Match {
     if (!p || !p.alive || !(this.state === 'play' || this.state === 'countdown')) return;
     const r = move(p.x, p.z, dx, dz, BODY.radius);
     p.x = r.x; p.z = r.z;
+  }
+
+  // Jump (only from the ground).
+  jump(pid) {
+    const p = this.players.get(pid);
+    if (!p || !p.alive || this.state !== 'play' || (p.y || 0) > 0 || p.vy > 0 || p.slideUntil > this.now()) return false;
+    p.vy = SNOW.jumpSpeed;
+    p.y = 0.001;
+    return true;
+  }
+
+  // Slide along the snow in direction (dx, dz) (any length); low and fast for a moment.
+  slide(pid, dx, dz) {
+    const p = this.players.get(pid), t = this.now();
+    if (!p || !p.alive || this.state !== 'play' || (p.y || 0) > 0.01 || t < (p.nextSlide || 0)) return false;
+    const l = Math.hypot(dx, dz);
+    if (l < 1e-6) { dx = -Math.sin(p.yaw); dz = -Math.cos(p.yaw); } else { dx /= l; dz /= l; }
+    p.slideDir = { x: dx, z: dz };
+    p.slideUntil = t + SNOW.slideMs;
+    p.slideT = 0;
+    p.nextSlide = t + SNOW.slideMs + SNOW.slideEvery;
+    p.slide = true;
+    return true;
+  }
+
+  // Falling after a jump, and the slide's push. Call every frame for my own players.
+  stepBody(pid, dt) {
+    // small steps, so a slow phone jumps and slides just as far
+    for (let left = Math.min(dt, 0.3); left > 1e-6; left -= 1 / 30) this.stepBodyOnce(pid, Math.min(left, 1 / 30));
+  }
+  stepBodyOnce(pid, dt) {
+    const p = this.players.get(pid);
+    if (!p) return;
+    if ((p.y || 0) > 0 || p.vy > 0) {
+      p.vy = (p.vy || 0) - SNOW.gravity * dt;
+      p.y = Math.max(0, (p.y || 0) + p.vy * dt);
+      if (p.y === 0) { p.vy = 0; p.landed = this.now(); }
+    }
+    if (p.slide) {
+      p.slideT = (p.slideT || 0) + dt * 1000;
+      const left = 1 - p.slideT / SNOW.slideMs;
+      if (left <= 0 || !p.alive) p.slide = false;
+      else {
+        const sp = SNOW.slideSpeed * (0.35 + 0.65 * left) * dt;
+        const before = { x: p.x, z: p.z };
+        this.walk(pid, p.slideDir.x * sp, p.slideDir.z * sp);
+        if (Math.hypot(p.x - before.x, p.z - before.z) < sp * 0.3) p.slide = false; // ran into a wall
+      }
+    }
   }
 
   // Throw from a local player. o: start point, v: velocity (m/s). Returns { thrown, why }.
@@ -292,7 +343,7 @@ export class Match {
     if (!this.practice && this.synced && this.clock() - this.lastSent > 80) {
       this.lastSent = this.clock();
       const me = this.me;
-      this.send({ type: 'p', x: +me.x.toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), pitch: +me.pitch.toFixed(3), c: me.crouch ? 1 : 0, a: me.alive ? 1 : 0, hp: me.hp, ammo: me.ammo });
+      this.send({ type: 'p', x: +me.x.toFixed(2), z: +me.z.toFixed(2), y: +(me.y || 0).toFixed(2), yaw: +me.yaw.toFixed(3), pitch: +me.pitch.toFixed(3), c: me.crouch ? 1 : 0, s: me.slide ? 1 : 0, a: me.alive ? 1 : 0, hp: me.hp, ammo: me.ammo });
     }
     const ev = this.events;
     this.events = [];

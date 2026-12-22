@@ -1,8 +1,8 @@
 // Two phones in one game (through the browser's own tab channel instead of the internet relay).
 import { launch, open, sleep, check, results } from './lib.mjs';
 const b = await launch();
-const A = await open(b, '?tabs&lowgfx#debug');
-const B = await open(b, '?tabs&lowgfx#debug');
+const A = await open(b, '?tabs&lowgfx&view=1#debug');
+const B = await open(b, '?tabs&lowgfx&view=1#debug');
 await A.$eval('#name', (e) => (e.value = 'Test Player 1'));
 await A.click('#host');
 await A.waitForFunction(() => !document.getElementById('lobby').hidden);
@@ -25,18 +25,10 @@ await B.evaluate(() => { const m = __game.match.me; m.x = 12; m.z = -6; });
 await sleep(400);
 await A.evaluate(() => { const m = __game.match.me; m.x = 12; m.z = 3; m.yaw = 0; });
 await sleep(400);
-const aim = await A.evaluate(async () => {
-  const { flyBall, lookDir, BODY } = await import('./js/world.js?v=1');
-  const m = __game.match, me = m.me, b = [...m.players.values()].find((p) => p.pid !== m.pid);
-  for (let pitch = -0.3; pitch < 0.6; pitch += 0.01) {
-    me.pitch = pitch;
-    const d = lookDir(me.yaw, pitch + 0.09), sp = 11;
-    const right = { x: Math.cos(me.yaw), z: -Math.sin(me.yaw) }, d0 = lookDir(me.yaw, pitch);
-    const o = { x: me.x + d0.x * 0.35 + right.x * 0.22, y: BODY.eye - 0.12 + d0.y * 0.35, z: me.z + d0.z * 0.35 + right.z * 0.22 };
-    const h = flyBall({ o, v: { x: d.x * sp, y: d.y * sp, z: d.z * sp }, owner: m.pid }, 0, 3, [b]);
-    if (h && h.what === 'player' && !h.head) return { pitch, bx: b.x, bz: b.z };
-  }
-  return null;
+const aim = await A.evaluate(() => { // point the crosshair at the friend's chest
+  const m = __game.match, me = m.me, f = [...m.players.values()].find((p) => p.pid !== m.pid);
+  me.yaw = Math.atan2(-(f.x - me.x), -(f.z - me.z)); me.pitch = Math.atan2(1.0 - 1.5, Math.hypot(f.x - me.x, f.z - me.z));
+  return { yaw: me.yaw, pitch: me.pitch };
 });
 check('there is an aim that hits the friend', !!aim, JSON.stringify(aim));
 const box = await A.$eval('#throw', (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });

@@ -5,8 +5,15 @@ or practice against 3 bots. Throw snowballs (hold THROW for a longer throw), duc
 make more snowballs (you carry up to 5). A body hit takes 20 health, a head hit 35. At 0 you're splatted and come
 back at a corner 3 seconds later. After 3 minutes, most splats wins.
 
-Controls: left side of the screen moves, right side looks around. On a computer: WASD to move, drag to look
-(double-click to lock the mouse), click or Space to throw, R to make snowballs, C to duck.
+Controls: left side of the screen moves, right side looks around. Hold THROW to charge; while holding, slide the
+same thumb on THROW (or drag the right side with the other thumb) to aim. The throw lands where the crosshair points
+if it can reach. JUMP jumps (balls at your feet miss), SLIDE dashes low and fast in the stick's direction.
+The view button switches between behind-your-player (default) and through-your-eyes.
+On a computer: WASD to move, drag to look (double-click to lock the mouse), click or F to throw, Space to jump,
+Shift or Q to slide, R to make snowballs, C to duck, V to change view.
+
+Version 2 (Dec 22): over-the-shoulder 3D view, animated players (`js/character.js`: walk, run, crouch, scoop,
+jump, slide, wind-up and throw, flinch, fall), footprints and snow spray, aim while holding THROW, JUMP and SLIDE.
 
 ## Files
 - `js/world.js` arena layout, walking into walls, snowball flight and hits (plain math, tested in Node)

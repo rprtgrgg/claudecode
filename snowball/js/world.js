@@ -11,11 +11,12 @@ export const BODY = {
 };
 export const BALL = { r: 0.11, gravity: 9.8 };
 
-// head centre and body top for a standing or crouching player
+// head centre, body top and feet height for a player standing, crouching, sliding or in the air
 export function bodyShape(p) {
-  const c = p.crouch ? 1 : 0;
-  const headY = c ? 0.9 : 1.42;
-  return { headY, bodyTop: headY - BODY.headR * 0.9 };
+  const low = p.slide ? 0.5 : p.crouch ? 0.9 : 1.42;
+  const feet = p.y || 0;
+  const headY = feet + low;
+  return { headY, bodyTop: headY - BODY.headR * 0.9, feet };
 }
 
 // Obstacles: boxes (snow walls, forts) and round things (trees, snowmen). All block walking and snowballs.
@@ -121,7 +122,7 @@ export function flyBall(ball, t0, t1, players = []) {
       const s = bodyShape(pl);
       const hd = Math.hypot(p.x - pl.x, p.y - s.headY, p.z - pl.z);
       if (hd < BODY.headR + BALL.r) return { what: 'player', pid: pl.pid, head: true, at: p, t: tn };
-      if (p.y < s.bodyTop + BALL.r && p.y > -BALL.r && Math.hypot(p.x - pl.x, p.z - pl.z) < BODY.hitRadius + BALL.r) return { what: 'player', pid: pl.pid, head: false, at: p, t: tn };
+      if (p.y < s.bodyTop + BALL.r && p.y > s.feet - BALL.r && Math.hypot(p.x - pl.x, p.z - pl.z) < BODY.hitRadius + BALL.r) return { what: 'player', pid: pl.pid, head: false, at: p, t: tn };
     }
     if (p.y <= BALL.r * 0.5) return { what: 'ground', at: { ...p, y: 0.02 }, t: tn };
     if (insideObstacle(p.x, p.y, p.z, BALL.r * 0.6)) return { what: 'wall', at: p, t: tn };

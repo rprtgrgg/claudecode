@@ -2,12 +2,13 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move } from './world.js?v=1';
-import { Match, SNOW, COLORS } from './rules.js?v=1';
-import { Bot } from './bots.js?v=1';
-import { loopback, relay, tabs } from './net.js?v=1';
+import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt } from './world.js?v=2';
+import { Match, SNOW, COLORS } from './rules.js?v=2';
+import { Bot } from './bots.js?v=2';
+import { buildCharacter, animate } from './character.js?v=2';
+import { loopback, relay, tabs } from './net.js?v=2';
 
-const VERSION = 1;
+const VERSION = 2;
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const debug = location.hash.includes('debug');
@@ -276,66 +277,81 @@ function nameTag(text, color) {
   return s;
 }
 const avatars = new Map();
-const cheek = mat.cheek;
 function buildAvatar(p) {
-  const coat = new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.75 });
-  const dark = new THREE.MeshStandardMaterial({ color: new THREE.Color(p.color).multiplyScalar(0.55), roughness: 0.8 });
-  const g = new THREE.Group(), body = new THREE.Group();
-  g.add(body);
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.34, 6, 14), coat); torso.position.y = 0.82; body.add(shadowy(torso));
-  for (const s of [-1, 1]) { const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.35, 4, 8), dark); leg.position.set(s * 0.14, 0.32, 0); leg.name = s < 0 ? 'legL' : 'legR'; body.add(shadowy(leg)); }
-  const head = new THREE.Group(); head.position.y = 1.42; body.add(head);
-  head.add(shadowy(new THREE.Mesh(new THREE.SphereGeometry(BODY.headR, 18, 14), mat.skin)));
-  const hat = new THREE.Mesh(new THREE.SphereGeometry(BODY.headR * 1.05, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.4), coat); hat.position.y = 0.03; head.add(hat);
-  const brim = new THREE.Mesh(new THREE.TorusGeometry(BODY.headR * 0.93, 0.035, 8, 20), mat.wall); brim.rotation.x = Math.PI / 2; brim.position.y = 0.1; head.add(brim);
-  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), mat.wall); pom.position.y = BODY.headR + 0.06; head.add(pom);
-  for (const x of [-0.075, 0.075]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), mat.coal); e.position.set(x, 0.0, -BODY.headR + 0.025); head.add(e); }
-  for (const x of [-0.12, 0.12]) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), cheek); c.scale.set(1, 0.6, 0.4); c.position.set(x, -0.06, -BODY.headR + 0.04); head.add(c); }
-  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 6, 12, Math.PI), mat.coal); smile.rotation.z = Math.PI; smile.position.set(0, -0.06, -BODY.headR + 0.012); head.add(smile);
-  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.06, 8, 16), mat.wall); scarf.rotation.x = Math.PI / 2; scarf.position.y = 1.22; body.add(scarf);
-  const arms = [];
-  for (const s of [-1, 1]) {
-    const pivot = new THREE.Group(); pivot.position.set(s * 0.36, 1.2, 0);
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.38, 4, 8), coat); arm.position.y = -0.24; pivot.add(shadowy(arm));
-    const mit = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), dark); mit.position.y = -0.5; pivot.add(mit);
-    body.add(pivot); arms.push(pivot);
-  }
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(BALL.r, 12, 10), mat.ball); ball.position.y = -0.6; arms[1].add(ball);
+  const rig = buildCharacter(p.color);
+  const g = new THREE.Group();
+  g.add(rig.root);
   const tag = nameTag(p.name, p.color); tag.position.y = 2.05; g.add(tag);
   scene.add(g);
-  return { g, body, head, arms, legs: [body.getObjectByName('legL'), body.getObjectByName('legR')], ball, tag, name: p.name, shown: { x: p.x, z: p.z, yaw: p.yaw }, throwT: 0, fall: 0, walk: 0 };
+  return { g, rig, tag, name: p.name, color: p.color, shown: { x: p.x, z: p.z, y: p.y || 0, yaw: p.yaw }, speed: 0, throwAt: -1e9, hit: 0, dead: 0, stepAcc: 0, wasAir: false, wasSlide: false };
+}
+// what each avatar is doing, for its animation
+function avatarState(p, a, dt, mine) {
+  return {
+    speed: a.speed, air: (p.y || 0) > 0.03, vy: p.vy || 0, slide: !!p.slide, crouch: !!p.crouch,
+    scoop: mine ? !!input.scoopDown && p.ammo < SNOW.maxBalls : false,
+    charge: mine && input.throwDown ? Math.max(0.05, charge()) : 0,
+    sinceThrow: (performance.now() - a.throwAt) / 1000, hit: a.hit, dead: a.dead, t: performance.now() / 1000,
+    hasBall: (p.ammo ?? 1) > 0,
+  };
 }
 function syncAvatars(dt) {
   for (const p of match.players.values()) {
-    if (p.pid === match.pid) continue;
+    const mine = p.pid === match.pid;
     let a = avatars.get(p.pid);
-    if (!a || a.name !== p.name) { if (a) scene.remove(a.g); a = buildAvatar(p); avatars.set(p.pid, a); }
+    if (!a || a.name !== p.name || a.color !== p.color) { if (a) scene.remove(a.g); a = buildAvatar(p); avatars.set(p.pid, a); }
     const fresh = p.local || match.clock() - p.seen < 8000;
-    a.g.visible = fresh && (p.alive || a.fall < 1.2);
-    // glide toward the latest position
+    a.g.visible = fresh && (!mine || view === 3) && (p.alive || a.dead < 2.5);
+    a.tag.visible = !mine && p.alive;
+    // glide toward the latest position (my own and bots' are exact)
     const k = p.local ? 1 : Math.min(1, dt * 12);
-    const moved = Math.hypot(p.x - a.shown.x, p.z - a.shown.z);
-    a.shown.x += (p.x - a.shown.x) * k; a.shown.z += (p.z - a.shown.z) * k;
-    let dy = p.yaw - a.shown.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.shown.yaw += dy * k;
-    a.g.position.set(a.shown.x, 0, a.shown.z);
+    const px = a.shown.x, pz = a.shown.z;
+    a.shown.x += (p.x - a.shown.x) * k; a.shown.z += (p.z - a.shown.z) * k; a.shown.y += ((p.y || 0) - a.shown.y) * (p.local ? 1 : Math.min(1, dt * 15));
+    let dy = p.yaw - a.shown.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.shown.yaw += dy * (p.local ? 1 : Math.min(1, dt * 12));
+    const sp = dt > 0 ? Math.hypot(a.shown.x - px, a.shown.z - pz) / dt : 0;
+    a.speed += (Math.min(9, sp) - a.speed) * Math.min(1, dt * 10);
+    a.g.position.set(a.shown.x, a.shown.y, a.shown.z);
     a.g.rotation.y = a.shown.yaw;
-    a.walk += Math.min(moved, 0.3) * 6;
-    a.legs.forEach((l, i) => (l.rotation.x = Math.sin(a.walk + i * Math.PI) * 0.5 * Math.min(1, moved * 20)));
-    // crouch, throw swing, fall over when splatted
-    const cy = p.crouch ? 0.62 : 1;
-    a.body.scale.y += (cy - a.body.scale.y) * Math.min(1, dt * 12);
-    a.throwT = Math.max(0, a.throwT - dt * 3.5);
-    a.arms[1].rotation.x = a.throwT > 0 ? -Math.PI * 0.9 * Math.sin(a.throwT * Math.PI) : -0.15;
-    a.arms[0].rotation.x = -0.1;
-    a.ball.visible = (p.ammo ?? 1) > 0 && a.throwT < 0.6;
-    if (!p.alive) a.fall = Math.min(1.6, a.fall + dt * 3); else a.fall = 0;
-    a.body.rotation.x = -Math.min(1, a.fall) * 1.45;
-    a.tag.visible = p.alive;
-    a.tag.position.y = p.crouch ? 1.45 : 2.05;
+    a.hit = Math.max(0, a.hit - dt * 3);
+    a.dead = p.alive ? 0 : a.dead + dt * 1.6;
+    animate(a.rig, avatarState(p, a, dt, mine), dt);
+    a.tag.position.y = (p.slide ? 1.0 : p.crouch ? 1.5 : 2.08) + a.shown.y;
     // blink while safe after coming back
-    a.body.visible = !(p.alive && match.now() < (p.safeUntil || 0) && Math.floor(performance.now() / 120) % 2);
+    a.rig.root.visible = !(p.alive && match.now() < (p.safeUntil || 0) && Math.floor(performance.now() / 120) % 2);
+    // snow kicked up by feet
+    const air = (p.y || 0) > 0.03;
+    if (a.g.visible) {
+      if (a.wasAir && !air) { kickSnow(a.shown.x, a.shown.z, 10, 1.4); if (mine) sfx.land(); }
+      if (p.slide) { a.stepAcc += dt; if (a.stepAcc > 0.03) { a.stepAcc = 0; kickSnow(a.shown.x - Math.sin(a.shown.yaw) * 0.3, a.shown.z - Math.cos(a.shown.yaw) * 0.3, 2, 1.1); } }
+      else if (!air && a.speed > 1.5) { a.stepAcc += a.speed * dt; if (a.stepAcc > 0.8) { a.stepAcc = 0; kickSnow(a.shown.x, a.shown.z, 2, 0.5); footprint(a.shown.x, a.shown.z, a.shown.yaw); } }
+    }
+    if (!a.wasSlide && p.slide && mine) sfx.slide();
+    a.wasAir = air; a.wasSlide = !!p.slide;
   }
   for (const [pid, a] of avatars) if (!match.players.has(pid)) { scene.remove(a.g); avatars.delete(pid); }
+}
+// footprints that fade
+const printGeo = new THREE.CircleGeometry(0.07, 8);
+const printMat = new THREE.MeshBasicMaterial({ color: 0xc9d9e8, transparent: true, opacity: 0.55, depthWrite: false });
+let printSide = 1;
+function footprint(x, z, yaw) {
+  printSide = -printSide;
+  const m = new THREE.Mesh(printGeo, printMat.clone());
+  m.rotation.x = -Math.PI / 2; m.scale.set(0.8, 1.5, 1);
+  m.position.set(x + Math.cos(yaw) * 0.1 * printSide, 0.012, z - Math.sin(yaw) * 0.1 * printSide);
+  m.rotation.z = yaw;
+  scene.add(m);
+  puffs.push({ m, mark: true, age: 0, life: 7, own: true });
+}
+function kickSnow(x, z, n, power) {
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(puffGeo, mat.ball);
+    m.position.set(x + (Math.random() - 0.5) * 0.3, 0.05, z + (Math.random() - 0.5) * 0.3);
+    const a = Math.random() * Math.PI * 2, sp = (0.4 + Math.random()) * power;
+    puffs.push({ m, v: new THREE.Vector3(Math.cos(a) * sp, (0.8 + Math.random()) * power * 1.5, Math.sin(a) * sp), age: 0, life: 0.45 + Math.random() * 0.3 });
+    m.scale.setScalar(0.5 + Math.random() * 0.9);
+    scene.add(m);
+  }
 }
 
 // ---------- my hands ----------
@@ -378,8 +394,8 @@ function stepFx(dt) {
     const f = puffs[i];
     f.age += dt;
     if (!f.mark) { f.v.y -= 9 * dt; f.m.position.addScaledVector(f.v, dt); f.m.scale.multiplyScalar(1 - dt * 1.2); }
-    else f.m.material.opacity = Math.max(0, 0.9 * (1 - f.age / f.life));
-    if (f.age > f.life) { scene.remove(f.m); if (f.mark) { f.m.geometry.dispose(); f.m.material.dispose(); } puffs.splice(i, 1); }
+    else f.m.material.opacity = Math.max(0, (f.own ? 0.55 : 0.9) * (1 - f.age / f.life));
+    if (f.age > f.life) { scene.remove(f.m); if (f.mark) { if (!f.own) f.m.geometry.dispose(); f.m.material.dispose(); } puffs.splice(i, 1); }
   }
 }
 function syncBalls() {
@@ -394,7 +410,7 @@ function syncBalls() {
   for (const [id, m] of ballMeshes) if (!match.balls.has(id)) { scene.remove(m); ballMeshes.delete(id); }
 }
 // the dotted path my throw will take while I hold THROW
-const arcDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.035, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }), 40);
+const arcDots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.06, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }), 40);
 arcDots.frustumCulled = false;
 scene.add(arcDots);
 const arcLand = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.3, 20), new THREE.MeshBasicMaterial({ color: 0xff5a64, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
@@ -459,6 +475,9 @@ const sfx = {
   step: () => burst({ dur: 0.06, f0: 1500, f1: 700, q: 1.5, type: 'bandpass', vol: 0.07 }),
   beep: (hi) => tone({ f: hi ? 1046 : 660, dur: hi ? 0.35 : 0.12, type: 'square', vol: 0.08 }),
   empty: () => tone({ f: 220, f1: 180, dur: 0.08, type: 'square', vol: 0.06 }),
+  jump: () => { burst({ dur: 0.18, f0: 500, f1: 1500, type: 'bandpass', q: 1, vol: 0.22 }); tone({ f: 330, f1: 520, dur: 0.14, type: 'sine', vol: 0.06 }); },
+  land: () => { burst({ dur: 0.12, f0: 900, f1: 200, vol: 0.35 }); burst({ dur: 0.06, f0: 300, f1: 90, vol: 0.3 }); },
+  slide: () => burst({ dur: 0.6, f0: 2200, f1: 600, type: 'bandpass', q: 0.8, vol: 0.28 }),
   win: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone({ f, dur: 0.22, type: 'triangle', vol: 0.18, at: i * 0.12 })),
   lose: () => [392, 349, 311, 262].forEach((f, i) => tone({ f, dur: 0.3, type: 'triangle', vol: 0.16, at: i * 0.18 })),
 };
@@ -513,7 +532,30 @@ function holdButton(id, down, up) {
   const end = (e) => { if (!pressed.delete(e.pointerId)) return; if (pressed.size === 0) up(); };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('lostpointercapture', end);
 }
-holdButton('throw', () => startThrow(), () => releaseThrow());
+// THROW: hold to charge, drag your thumb on it to aim, let go to throw
+{
+  const el = $('throw');
+  let id = null, lastX = 0, lastY = 0;
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); audio();
+    if (id !== null) return;
+    id = e.pointerId; lastX = e.clientX; lastY = e.clientY;
+    try { el.setPointerCapture(id); } catch {}
+    startThrow();
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    input.look.x += (e.clientX - lastX) * THROW_AIM; input.look.y += (e.clientY - lastY) * THROW_AIM;
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  const end = (e) => { if (e.pointerId !== id) return; id = null; releaseThrow(); };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('lostpointercapture', end);
+}
+const THROW_AIM = 1.15;
+const tapButton = (bid, f) => $(bid).addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); audio(); f(); });
+tapButton('jump', () => doJump());
+tapButton('slideBtn', () => doSlide());
+tapButton('view', () => { view = view === 3 ? 1 : 3; localStorage.setItem('bsnow_view', String(view)); $('view').textContent = view === 3 ? '1st' : '3rd'; });
 holdButton('scoop', () => { input.scoopDown = performance.now(); }, () => { input.scoopDown = 0; });
 $('duck').addEventListener('pointerdown', (e) => { e.preventDefault(); input.duck = !input.duck; $('duck').classList.toggle('on', input.duck); });
 window.addEventListener('keydown', (e) => {
@@ -521,14 +563,17 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (input.keys.has(k)) return;
   input.keys.add(k);
-  if (k === ' ' || k === 'f') startThrow();
+  if (k === 'f') startThrow();
+  if (k === ' ') doJump();
+  if (k === 'shift' || k === 'q') doSlide();
+  if (k === 'v') $('view').dispatchEvent(new PointerEvent('pointerdown'));
   if (k === 'r' || k === 'e') input.scoopDown = performance.now();
   if (k === 'c' || k === 'control') { input.duck = !input.duck; $('duck').classList.toggle('on', input.duck); }
 });
 window.addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
   input.keys.delete(k);
-  if (k === ' ' || k === 'f') releaseThrow();
+  if (k === 'f') releaseThrow();
   if (k === 'r' || k === 'e') input.scoopDown = 0;
 });
 canvas.addEventListener('dblclick', () => { if (playingScreen() && canvas.requestPointerLock) canvas.requestPointerLock(); });
@@ -542,13 +587,32 @@ function startThrow() {
 }
 // a quick tap is the short throw; holding longer throws farther
 function charge() { return input.throwDown ? Math.min(1, Math.max(0, performance.now() - input.throwDown - 150) / (SNOW.chargeMs - 150)) : 0; }
+// Where the crosshair points: the first wall, snow or player along the line from the camera (up to 40 m).
+function aimPoint() {
+  const p = me(), d = lookDir(p.yaw, p.pitch), c = camera.position;
+  const others = [...match.players.values()].filter((q) => q.pid !== match.pid && q.alive);
+  for (let t = 0.5; t <= 40; t += 0.25) {
+    const x = c.x + d.x * t, y = c.y + d.y * t, z = c.z + d.z * t;
+    if (y <= 0.05 || insideObstacle(x, y, z)) return { x, y: Math.max(0.05, y), z };
+    for (const q of others) {
+      const sh = bodyShape(q);
+      if (y > sh.feet && y < sh.headY + BODY.headR && Math.hypot(x - q.x, z - q.z) < BODY.hitRadius) return { x, y, z };
+    }
+  }
+  return { x: c.x + d.x * 40, y: c.y + d.y * 40, z: c.z + d.z * 40 };
+}
+// The throw goes where the crosshair points, if it can reach; holding longer throws harder (flatter and farther).
 function throwVelocity(c) {
   const speed = SNOW.minSpeed + (SNOW.maxSpeed - SNOW.minSpeed) * c;
-  const d = lookDir(me().yaw, me().pitch + 0.09); // throw a little above the crosshair, so a quick throw lands near it
+  const o = throwOrigin(), t = aimPoint();
+  const v = aimAt(o, t, speed);
+  if (v) return v;
+  // too far for this throw: throw at the angle that goes farthest, toward the crosshair
+  const yaw = Math.atan2(-(t.x - o.x), -(t.z - o.z)), d = lookDir(yaw, 0.68);
   return { x: d.x * speed, y: d.y * speed, z: d.z * speed };
 }
 function throwOrigin() {
-  const p = me(), eye = p.crouch ? BODY.crouchEye : BODY.eye;
+  const p = me(), eye = (p.slide ? 0.75 : p.crouch ? BODY.crouchEye : BODY.eye) + (p.y || 0);
   const d = lookDir(p.yaw, p.pitch), right = { x: Math.cos(p.yaw), z: -Math.sin(p.yaw) };
   return { x: p.x + d.x * 0.35 + right.x * 0.22, y: eye - 0.12 + d.y * 0.35, z: p.z + d.z * 0.35 + right.z * 0.22 };
 }
@@ -558,9 +622,19 @@ function releaseThrow() {
   input.throwDown = 0;
   hideArc();
   const r = match.throwBall(match.pid, throwOrigin(), throwVelocity(c));
-  if (r.thrown) { sfx.throw(c); buzz(12); lastThrowAt = performance.now(); }
+  if (r.thrown) { sfx.throw(c); buzz(12); lastThrowAt = performance.now(); const a = avatars.get(match.pid); if (a) a.throwAt = performance.now(); }
   else if (r.why === 'empty') { sfx.empty(); flashEmpty(); }
   else if (r.why === 'cooldown') { input.throwDown = performance.now() - SNOW.chargeMs * c; setTimeout(() => input.throwDown && releaseThrow(), SNOW.throwMs); }
+}
+function doJump() { if (match && match.jump(match.pid)) { sfx.jump(); buzz(10); } }
+function doSlide() {
+  if (!match) return;
+  const p = me();
+  let mx = input.mx, mz = input.mz;
+  if (input.keys.has('w')) mz -= 1; if (input.keys.has('s')) mz += 1; if (input.keys.has('a')) mx -= 1; if (input.keys.has('d')) mx += 1;
+  if (Math.hypot(mx, mz) < 0.2) { mx = 0; mz = -1; } // no stick: slide forward
+  const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+  if (match.slide(match.pid, fx * -mz + rx * mx, fz * -mz + rz * mx)) buzz(15);
 }
 function flashEmpty() { banner('Out of snowballs', 'Hold MAKE to make more', 1200); }
 
@@ -628,6 +702,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // ---------- the game ----------
 let match = null, bots = [], transport = null, mode = 'practice', code = '';
+let view = Number(qs.get('view') || localStorage.getItem('bsnow_view') || 3); // 3 = see your own player, 1 = through your eyes
+let shake = 0;
 const me = () => match.me;
 const playingScreen = () => match && !$('hud').hidden;
 const pid = (() => { let p = sessionStorage.getItem('bsnow_pid'); if (!p) { p = Math.random().toString(36).slice(2, 8); sessionStorage.setItem('bsnow_pid', p); } return p; })();
@@ -694,6 +770,7 @@ $('home2').onclick = () => { if (transport) transport.close(); match = null; sho
 function enterGame() {
   show('hud');
   myCoat.color.setHex(me().color);
+  $('view').textContent = view === 3 ? '1st' : '3rd';
   input.duck = false; $('duck').classList.remove('on');
   hideArc();
   frost = 0;
@@ -707,13 +784,14 @@ function events(evs) {
       case 'full': show('home'); homeError('That game already has 4 players. Ask for a new code, or start your own.'); break;
       case 'countdown': enterGame(); banner('3', '', 400); break;
       case 'fight': banner('Snowball fight!', match.practice ? 'Splat the bots' : 'Splat your friends', 1500); sfx.beep(true); break;
-      case 'thrown': { const a = avatars.get(e.pid); if (a) a.throwT = 1; const p = match.players.get(e.pid); if (p) { const d = Math.hypot(p.x - me().x, p.z - me().z); if (d < 18) sfx.throw(0.3); } break; }
+      case 'thrown': { const a = avatars.get(e.pid); if (a) a.throwAt = performance.now(); const p = match.players.get(e.pid); if (p) { const d = Math.hypot(p.x - me().x, p.z - me().z); if (d < 18) sfx.throw(0.3); } break; }
       case 'splat': if (e.at) { splatFx(e.at); const d = Math.hypot(e.at.x - me().x, e.at.z - me().z); sfx.splat(Math.max(0.15, 1 - d / 25)); } break;
       case 'hit': {
         if (e.at) splatFx(e.at, true);
         const victim = match.players.get(e.victim), by = match.players.get(e.by);
+        const va = avatars.get(e.victim); if (va) va.hit = 1;
         if (e.me) {
-          sfx.ouch(); buzz(e.head ? [120, 50, 120] : 90);
+          sfx.ouch(); buzz(e.head ? [120, 50, 120] : 90); shake = e.head ? 0.5 : 0.3;
           frost = Math.min(1, frost + (e.head ? 0.7 : 0.4));
           if (e.head) { const f = $('faceSplat'); f.classList.add('on'); setTimeout(() => f.classList.remove('on'), 60); }
           showHitFrom(e.by);
@@ -744,12 +822,13 @@ function finish(e) {
   input.throwDown = 0; hideArc();
 }
 
-function controlMe(dt) {
+function controlMe(dt, rawDt = dt) {
   const p = me();
   // look
   p.yaw -= input.look.x * LOOK_SPEED;
   p.pitch = Math.max(-1.2, Math.min(1.25, p.pitch - input.look.y * LOOK_SPEED));
   input.look.x = input.look.y = 0;
+  match.stepBody(match.pid, rawDt);
   if (!p.alive || match.state !== 'play') { p.crouch = false; return; }
   // make snowballs while holding MAKE (you crouch while you do it)
   const scooping = !!input.scoopDown && p.ammo < SNOW.maxBalls;
@@ -765,7 +844,7 @@ function controlMe(dt) {
   if (input.keys.has('a') || input.keys.has('arrowleft')) mx -= 1;
   if (input.keys.has('d') || input.keys.has('arrowright')) mx += 1;
   const l = Math.hypot(mx, mz);
-  if (l > 0.12 && !scooping) {
+  if (l > 0.12 && !scooping && !p.slide) {
     if (l > 1) { mx /= l; mz /= l; }
     const sp = (p.crouch ? SNOW.crouchWalk : SNOW.walk) * dt;
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
@@ -775,31 +854,53 @@ function controlMe(dt) {
   }
 }
 
-let eyeY = BODY.eye, last = performance.now(), bob = 0;
+let eyeY = BODY.eye, last = performance.now(), bob = 0, camDist = 3.0;
 function frame() {
   requestAnimationFrame(frame);
-  const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000);
+  const now = performance.now(), rawDt = Math.min(0.3, (now - last) / 1000), dt = Math.min(0.05, rawDt);
   last = now;
   try {
     if (match) {
-      if (!$('hud').hidden) controlMe(dt);
-      if (match.practice) bots.forEach((b) => b.update(match, dt));
+      if (!$('hud').hidden) controlMe(dt, rawDt);
+      if (match.practice) bots.forEach((b) => b.update(match, rawDt));
       events(match.update());
       if (!$('lobby').hidden) renderLobby();
       if (!$('hud').hidden) {
         const p = me();
-        eyeY += ((p.crouch ? BODY.crouchEye : BODY.eye) - eyeY) * Math.min(1, dt * 12);
-        const moving = Math.hypot(input.mx, input.mz) > 0.12 || ['w', 'a', 's', 'd'].some((k) => input.keys.has(k));
+        eyeY += ((p.slide ? 0.75 : p.crouch ? BODY.crouchEye : BODY.eye) - eyeY) * Math.min(1, dt * 12);
+        const moving = !p.slide && (Math.hypot(input.mx, input.mz) > 0.12 || ['w', 'a', 's', 'd'].some((k) => input.keys.has(k)));
         bob += moving ? dt * 9 : 0;
-        camera.position.set(p.x, eyeY + (moving ? Math.sin(bob) * 0.03 : 0), p.z);
-        camera.rotation.set(p.alive ? p.pitch : -0.5, p.yaw, p.alive ? 0 : 0.35);
+        shake = Math.max(0, shake - dt * 1.6);
+        const sx = (Math.random() - 0.5) * shake * 0.12, sy = (Math.random() - 0.5) * shake * 0.12;
+        const py = eyeY + (p.y || 0);
+        if (view === 3) {
+          // over the shoulder: behind and a little to the right, pulled in if a wall is in the way
+          const pitch = p.alive ? p.pitch : -0.35;
+          const d = lookDir(p.yaw, pitch), right = { x: Math.cos(p.yaw), z: -Math.sin(p.yaw) };
+          const pivot = { x: p.x + right.x * 0.75, y: py + 0.3, z: p.z + right.z * 0.75 };
+          let dist = p.alive ? 3.0 : 4;
+          for (let tries = 0; tries < 12 && dist > 0.6; tries++) {
+            const cx = pivot.x - d.x * dist, cy = pivot.y - d.y * dist, cz = pivot.z - d.z * dist;
+            if (!insideObstacle(cx, cy, cz, 0.2) && cy > 0.25) break;
+            dist -= 0.25;
+          }
+          camDist += (dist - camDist) * Math.min(1, dt * (dist < camDist ? 20 : 4));
+          camera.position.set(pivot.x - d.x * camDist + sx, Math.max(0.3, pivot.y - d.y * camDist) + sy, pivot.z - d.z * camDist);
+          camera.rotation.set(pitch, p.yaw, 0);
+        } else {
+          camera.position.set(p.x + sx, py + (moving ? Math.sin(bob) * 0.03 : 0) + sy, p.z);
+          camera.rotation.set(p.alive ? p.pitch : -0.5, p.yaw, p.alive ? 0 : 0.35);
+        }
+        // run faster, see wider
+        const fovT = (window.innerWidth > window.innerHeight ? 62 : 78) + (p.slide ? 8 : 0);
+        camera.fov += (fovT - camera.fov) * Math.min(1, dt * 6); camera.updateProjectionMatrix();
         // hand: wind up while charging, punch forward right after a throw
         const c = charge(), since = (now - lastThrowAt) / 1000;
         const fling = since < 0.25 ? Math.sin((since / 0.25) * Math.PI) : 0;
         hand.position.set(handRest.x - c * 0.05, handRest.y + c * 0.08 + (input.scoopDown ? -0.25 : 0), handRest.z + c * 0.18 - fling * 0.25);
         hand.rotation.set(c * 0.5 - fling * 0.6, 0, -c * 0.2);
         myBall.visible = p.ammo > 0 && since > 0.18;
-        hand.visible = p.alive;
+        hand.visible = p.alive && view === 1;
         if (input.throwDown && p.alive) showArc(throwOrigin(), throwVelocity(c)); else hideArc();
         hud();
       }
@@ -823,4 +924,4 @@ applyQuality();
 requestAnimationFrame(frame);
 
 // for the automated tests
-window.__game = { get match() { return match; }, get quality() { return quality; }, get bots() { return bots; }, input, begin, releaseThrow, startThrow, VERSION, errors, renderer, camera };
+window.__game = { get match() { return match; }, get quality() { return quality; }, get bots() { return bots; }, avatars, input, begin, releaseThrow, startThrow, VERSION, errors, renderer, camera };
