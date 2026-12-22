@@ -309,7 +309,7 @@ test('power-ups appear on the field for everyone, and the one who walks over it 
   const { clock, host, g, all } = playing(5_000_000);
   host.nextPu = host.now();
   run(clock, 300, 50, all);
-  assert.ok(host.pus.size >= 1, 'the host put one out');
+  assert.equal(host.pus.size, 2, 'the host put out 2 at once');
   const u = [...host.pus.values()][0];
   assert.ok(g.pus.has(u.id), 'the friend sees it too');
   g.me.x = u.x; g.me.z = u.z + 0.5; // the friend walks onto it
@@ -319,7 +319,7 @@ test('power-ups appear on the field for everyone, and the one who walks over it 
   assert.ok(ev[0].some((e) => e.type === 'power' && e.pid === 'b'), 'the host saw who got it');
   if (POWERUPS[u.kind].ms) assert.ok(host.boosted(host.players.get('b'), u.kind) && g.boosted(g.me, u.kind), 'both phones know the boost');
 });
-test('power-ups keep coming, at most 4 at a time', () => {
+test('power-ups keep coming, 2 at a time at random places, at most 6 on the field', () => {
   const { clock, host, all } = playing(5_500_000);
   host.nextPu = host.now();
   host.me.x = -19; host.me.z = 19; // out of the way, so nobody walks over one
@@ -377,4 +377,38 @@ test('bots walk over to a power-up close by and take it', () => {
   let got = false;
   for (let i = 0; i < 60 && !got; i++) { clock.t += 50; bot.update(m, 0.05); got = m.update().some((e) => e.type === 'power' && e.pid === 'bot1'); }
   assert.ok(got, 'the bot took it');
+});
+
+test('the first player splatted in a match drops a power-up where they fell, for everyone', () => {
+  const { clock, host, g, all } = playing(9_000_000);
+  g.me.hp = 20; host.players.get('b').hp = 20;
+  assert.ok(throwAt(host, 'a', 'b').thrown);
+  const ev = run(clock, 2000, 20, all);
+  assert.ok(!g.me.alive);
+  assert.equal(host.pus.size, 1, 'a power-up dropped');
+  const u = [...host.pus.values()][0];
+  assert.ok(Math.hypot(u.x - 12, u.z + 14) < 2, `where the friend fell (${u.x}, ${u.z})`);
+  assert.ok(g.pus.has(u.id), 'the friend sees it too');
+  assert.ok(ev[1].some((e) => e.type === 'pu' && e.why === 'first'));
+});
+test('splatting the top scorer drops a power-up; splatting anyone else after the first does not', () => {
+  const { clock, host, g, all } = playing(9_500_000);
+  host.firstBlood = true; g.firstBlood = true; // the first splat already happened
+  // the friend is not the top scorer: no drop
+  g.me.hp = 20; host.players.get('b').hp = 20;
+  host.me.kos = 2; g.players.get('a').kos = 2;
+  assert.ok(throwAt(host, 'a', 'b').thrown);
+  run(clock, 2000, 20, all);
+  assert.ok(!g.me.alive); assert.equal(host.pus.size, 0, 'no drop for a normal splat');
+  run(clock, SNOW.respawnMs + 500, 50, all);
+  // now the friend has the most splats and gets splatted: a drop
+  g.me.kos = 5; host.players.get('b').kos = 5;
+  g.me.x = 12; g.me.z = -14; run(clock, 300, 50, all);
+  g.me.hp = 20; host.players.get('b').hp = 20; g.me.safeUntil = 0; host.players.get('b').safeUntil = 0;
+  host.me.lastThrow = 0;
+  assert.ok(throwAt(host, 'a', 'b').thrown);
+  const ev = run(clock, 2000, 20, all);
+  assert.ok(!g.me.alive);
+  assert.equal(host.pus.size, 1, 'a power-up dropped on the top scorer');
+  assert.ok(ev[1].some((e) => e.type === 'pu' && e.why === 'top'));
 });

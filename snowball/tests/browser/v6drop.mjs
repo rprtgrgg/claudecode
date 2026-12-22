@@ -1,0 +1,14 @@
+import { launch, open, sleep, check, results } from './lib.mjs';
+const b = await launch();
+const p = await open(b, '?lowgfx&noLockNote#debug', { w: 915, h: 412 });
+await p.waitForFunction(() => document.getElementById('loadNote').hidden, { timeout: 60000 });
+await p.click('#practice'); await sleep(4200);
+await p.evaluate(() => { __game.bots.length = 0; const m = __game.match; m.nextPu = Infinity; m.me.x = 12; m.me.z = 9; m.me.yaw = 0; m.me.pitch = -0.1; m.me.safeUntil = m.now() + 1e6;
+  const v = [...m.players.values()].find((q) => q.bot && q.team !== m.me.team); v.x = 12; v.z = 3; v.alive = true;
+  m.send({ type: 'hit', ball: 'x', victim: v.pid, by: m.pid, dmg: 20, head: false, hp: 0, ko: true, respawnAt: m.now() + 3000, at: { x: 12, y: 1, z: 3 } }); });
+await sleep(900);
+const st = await p.evaluate(() => ({ n: __game.match.pus.size, banner: document.getElementById('banner').textContent }));
+check('the first splat drops a power-up and says so', st.n === 1 && st.banner.includes('First splat'), JSON.stringify(st));
+await p.screenshot({ path: 'shots/v6-drop.png' });
+await b.close();
+console.log(results.every(Boolean) ? 'ALL PASS' : 'SOME FAILED');

@@ -5,7 +5,7 @@
 // When time runs out, the team with the most splats wins.
 // Fairness: each phone judges hits on its own player (and on its bots in practice), then tells everyone.
 
-import { flyBall, TEAM_SPAWNS, move, BODY, PU_SPOTS } from './world.js';
+import { flyBall, TEAM_SPAWNS, move, BODY, randomOpenSpot, openSpotNear } from './world.js';
 
 export const SNOW = {
   hp: 100,
@@ -24,7 +24,7 @@ export const SNOW = {
   walk: 4.2, crouchWalk: 1.8, // m/s
   jumpSpeed: 5.4, gravity: 15, // a jump about 1 m high
   slideMs: 650, slideSpeed: 9, slideEvery: 1100, // a quick low dash
-  puFirst: 6000, puEvery: 8000, puMax: 4, puReach: 1.15, // power-ups: first one 6 s in, then every 8 s, at most 4 on the field
+  puFirst: 6000, puEvery: 9000, puWave: 2, puMax: 6, puReach: 1.15, // power-ups: 2 at a time at random places, first 6 s in, then every 9 s, at most 6 on the field
   bigBag: 10, shieldHp: 60, speedBoost: 1.45,
 };
 // Power-ups that appear around the field. Walk over one to take it.
@@ -195,6 +195,14 @@ export class Match {
           if (typeof m.sh === 'number') { victim.shieldLeft = m.sh; if (m.sh <= 0 && victim.boost) victim.boost.shield = 0; }
           if (m.ko) { victim.alive = false; victim.outs++; victim.respawnAt = m.respawnAt; victim.boost = {}; victim.shieldLeft = 0; } // a splat loses your power-ups
         }
+        if (m.ko && this.host && this.state === 'play' && victim) {
+          // the host drops a power-up where the first player of the match fell, and where a top scorer fell
+          const others = [...this.players.values()].filter((q) => q !== victim);
+          const wasTop = victim.kos > 0 && others.every((q) => victim.kos >= q.kos);
+          const first = !this.firstBlood;
+          this.firstBlood = true;
+          if (first || wasTop) this.dropPowerUp(m.at || victim, first ? 'first' : 'top', victim.pid);
+        }
         if (by && m.ko) by.kos++;
         this.events.push({ type: 'hit', victim: m.victim, by: m.by, dmg: m.dmg, head: m.head, hp: m.hp, ko: !!m.ko, at: m.at, mine: m.by === this.pid, me: m.victim === this.pid, blocked: m.blocked || 0, pw: !!m.pw });
         break;
@@ -211,7 +219,7 @@ export class Match {
       }
       case 'pu': // a new power-up on the field (sent by the host)
         if (this.state !== 'play' || this.taken.has(m.id) || !POWERUPS[m.kind]) break;
-        if (!this.pus.has(m.id)) { this.pus.set(m.id, { id: m.id, kind: m.kind, x: m.x, z: m.z }); this.events.push({ type: 'pu', id: m.id, kind: m.kind }); }
+        if (!this.pus.has(m.id)) { this.pus.set(m.id, { id: m.id, kind: m.kind, x: m.x, z: m.z }); this.events.push({ type: 'pu', id: m.id, kind: m.kind, why: m.why || '', pid: m.pid }); }
         break;
       case 'pus': // the host's list of power-ups, now and then, in case a message got lost
         if (this.host || this.state !== 'play') break;
@@ -264,7 +272,7 @@ export class Match {
     this.startAt = at;
     this.state = 'countdown';
     for (const p of this.players.values()) { p.hp = SNOW.hp; p.alive = true; p.kos = 0; p.outs = 0; p.boost = {}; p.shieldLeft = 0; if (p.local) p.ammo = SNOW.maxBalls; }
-    this.pus.clear(); this.taken.clear();
+    this.pus.clear(); this.taken.clear(); this.firstBlood = false;
     this.nextPu = at + SNOW.puFirst;
     this.ammo = SNOW.maxBalls;
     this.events.push({ type: 'countdown', at });
@@ -276,15 +284,25 @@ export class Match {
   maxBalls(p) { return this.boosted(p, 'ammo') ? SNOW.bigBag : SNOW.maxBalls; }
   speedMul(pid) { return this.boosted(this.players.get(pid), 'speed') ? SNOW.speedBoost : 1; }
   // The host puts a new power-up on a free spot now and then.
-  spawnPowerUp(t) {
-    const busy = (s) => [...this.pus.values()].some((u) => Math.hypot(u.x - s.x, u.z - s.z) < 2) || [...this.players.values()].some((q) => q.alive && Math.hypot(q.x - s.x, q.z - s.z) < 3);
-    const free = PU_SPOTS.filter((s) => !busy(s));
-    if (!free.length) return;
-    const spot = free[Math.floor(this.rand() * free.length)];
+  randomKind() {
     const total = PU_KINDS.reduce((a, k) => a + POWERUPS[k].weight, 0);
-    let r = this.rand() * total, kind = PU_KINDS[0];
-    for (const k of PU_KINDS) { r -= POWERUPS[k].weight; if (r <= 0) { kind = k; break; } }
-    this.send({ type: 'pu', id: uid(this.pid), kind, x: spot.x, z: spot.z });
+    let r = this.rand() * total;
+    for (const k of PU_KINDS) { r -= POWERUPS[k].weight; if (r <= 0) return k; }
+    return PU_KINDS[0];
+  }
+  spawnPowerUp() {
+    const avoid = [...this.pus.values(), ...[...this.players.values()].filter((q) => q.alive)];
+    const spot = randomOpenSpot(this.rand, avoid, 3);
+    if (!spot) return null;
+    const id = uid(this.pid);
+    this.send({ type: 'pu', id, kind: this.randomKind(), x: spot.x, z: spot.z });
+    return id;
+  }
+  // A power-up dropped where someone fell (first splat of the match, or the top scorer splatted).
+  dropPowerUp(at, why, pid) {
+    const spot = at && openSpotNear(at.x, at.z);
+    if (!spot) return;
+    this.send({ type: 'pu', id: uid(this.pid), kind: this.randomKind(), x: spot.x, z: spot.z, why, pid });
   }
   // A player picks one up (decided by the phone that moves that player).
   takePowerUp(pid, id) { this.send({ type: 'take', id, pid }); }
@@ -446,7 +464,7 @@ export class Match {
       // power-ups: the host puts them out; my players pick up what they walk over
       if (this.host && t >= this.nextPu) {
         this.nextPu = t + SNOW.puEvery;
-        if (this.pus.size < SNOW.puMax) this.spawnPowerUp(t);
+        for (let i = 0; i < SNOW.puWave && this.pus.size < SNOW.puMax; i++) this.spawnPowerUp();
       }
       if (this.host && !this.practice && t - this.lastPuList > 4000) {
         this.lastPuList = t;

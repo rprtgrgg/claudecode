@@ -25,11 +25,15 @@ Version 4 (Dec 22): computer controls (mouse aim with a grabbed pointer, keys fo
 your team in green (outline, ring, name tag, arrow over their heads) and the other team in red, a red arrow on the
 side a hit came from, red screen edges that darken as hits keep coming, and a short dizzy wobble.
 
-Version 5 (Dec 22): power-ups. The host puts one on a free spot every 8 s (first at 6 s, at most 4 on the field);
+Version 5 (Dec 22): power-ups. The host puts one on a free spot (superseded by version 6);
 walk over one to take it. Snow Sack (carry 10 snowballs), Ice Blast (double damage), Speed Boots (run 45% faster),
 Snow Shield (blocks 60 damage), each for 15 s, and Hot Cocoa (full health). A splat loses them. The phone that moves a
 player decides its pickup and tells everyone; double damage travels with the snowball; the victim's phone applies the
 shield. Bots walk to power-ups close by.
+
+Version 6 (Dec 22): power-ups come 2 at a time at random open places (every 9 s from 6 s in, at most 6 on the field).
+The first player splatted in a match drops a random power-up where they fell, and so does anyone who had the most
+splats when they get splatted. The host decides the drops and tells everyone.
 
 ## Credits
 - Characters and animations: KayKit Adventurers by Kay Lousberg (kaylousberg.com), CC0 (free to use, no credit

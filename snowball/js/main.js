@@ -2,14 +2,14 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt } from './world.js?v=5';
-import { Match, SNOW, COLORS, TEAMS, POWERUPS } from './rules.js?v=5';
-import { Bot } from './bots.js?v=5';
-import { buildCharacter, animate } from './character.js?v=5';
-import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE } from './characters.js?v=5';
-import { loopback, relay, tabs } from './net.js?v=5';
+import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt } from './world.js?v=6';
+import { Match, SNOW, COLORS, TEAMS, POWERUPS } from './rules.js?v=6';
+import { Bot } from './bots.js?v=6';
+import { buildCharacter, animate } from './character.js?v=6';
+import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE } from './characters.js?v=6';
+import { loopback, relay, tabs } from './net.js?v=6';
 
-const VERSION = 5;
+const VERSION = 6;
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const debug = location.hash.includes('debug');
@@ -1176,7 +1176,14 @@ function events(evs) {
         } else if (e.ko && victim && by) banner('', `${by.name} splatted ${victim.name}`, 1200);
         break;
       }
-      case 'pu': { const u = match.pus.get(e.id); if (u) { sparkle({ x: u.x, y: 0.6, z: u.z }, POWERUPS[u.kind].color, 14, 0.7); const d = Math.hypot(u.x - me().x, u.z - me().z); if (d < 25) sfx.chime(0.35 * Math.max(0.3, 1 - d / 25)); } break; }
+      case 'pu': {
+        const u = match.pus.get(e.id);
+        if (u) { sparkle({ x: u.x, y: 0.6, z: u.z }, POWERUPS[u.kind].color, e.why ? 30 : 14, 0.8); const d = Math.hypot(u.x - me().x, u.z - me().z); if (d < 25 || e.why) sfx.chime(e.why ? 0.4 : 0.35 * Math.max(0.3, 1 - d / 25)); }
+        const who = match.players.get(e.pid)?.name || 'Someone';
+        if (e.why === 'first') banner('First splat!', `${who} dropped a power-up`, 1500);
+        if (e.why === 'top') banner('Top scorer splatted!', `${who} dropped a power-up`, 1500);
+        break;
+      }
       case 'power': {
         const d = POWERUPS[e.kind], who = match.players.get(e.pid);
         sparkle({ x: e.at.x, y: 0.8, z: e.at.z }, d.color, 30, 0.9);

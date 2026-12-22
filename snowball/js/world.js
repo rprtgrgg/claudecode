@@ -156,3 +156,24 @@ export function rng(seed) {
 // Open spots where power-ups can appear (mirror pairs, so neither team is closer to more of them).
 export const PU_SPOTS = [[0, 0], [-5, 0], [5, 0], [-13, 0], [13, 0], [-8, -5], [8, 5], [-8, 5], [8, -5], [-15, -9], [15, 9], [-15, 9], [15, -9],
   [-4, -12], [4, 12], [4, -12], [-4, 12], [-17, 0], [17, 0]].map(([x, z]) => ({ x, z }));
+
+// A random open place on the field for a power-up, away from walls, trees and the given spots.
+export function randomOpenSpot(rand = Math.random, avoid = [], minGap = 3) {
+  for (let i = 0; i < 60; i++) {
+    const x = (rand() * 2 - 1) * (ARENA - 2), z = (rand() * 2 - 1) * (ARENA - 2);
+    if (insideObstacle(x, 0.5, z, 1.0)) continue;
+    if (avoid.some((a) => Math.hypot(a.x - x, a.z - z) < minGap)) continue;
+    return { x: +x.toFixed(2), z: +z.toFixed(2) };
+  }
+  return null;
+}
+// The nearest open place to (x, z), for a power-up dropped where someone fell.
+export function openSpotNear(x, z) {
+  x = Math.max(-ARENA + 1, Math.min(ARENA - 1, x)); z = Math.max(-ARENA + 1, Math.min(ARENA - 1, z));
+  if (!insideObstacle(x, 0.5, z, 0.8)) return { x: +x.toFixed(2), z: +z.toFixed(2) };
+  for (let r = 0.5; r < 6; r += 0.5) for (let a = 0; a < 12; a++) {
+    const px = x + Math.cos((a / 12) * Math.PI * 2) * r, pz = z + Math.sin((a / 12) * Math.PI * 2) * r;
+    if (Math.abs(px) < ARENA - 1 && Math.abs(pz) < ARENA - 1 && !insideObstacle(px, 0.5, pz, 0.8)) return { x: +px.toFixed(2), z: +pz.toFixed(2) };
+  }
+  return null;
+}
