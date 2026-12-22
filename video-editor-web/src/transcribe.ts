@@ -42,12 +42,18 @@ async function candidates(quality: 'best' | 'fast'): Promise<ModelChoice[]> {
   return list;
 }
 
+export const TRANSFORMERS_CDN = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.web.min.js';
+
 let cached: { key: string; pipe: any; choice: ModelChoice } | null = null;
 
 async function loadPipe(opts: AsrOptions): Promise<{ pipe: any; choice: ModelChoice }> {
-  const tf = await import('@huggingface/transformers');
+  // The speech library loads from a public code CDN the first time (it is large, and the speech
+  // models themselves come from Hugging Face anyway). Tests can point it at a local copy.
+  const g = globalThis as any;
+  const url: string = g.__TF_URL || TRANSFORMERS_CDN;
+  const tf: any = await import(/* @vite-ignore */ url);
   tf.env.allowLocalModels = false;
-  (tf.env.backends as any).onnx.wasm.wasmPaths = opts.base + 'ort/';
+  if (g.__ORT_PATH) tf.env.backends.onnx.wasm.wasmPaths = g.__ORT_PATH;
   const list = await candidates(opts.quality);
   const errors: string[] = [];
   for (const c of list) {
