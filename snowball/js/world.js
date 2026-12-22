@@ -1,0 +1,149 @@
+// Barkada Snowball Fight - the snowy arena, walking into things, and snowballs flying.
+// Plain math with no browser parts, so it runs the same on every phone and in the tests.
+// Ground is x/z, up is y. Metres and seconds.
+
+export const ARENA = 20; // half size: the play area is 40 x 40 m
+export const BODY = {
+  radius: 0.4, // for walking into things
+  hitRadius: 0.36, // for snowballs hitting the body
+  height: 1.62, eye: 1.5, crouchEye: 0.95,
+  headR: 0.23,
+};
+export const BALL = { r: 0.11, gravity: 9.8 };
+
+// head centre and body top for a standing or crouching player
+export function bodyShape(p) {
+  const c = p.crouch ? 1 : 0;
+  const headY = c ? 0.9 : 1.42;
+  return { headY, bodyTop: headY - BODY.headR * 0.9 };
+}
+
+// Obstacles: boxes (snow walls, forts) and round things (trees, snowmen). All block walking and snowballs.
+// box: { kind:'box', x, z, w (along x), d (along z), h, rot? (0 or 90 only, folded into w/d) }
+// round: { kind:'round', x, z, r, h, look:'tree'|'snowman'|'rock' }
+function layout() {
+  const o = [];
+  const wall = (x, z, w, d, h = 1.1, look = 'wall') => o.push({ kind: 'box', x, z, w, d, h, look });
+  const fort = (cx, cz, fx, fz) => {
+    // a U-shaped low fort facing the middle (fx, fz is the direction to the middle, +1/-1)
+    wall(cx + fx * 1.6, cz, 0.6, 3.6); // front wall facing the middle along x
+    wall(cx, cz + fz * 1.6, 3.6, 0.6); // front wall along z
+  };
+  // four corner forts where players start
+  fort(-14, -14, 1, 1); fort(14, -14, -1, 1); fort(-14, 14, 1, -1); fort(14, 14, -1, -1);
+  // the middle: a ring of low walls with gaps
+  wall(0, -3.2, 4, 0.6); wall(0, 3.2, 4, 0.6); wall(-3.2, 0, 0.6, 4); wall(3.2, 0, 0.6, 4);
+  // tall walls to hide behind fully
+  wall(-8, 0, 0.7, 5, 2.1, 'tall'); wall(8, 0, 0.7, 5, 2.1, 'tall'); wall(0, -9, 5, 0.7, 2.1, 'tall'); wall(0, 9, 5, 0.7, 2.1, 'tall');
+  // trees and snowmen
+  const tree = (x, z) => o.push({ kind: 'round', x, z, r: 0.45, h: 6, look: 'tree' });
+  [[-17, -4], [-17, 5], [17, -5], [17, 4], [-5, -17], [6, -17], [-6, 17], [5, 17], [-10, -10], [10, 10], [-10, 10.5], [10.5, -10], [-18.2, -18.2], [18.2, 18.2]].forEach(([x, z]) => tree(x, z));
+  [[-6, -6], [6, 6], [6, -6.5], [-6.5, 6]].forEach(([x, z]) => o.push({ kind: 'round', x, z, r: 0.55, h: 1.75, look: 'snowman' }));
+  return o;
+}
+export const OBSTACLES = layout();
+
+export const SPAWNS = [
+  { x: -16.3, z: -16.3 }, { x: 16.3, z: 16.3 }, { x: 16.3, z: -16.3 }, { x: -16.3, z: 16.3 },
+].map((s) => ({ ...s, yaw: yawTo(s.x, s.z, 0, 0) }));
+
+// yaw 0 looks toward -z; turning left raises yaw (same as a three.js camera's rotation.y)
+export function yawTo(x, z, tx, tz) { return Math.atan2(-(tx - x), -(tz - z)); }
+export function lookDir(yaw, pitch) {
+  return { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
+}
+
+// Walk a circle from (x,z) by (dx,dz), sliding along walls. Returns the new {x, z}.
+export function move(x, z, dx, dz, r = BODY.radius) {
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.2));
+  for (let s = 0; s < steps; s++) {
+    x += dx / steps; z += dz / steps;
+    for (let pass = 0; pass < 2; pass++) for (const ob of OBSTACLES) ({ x, z } = pushOut(ob, x, z, r));
+    x = Math.max(-ARENA + r, Math.min(ARENA - r, x));
+    z = Math.max(-ARENA + r, Math.min(ARENA - r, z));
+  }
+  return { x, z };
+}
+function pushOut(ob, x, z, r) {
+  if (ob.kind === 'round') {
+    const dx = x - ob.x, dz = z - ob.z, d = Math.hypot(dx, dz), min = ob.r + r;
+    if (d < min) { const k = d > 1e-6 ? min / d : 1; return { x: ob.x + (d > 1e-6 ? dx * k : min), z: ob.z + dz * (d > 1e-6 ? k : 0) }; }
+    return { x, z };
+  }
+  const hx = ob.w / 2, hz = ob.d / 2;
+  const cx = Math.max(ob.x - hx, Math.min(ob.x + hx, x)), cz = Math.max(ob.z - hz, Math.min(ob.z + hz, z));
+  const dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz);
+  if (d >= r) return { x, z };
+  if (d > 1e-6) return { x: cx + (dx / d) * r, z: cz + (dz / d) * r };
+  // centre inside the box: push out the shortest way
+  const ex = hx + r - Math.abs(x - ob.x), ez = hz + r - Math.abs(z - ob.z);
+  return ex < ez ? { x: x + Math.sign(x - ob.x || 1) * ex, z } : { x, z: z + Math.sign(z - ob.z || 1) * ez };
+}
+
+// Is a point inside an obstacle (grown by a margin)?
+export function insideObstacle(x, y, z, m = 0) {
+  for (const ob of OBSTACLES) {
+    if (y > ob.h + m || y < -m) continue;
+    if (ob.kind === 'round') {
+      // trees: the trunk is thin near the ground but the branches are wide; a snowman is round
+      const r = ob.look === 'tree' ? (y < 1 ? 0.25 : 0.25 + (1.25 * (ob.h - y)) / (ob.h - 1)) : ob.r;
+      if (Math.hypot(x - ob.x, z - ob.z) < r + m) return ob;
+    } else if (Math.abs(x - ob.x) < ob.w / 2 + m && Math.abs(z - ob.z) < ob.d / 2 + m) return ob;
+  }
+  return null;
+}
+
+// Can a ball (or an eye) see from a to b without a wall in the way? Checks points along the line.
+export function clearLine(a, b, step = 0.25) {
+  const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z), n = Math.max(1, Math.ceil(d / step));
+  for (let i = 1; i < n; i++) {
+    const t = i / n;
+    if (insideObstacle(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)) return false;
+  }
+  return true;
+}
+
+// Where a snowball thrown from o with velocity v is after t seconds.
+export function ballAt(o, v, t) {
+  return { x: o.x + v.x * t, y: o.y + v.y * t - 0.5 * BALL.gravity * t * t, z: o.z + v.z * t };
+}
+
+// Fly a ball from time t0 to t1 (seconds since it was thrown), in small steps.
+// players: [{ pid, x, z, crouch, alive }] to test against (skip the thrower).
+// Returns null if it is still flying, or what it hit: { what:'player'|'wall'|'ground'|'out', pid?, head?, at, t }.
+export function flyBall(ball, t0, t1, players = []) {
+  const dt = 1 / 120;
+  for (let t = Math.max(0, t0); t < t1; t += dt) {
+    const tn = Math.min(t1, t + dt);
+    const p = ballAt(ball.o, ball.v, tn);
+    for (const pl of players) {
+      if (!pl.alive || pl.pid === ball.owner) continue;
+      const s = bodyShape(pl);
+      const hd = Math.hypot(p.x - pl.x, p.y - s.headY, p.z - pl.z);
+      if (hd < BODY.headR + BALL.r) return { what: 'player', pid: pl.pid, head: true, at: p, t: tn };
+      if (p.y < s.bodyTop + BALL.r && p.y > -BALL.r && Math.hypot(p.x - pl.x, p.z - pl.z) < BODY.hitRadius + BALL.r) return { what: 'player', pid: pl.pid, head: false, at: p, t: tn };
+    }
+    if (p.y <= BALL.r * 0.5) return { what: 'ground', at: { ...p, y: 0.02 }, t: tn };
+    if (insideObstacle(p.x, p.y, p.z, BALL.r * 0.6)) return { what: 'wall', at: p, t: tn };
+    if (Math.abs(p.x) > ARENA + 1 || Math.abs(p.z) > ARENA + 1) return { what: 'out', at: p, t: tn };
+    if (tn > 6) return { what: 'out', at: p, t: tn };
+  }
+  return null;
+}
+
+// The velocity to throw from o so the ball lands at target, at a given speed. Low arc first; null if out of reach.
+export function aimAt(o, target, speed, high = false) {
+  const dx = target.x - o.x, dz = target.z - o.z, dy = target.y - o.y;
+  const dh = Math.hypot(dx, dz), g = BALL.gravity, s2 = speed * speed;
+  const disc = s2 * s2 - g * (g * dh * dh + 2 * dy * s2);
+  if (disc < 0 || dh < 1e-6) return null;
+  const ang = Math.atan((s2 + (high ? 1 : -1) * Math.sqrt(disc)) / (g * dh));
+  const vh = speed * Math.cos(ang);
+  return { x: (dx / dh) * vh, y: speed * Math.sin(ang), z: (dz / dh) * vh };
+}
+
+// Small seeded random numbers, so everyone's snow looks the same.
+export function rng(seed) {
+  let s = seed >>> 0 || 1;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}

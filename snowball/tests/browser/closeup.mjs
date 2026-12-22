@@ -1,0 +1,11 @@
+import { launch, open, sleep } from './lib.mjs';
+const b = await launch();
+const p = await open(b, '?#debug');
+await p.click('#practice');
+await sleep(3800);
+await p.evaluate(() => { __game.bots.length = 0; });
+await p.evaluate(() => { window.__hold = setInterval(() => { const m = __game.match; const me = m.me; me.x = 12; me.z = 6; me.yaw = 0; me.pitch = -0.05; me.safeUntil = m.now() + 5000;
+  ['bot1', 'bot2', 'bot3'].forEach((id, i) => { const q = m.players.get(id); q.x = 11 + i * 1.2; q.z = 2.5 - i * 1.5; q.yaw = 0.3 * i + Math.PI; q.crouch = i === 2; q.alive = true; q.safeUntil = 0; }); }, 5); });
+await sleep(1500);
+await p.screenshot({ path: '/home/user/chrome/shots/closeup.png' });
+await b.close();

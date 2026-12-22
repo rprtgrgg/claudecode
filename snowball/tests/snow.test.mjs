@@ -1,0 +1,217 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { move, clearLine, flyBall, aimAt, OBSTACLES, SPAWNS, insideObstacle, BODY, yawTo, lookDir } from '../js/world.js';
+import { Match, SNOW } from '../js/rules.js';
+import { Bot } from '../js/bots.js';
+
+// ---------- the arena ----------
+test('walls stop you walking through them, and you slide along them', () => {
+  const tall = OBSTACLES.find((o) => o.look === 'tall' && o.x === -8);
+  const r = move(-10, 0, 4, 0); // walk east into the tall wall at x=-8
+  assert.ok(r.x < tall.x - tall.w / 2 - BODY.radius + 0.01, `stopped at ${r.x}`);
+  const s = move(-10, 0, 4, 1); // walking diagonally slides along it
+  assert.ok(s.z > 0.5 && s.x < tall.x, 'slid along');
+  const edge = move(19, 0, 5, 0);
+  assert.ok(edge.x <= 20 - BODY.radius + 1e-9, 'the arena edge stops you');
+});
+
+test('everyone starts in a corner, outside walls, facing the middle', () => {
+  for (const s of SPAWNS) {
+    assert.equal(insideObstacle(s.x, 0.5, s.z, BODY.radius), null);
+    const d = lookDir(s.yaw, 0);
+    assert.ok(d.x * -s.x + d.z * -s.z > 0, 'faces the middle');
+  }
+});
+
+test('tall walls block the view; low walls only hide you when you crouch', () => {
+  assert.equal(clearLine({ x: -12, y: 1.5, z: 0 }, { x: -4, y: 1.5, z: 0 }), false, 'tall wall');
+  const low = OBSTACLES.find((o) => o.look === 'wall' && o.x === 0 && o.z === -3.2);
+  // someone standing behind the low middle wall: their head shows over it, their belly doesn't
+  assert.equal(clearLine({ x: 0, y: 1.5, z: -10 + 2 }, { x: 0, y: 1.42, z: -1.5 }), true, 'head shows');
+  assert.equal(clearLine({ x: 0, y: 1.5, z: -8 }, { x: 0, y: 0.6, z: -1.5 }), false, 'belly hidden');
+  assert.ok(low.h < BODY.eye && low.h > 0.9, 'low wall height');
+});
+
+test('a snowball aimed at someone flies in an arc and hits them; the head counts as a head hit', () => {
+  const o = { x: 12, y: 1.4, z: 14 }, target = { pid: 't', x: 12, z: 4, alive: true, crouch: false };
+  for (const [y, head] of [[1.42, true], [0.9, false]]) {
+    const v = aimAt(o, { x: target.x, y, z: target.z }, 16);
+    assert.ok(v, 'in reach');
+    const hit = flyBall({ o, v, owner: 'me' }, 0, 3, [target]);
+    assert.equal(hit?.what, 'player'); assert.equal(hit.head, head);
+  }
+  // the thrower can't hit themselves
+  const self = { pid: 'me', x: 12, z: 14, alive: true };
+  const up = flyBall({ o, v: { x: 0, y: 3, z: 0 }, owner: 'me' }, 0, 3, [self]);
+  assert.notEqual(up?.what, 'player');
+});
+
+test('walls, trees and the ground stop snowballs', () => {
+  const o = { x: -12, y: 1.4, z: 0 };
+  const hit = flyBall({ o, v: aimAt(o, { x: -4, y: 1.4, z: 0 }, 18), owner: 'me' }, 0, 3, [{ pid: 'x', x: -4, z: 0, alive: true }]);
+  assert.equal(hit.what, 'wall', 'the tall wall takes it');
+  const g = flyBall({ o: { x: 0, y: 1.4, z: 15 }, v: { x: 0, y: 0, z: -8 }, owner: 'me' }, 0, 3, []);
+  assert.equal(g.what, 'ground');
+  // crouched behind the low middle wall is safe from a flat throw
+  const hider = { pid: 'h', x: 0, z: -2.2, alive: true, crouch: true };
+  const t = { x: 0, y: 0.9, z: -2.2 }, from = { x: 0, y: 1.0, z: -12 };
+  const flat = flyBall({ o: from, v: aimAt(from, t, 22), owner: 'me' }, 0, 3, [hider]);
+  assert.notEqual(flat.what, 'player', `crouching behind the wall: ${flat.what}`);
+});
+
+// ---------- the match, over a pretend relay ----------
+function bus() {
+  const subs = [];
+  return { make() { const s = { cb: () => {} }; subs.push(s); return { publish: (m) => subs.forEach((x) => x !== s && x.cb(JSON.parse(JSON.stringify(m)))), onMessage: (f) => (s.cb = f) }; } };
+}
+function room(t0 = 1_000_000, n = 2) {
+  const clock = { t: t0 }, b = bus();
+  const host = new Match({ pid: 'a', name: 'Test Player 1', host: true, transport: b.make(), clock: () => clock.t });
+  const guests = [];
+  for (let i = 1; i < n; i++) { clock.t += 7; guests.push(new Match({ pid: 'abcd'[i], name: `Test Player ${i + 1}`, host: false, transport: b.make(), clock: () => clock.t + i * 50000 })); }
+  return { clock, host, guests, all: [host, ...guests] };
+}
+function run(clock, ms, ms_step, all, each) {
+  const evs = all.map(() => []);
+  for (let t = 0; t < ms; t += ms_step) { clock.t += ms_step; each && each(); all.forEach((m, i) => evs[i].push(...m.update())); }
+  return evs;
+}
+const throwAt = (m, pid, target, part = 'body') => {
+  const me = m.players.get(pid), t = m.players.get(target);
+  const o = { x: me.x, y: 1.4, z: me.z };
+  return m.throwBall(pid, o, aimAt(o, { x: t.x, y: part === 'head' ? 1.42 : 0.9, z: t.z }, 20));
+};
+
+test('friends join with a code, the host starts, and both are placed in different corners', () => {
+  const { clock, host, guests, all } = room();
+  const [g] = guests;
+  run(clock, 1500, 50, all);
+  assert.ok(g.synced, 'joined');
+  assert.ok(host.canStart());
+  host.startMatch();
+  run(clock, SNOW.countdownMs + 200, 50, all);
+  assert.equal(host.state, 'play'); assert.equal(g.state, 'play');
+  assert.notDeepEqual([host.me.x, host.me.z], [g.me.x, g.me.z]);
+  assert.equal(g.players.get('a').x, host.me.x, 'each phone sees the other in the right corner');
+});
+
+test('a snowball hit takes health; the victim decides it, and both phones agree; head hits hurt more', () => {
+  const { clock, host, guests, all } = room(2_000_000);
+  const [g] = guests;
+  run(clock, 1500, 50, all); host.startMatch(); run(clock, SNOW.countdownMs + 200, 50, all);
+  // stand in the open, facing each other across the middle line
+  g.me.x = 12; g.me.z = -14; host.me.x = 12; host.me.z = 4;
+  run(clock, 300, 50, all);
+  assert.ok(throwAt(host, 'a', 'b').thrown);
+  const ev = run(clock, 2000, 20, all);
+  assert.equal(g.me.hp, SNOW.hp - SNOW.body);
+  assert.equal(host.players.get('b').hp, SNOW.hp - SNOW.body, 'thrower sees it');
+  assert.ok(ev[0].some((e) => e.type === 'hit' && e.mine && !e.head));
+  assert.ok(ev[1].some((e) => e.type === 'hit' && e.me && e.by === 'a'));
+  run(clock, 500, 50, all);
+  throwAt(host, 'a', 'b', 'head');
+  run(clock, 2000, 20, all);
+  assert.equal(g.me.hp, SNOW.hp - SNOW.body - SNOW.head);
+});
+
+test('empty health is a splat: the thrower scores, the victim comes back at a corner a few seconds later', () => {
+  const { clock, host, guests, all } = room(3_000_000);
+  const [g] = guests;
+  run(clock, 1500, 50, all); host.startMatch(); run(clock, SNOW.countdownMs + 200, 50, all);
+  g.me.x = 12; g.me.z = -14; host.me.x = 12; host.me.z = 4;
+  let splat = null;
+  for (let i = 0; i < 12 && !splat; i++) {
+    host.me.ammo = 5;
+    run(clock, 450, 50, all);
+    throwAt(host, 'a', 'b', 'head');
+    const ev = run(clock, 1500, 20, all);
+    splat = ev[1].find((e) => e.type === 'hit' && e.ko);
+  }
+  assert.ok(splat, 'splatted');
+  assert.equal(host.me.kos, 1); assert.equal(g.players.get('a').kos, 1); assert.equal(g.me.outs, 1);
+  assert.equal(g.me.alive, false);
+  const ev = run(clock, SNOW.respawnMs + 500, 50, all);
+  assert.ok(g.me.alive && g.me.hp === SNOW.hp, 'back with full health');
+  assert.ok(ev[0].some((e) => e.type === 'back' && e.pid === 'b'), 'the host sees them come back');
+  assert.ok(host.players.get('b').alive);
+});
+
+test('you need snowballs to throw; scooping makes more, up to five', () => {
+  const { clock, host, all } = room(4_000_000, 2);
+  run(clock, 1500, 50, all); host.startMatch(); run(clock, SNOW.countdownMs + 200, 50, all);
+  let n = 0;
+  for (let i = 0; i < 8; i++) { clock.t += SNOW.throwMs + 5; if (host.throwBall('a', { x: 0, y: 1.4, z: 0 }, { x: 0, y: 5, z: -5 }).thrown) n++; }
+  assert.equal(n, SNOW.maxBalls);
+  assert.equal(host.throwBall('a', { x: 0, y: 1.4, z: 0 }, { x: 0, y: 5, z: -5 }).why, 'empty');
+  for (let i = 0; i < 7; i++) host.scoop('a');
+  assert.equal(host.me.ammo, SNOW.maxBalls);
+});
+
+test('a third and fourth friend can join; a fifth is told the game is full', () => {
+  const { clock, host, guests, all } = room(5_000_000, 5);
+  run(clock, 4000, 50, all);
+  assert.equal(host.team().length, 4);
+  assert.equal(guests[3].state, 'full');
+});
+
+test('when time runs out, most splats wins', () => {
+  const { clock, host, guests, all } = room(6_000_000);
+  const [g] = guests;
+  run(clock, 1500, 50, all); host.startMatch(); run(clock, SNOW.countdownMs + 200, 50, all);
+  g.me.kos = 0; host.players.get('b').kos = 2; g.me.kos = 2;
+  run(clock, SNOW.matchMs, 500, all);
+  assert.equal(host.state, 'over'); assert.equal(g.state, 'over');
+  assert.equal(host.result.winner, 'b');
+});
+
+test('practice: three bots move, throw, and can splat you; you can splat them', () => {
+  const clock = { t: 7_000_000 };
+  let r = 1;
+  const rand = () => ((r = (r * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const m = new Match({ pid: 'me', name: 'Test Player 1', practice: true, bots: 3, transport: { publish() { throw new Error('practice sends nothing'); }, onMessage() {} }, clock: () => clock.t });
+  const bots = ['bot1', 'bot2', 'bot3'].map((p) => new Bot(p, rand));
+  assert.ok(m.startMatch());
+  const evs = [];
+  const start = m.players.get('bot1').x;
+  // I stand still in the open in the middle
+  for (let i = 0; i < 2000; i++) {
+    clock.t += 50;
+    if (m.state === 'play') { m.me.x = 0; m.me.z = 0; }
+    bots.forEach((b) => b.update(m, 0.05));
+    evs.push(...m.update());
+  }
+  assert.notEqual(m.players.get('bot1').x, start, 'bots walk');
+  const thrown = evs.filter((e) => e.type === 'thrown').length;
+  assert.ok(thrown > 20, `bots throw (${thrown})`);
+  const hitsOnMe = evs.filter((e) => e.type === 'hit' && e.me).length;
+  assert.ok(hitsOnMe >= 3, `bots hit me (${hitsOnMe})`);
+  assert.ok(m.me.outs >= 1, 'and can splat me');
+  const missed = evs.filter((e) => e.type === 'splat').length;
+  assert.ok(missed > 5, `but they also miss (${missed})`);
+  // I hit a bot
+  const b1 = m.players.get('bot1');
+  b1.x = 0; b1.z = -8; m.me.ammo = 5;
+  const before = b1.hp;
+  for (let i = 0; i < 3 && b1.hp === before; i++) { clock.t += 500; throwAt(m, 'me', 'bot1'); for (let k = 0; k < 40; k++) { clock.t += 20; b1.x = 0; b1.z = -8; b1.crouch = false; m.update(); } }
+  assert.ok(b1.hp < before || !b1.alive, 'my snowball hits the bot');
+});
+
+test('a yaw helper points at a spot', () => {
+  const y = yawTo(0, 0, 5, 0), d = lookDir(y, 0);
+  assert.ok(Math.abs(d.x - 1) < 1e-9 && Math.abs(d.z) < 1e-9);
+});
+
+test('on a slow connection, a "it landed" message from the thrower can\u2019t cancel a hit the victim hasn\u2019t checked yet', () => {
+  const { clock, host, guests, all } = room(8_000_000);
+  const [g] = guests;
+  run(clock, 1500, 50, all); host.startMatch(); run(clock, SNOW.countdownMs + 200, 50, all);
+  g.me.x = 12; g.me.z = -6; host.me.x = 12; host.me.z = 3;
+  run(clock, 300, 50, all);
+  // the guest's phone is frozen while the ball flies (a slow phone or a slow connection)
+  throwAt(host, 'a', 'b');
+  for (let i = 0; i < 60; i++) { clock.t += 20; host.update(); }
+  assert.ok([...host.balls.values()].every((b) => b.done), 'the thrower has already seen it land behind the guest');
+  run(clock, 500, 50, all);
+  assert.equal(g.me.hp, SNOW.hp - SNOW.body, 'the guest still counts the hit');
+  assert.equal(host.players.get('b').hp, SNOW.hp - SNOW.body);
+});
