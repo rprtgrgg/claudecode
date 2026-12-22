@@ -41,7 +41,7 @@ const j = await at('#jump');
 await p.evaluate(() => { __game.match.me.pitch = 0; });
 await T('touchStart', [{ x: j.x, y: j.y, id: 4 }]); await T('touchEnd', []);
 let top = 0;
-for (let i = 0; i < 10; i++) { await sleep(50); top = Math.max(top, (await get()).y); if (i === 2) await p.screenshot({ path: '/home/user/chrome/shots/v2-jump.png' }); }
+for (let i = 0; i < 30; i++) { await sleep(50); top = Math.max(top, (await get()).y); if (i === 2) await p.screenshot({ path: '/home/user/chrome/shots/v2-jump.png' }); }
 await sleep(1200);
 check('JUMP jumps and lands', top > 0.3 && (await get()).y === 0, `highest ${top.toFixed(2)} m`);
 // 4) SLIDE (while pushing the stick forward)

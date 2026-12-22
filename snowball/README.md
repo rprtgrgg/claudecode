@@ -35,6 +35,11 @@ Version 6 (Dec 22): power-ups come 2 at a time at random open places (every 9 s 
 The first player splatted in a match drops a random power-up where they fell, and so does anyone who had the most
 splats when they get splatted. The host decides the drops and tells everyone.
 
+Version 8 (Dec 22): an owner link (?owner=code; only a SHA-256 of the code is in the source) unlocks every Store item
+on that browser; your own ring is green; two original characters made in code for this game (Pip the Snow Kid, Yuki
+the Yeti: shapes on the shared skeleton, so every move works); gear moves: the blaster aims and kicks back with a puff
+at the muzzle, the slingshot band stretches and snaps, scarf ends and hats sway.
+
 Version 7 (Dec 22): candy canes, a store, character maker and 6 maps.
 - Candy canes (game currency, earn-only for now): splat 5, first splat of the game 10, splatting the top scorer 10,
   power-up 2, finishing 10, winning 20 (tie 8). New players get 100. Kept in this browser's localStorage (`js/store.js`,

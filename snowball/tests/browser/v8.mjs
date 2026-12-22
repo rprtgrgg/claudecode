@@ -1,0 +1,26 @@
+import { launch, open, sleep, check, results } from './lib.mjs';
+const b = await launch();
+let p = await open(b, '?lowgfx&owner=WRONG-CODE#debug', { w: 915, h: 412 });
+await sleep(800);
+check('a wrong owner code unlocks nothing', await p.evaluate(() => localStorage.getItem('bsnow_owner') === null && document.getElementById('homeErr').textContent.includes('did not match')));
+await p.close();
+// the real owner code is private: pass it in when running the test (OWNER_CODE=... node v8.mjs)
+p = await open(b, `?lowgfx&owner=${encodeURIComponent(process.env.OWNER_CODE || '')}#debug`, { w: 915, h: 412 });
+await p.waitForFunction(() => document.getElementById('loadNote').hidden, { timeout: 60000 });
+await sleep(800);
+check('the owner link turns on owner mode and hides the code from the address', await p.evaluate(() => localStorage.getItem('bsnow_owner') === 'true' && !location.search.includes('owner')), await p.evaluate(() => location.href));
+await p.screenshot({ path: 'shots/v8-owner.png' });
+await p.click('#storeBtn'); await sleep(500);
+const buys = await p.evaluate(() => { const n = []; for (const t of document.querySelectorAll('#storeTabs button')) { t.click(); n.push(document.querySelectorAll('#storeItems [data-buy]').length); } return n; });
+check('every Store item shows Use, nothing to buy', buys.every((n) => n === 0), JSON.stringify(buys));
+await p.evaluate(() => { [...document.querySelectorAll('#storeTabs button')].find((x) => x.textContent === 'Gear').click(); document.querySelector('#storeItems [data-equip="blaster"]').click(); });
+await p.click('#storeBack');
+await p.click('#practice'); await sleep(4500);
+const ring = await p.evaluate(() => { const a = __game.avatars.get(__game.match.pid); return a && a.ring.material.color.getHexString(); });
+check('the ring under my own player is green', ring === '2ee87e', ring);
+check('my gear from owner mode is used in the game', await p.evaluate(() => __game.match.me.ld.gear === 'blaster'));
+await p.screenshot({ path: 'shots/v8-ring.png' });
+const errs = [...p.errorsSeen.filter((e) => !e.includes('ERR_FAILED')), ...(await p.evaluate(() => __game.errors))];
+check('no errors on the page', errs.length === 0, errs.slice(0, 3).join(' || '));
+await b.close();
+console.log(results.every(Boolean) ? 'ALL PASS' : 'SOME FAILED');

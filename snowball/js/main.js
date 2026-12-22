@@ -2,15 +2,15 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt, MAPS, setMap, mapById, clearLine } from './world.js?v=7';
-import { Match, SNOW, COLORS, TEAMS, POWERUPS, GEAR, packLoadout } from './rules.js?v=7';
-import { CATEGORIES, ITEMS, item, wallet, EARN, randomLoadout } from './store.js?v=7';
-import { Bot } from './bots.js?v=7';
-import { buildCharacter, animate } from './character.js?v=7';
-import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE, dressCharacter, buildGear } from './characters.js?v=7';
-import { loopback, relay, tabs } from './net.js?v=7';
+import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt, MAPS, setMap, mapById, clearLine } from './world.js?v=8';
+import { Match, SNOW, COLORS, TEAMS, POWERUPS, GEAR, packLoadout } from './rules.js?v=8';
+import { CATEGORIES, ITEMS, item, wallet, EARN, randomLoadout, tryOwnerCode } from './store.js?v=8';
+import { Bot } from './bots.js?v=8';
+import { buildCharacter, animate } from './character.js?v=8';
+import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE, dressCharacter, buildGear, animateGear } from './characters.js?v=8';
+import { loopback, relay, tabs } from './net.js?v=8';
 
-const VERSION = 7;
+const VERSION = 8;
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const debug = location.hash.includes('debug');
@@ -586,7 +586,7 @@ function buildAvatar(p) {
   const mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: allyArrow(), depthTest: false, transparent: true }));
   mark.material.sizeAttenuation = false; mark.scale.set(0.035, 0.035, 1); mark.position.y = 2.45; mark.renderOrder = 11; g.add(mark);
   // a team-coloured ring on the snow under each player
-  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: rel === 'enemy' ? ENEMY : rel === 'ally' ? ALLY : p.color, transparent: true, opacity: 0.8, depthWrite: false }));
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: rel === 'enemy' ? ENEMY : ALLY, transparent: true, opacity: 0.8, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring);
   scene.add(g);
   const a = { g, rig, ring, tag, mark, rel, name: p.name, color: p.color, char: p.char, ch: null, shown: { x: p.x, z: p.z, y: p.y || 0, yaw: p.yaw }, speed: 0, back: false, throwAt: -1e9, hit: 0, dead: 0, stepAcc: 0, wasAir: false, wasSlide: false };
@@ -1434,8 +1434,18 @@ $('storeItems').addEventListener('click', (e) => {
   dressShowcase(); renderStore();
 });
 $('storeBtn').onclick = () => { audio(); renderStore(); show('store'); };
-$('storeBack').onclick = () => { updateCanes(); show('home'); };
+$('storeBack').onclick = () => { updateCanes(); dressShowcase(); show('home'); };
 updateCanes();
+// the owner's link unlocks everything on this browser
+if (qs.get('owner')) {
+  tryOwnerCode(qs.get('owner')).then((ok) => {
+    const u = new URL(location.href); u.searchParams.delete('owner'); history.replaceState(null, '', u.pathname + u.search + u.hash);
+    homeError(ok ? 'Owner mode is on: every Store item is unlocked on this browser.' : 'That owner code did not match.');
+    $('homeErr').classList.toggle('ok', ok);
+    renderStore(); dressShowcase();
+  });
+}
+if (wallet.owner) $('storeCanes').title = 'Owner mode: everything unlocked';
 
 // ---------- maps ----------
 let mapChoice = localStorage.getItem('bsnow_map') || 'park', mapsBack = 'home';
@@ -1655,7 +1665,10 @@ function frame() {
         // hand: wind up while charging, punch forward right after a throw
         const c = charge(), since = (now - lastThrowAt) / 1000;
         const fling = since < 0.25 ? Math.sin((since / 0.25) * Math.PI) : 0;
-        hand.position.set(handRest.x - c * 0.05, handRest.y + c * 0.08 + (input.scoopDown ? -0.25 : 0), handRest.z + c * 0.18 - fling * 0.25);
+        const isBlaster = fpGearId === 'blaster', kick = isBlaster && since < 0.12 ? 1 - since / 0.12 : 0;
+        if (isBlaster) hand.position.set(handRest.x - 0.05, handRest.y + 0.02 + (input.scoopDown ? -0.25 : 0), handRest.z + kick * 0.06);
+        else hand.position.set(handRest.x - c * 0.05, handRest.y + c * 0.08 + (input.scoopDown ? -0.25 : 0), handRest.z + c * 0.18 - fling * 0.25);
+        if (fpGear) animateGear(fpGear, { charge: c, sinceThrow: since, scoop: !!input.scoopDown }, now);
         hand.rotation.set(c * 0.5 - fling * 0.6, 0, -c * 0.2);
         myBall.visible = p.ammo > 0 && since > 0.18;
         hand.visible = p.alive && view === 1;
@@ -1682,7 +1695,7 @@ function frame() {
         const dir = SHOW.dir || 1;
         camera.position.set(SHOW.x - side * dir, 1.35, SHOW.z + 3.7 * dir);
         camera.lookAt(SHOW.x - side * dir, 1.05, SHOW.z);
-        if (showcase.ch) animateCharacter(showcase.ch, { speed: 0, air: false, slide: false, crouch: false, scoop: false, charge: 0, sinceThrow: 9, hit: 0, dead: false, hasBall: true, cheer: performance.now() < showcase.cheerUntil, sad: false, back: false }, dt);
+        if (showcase.ch) animateCharacter(showcase.ch, { speed: 0, air: false, slide: false, crouch: false, scoop: false, charge: 0, sinceThrow: 9, hit: 0, dead: false, hasBall: true, cheer: performance.now() < showcase.cheerUntil, sad: false, back: false, ...(window.__demo || {}) }, dt);
       } else {
         const a = now / 9000;
         camera.position.set(Math.cos(a) * 17, 6.5, Math.sin(a) * 17);

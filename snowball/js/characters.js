@@ -11,7 +11,11 @@ export const CHARACTERS = [
   { id: 'mage', name: 'Frost Wizard' },
   { id: 'rogue', name: 'Rogue' },
   { id: 'rogue_hooded', name: 'Hooded Ranger' },
+  // Originals made for this game, in code: they borrow only the skeleton, so the same moves play on them.
+  { id: 'pip', name: 'Pip the Snow Kid', original: true },
+  { id: 'yuki', name: 'Yuki the Yeti', original: true },
 ];
+const ORIGINALS = { pip: buildPip, yuki: buildYuki };
 export const charIndex = (id) => Math.max(0, CHARACTERS.findIndex((c) => c.id === id));
 
 const HEIGHT = 1.78; // metres, about the size of the game's players
@@ -26,6 +30,7 @@ export function loadMoves() {
 export let VERSION_TAG = 3;
 export function setVersion(v) { VERSION_TAG = v; }
 export function loadCharacter(id) {
+  if (ORIGINALS[id]) id = 'rogue'; // the originals only need a skeleton to hang their parts on
   if (!cache.has(id)) cache.set(id, loader.loadAsync(new URL(`${id}.glb?v=${VERSION_TAG}`, base).href));
   return cache.get(id);
 }
@@ -38,6 +43,11 @@ const snowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9
 export async function makeCharacter(id, color) {
   const [gltf, clips] = await Promise.all([loadCharacter(id), loadMoves()]);
   const model = cloneSkinned(gltf.scene);
+  if (ORIGINALS[id]) { // hide the borrowed body and build ours on the same bones
+    model.traverse((o) => { if (o.isMesh) o.userData.borrowed = true; });
+    model.traverse((o) => { if (o.userData.borrowed) o.visible = false; });
+    ORIGINALS[id]((n) => model.getObjectByName(n));
+  }
   model.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true; o.receiveShadow = true;
@@ -60,6 +70,7 @@ export async function makeCharacter(id, color) {
   const tail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.08), scarfMat); tail.position.set(0.16, -0.32, 0.3); tail.rotation.set(0.25, 0, 0.12); scarf.add(tail);
   const tail2 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.09), stripe); tail2.position.set(0.16, -0.5, 0.31); tail2.rotation.copy(tail.rotation); scarf.add(tail2);
   scarf.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  scarf.userData.tails = [tail, tail2];
   const head = bone('head');
   if (head) { scarf.position.set(0, -0.08, 0); head.parent.add(scarf); scarf.position.copy(head.position).add(new THREE.Vector3(0, -0.12, 0.02)); }
   // the snowball in the right hand
@@ -91,6 +102,16 @@ function play(ch, name, fade = 0.18, opts = {}) {
 }
 
 // s: { speed, air, vy, slide, crouch, scoop, charge, sinceThrow, hit (0..1, 1 = just hit), dead, hasBall, cheer, sad, back }
+const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _dir = new THREE.Vector3();
+function aimArm(ch, raise) {
+  const upper = ch.model.getObjectByName('upperarmr'), lower = ch.model.getObjectByName('lowerarmr'), wrist = ch.model.getObjectByName('wristr');
+  if (!upper || !lower) return;
+  ch.holder.updateMatrixWorld(true);
+  _dir.set(0.15, raise, 1).normalize().applyQuaternion(ch.model.getWorldQuaternion(_q1)); // forward, a touch toward the middle
+  upper.parent.getWorldQuaternion(_q2).invert();
+  upper.quaternion.copy(_q2.multiply(_q1.setFromUnitVectors(_up, _dir)));
+  lower.quaternion.identity(); if (wrist) wrist.quaternion.identity();
+}
 export function animateCharacter(ch, s, dt) {
   const now = performance.now();
   // one-shot moves that play over everything until they end
@@ -122,7 +143,15 @@ export function animateCharacter(ch, s, dt) {
   }
   ch.lastAir = s.air;
   ch.mixer.update(dt);
-  ch.ball.visible = s.hasBall && (s.charge > 0 || s.sinceThrow > 0.3) && !s.dead && !s.slide;
+  ch.ball.visible = s.hasBall && (s.charge > 0 || s.sinceThrow > 0.3) && !s.dead && !s.slide && ch.gearId !== 'blaster' && ch.gearId !== 'sling';
+  // the blaster: hold the arm up and point it forward while firing
+  if (ch.gearId === 'blaster' && !s.dead && !s.slide && (s.charge > 0 || s.sinceThrow < 0.8)) aimArm(ch, s.sinceThrow < 0.14 ? 0.05 + (1 - s.sinceThrow / 0.14) * 0.25 : 0.05);
+  if (ch.gear) animateGear(ch.gear, s, now);
+  // scarf ends and hats sway as you move
+  const sway = Math.sin(now / 170) * (0.06 + Math.min(1, s.speed / 4) * 0.12);
+  const tails = ch.scarf?.userData.tails;
+  if (tails) { tails[0].rotation.x = 0.25 + Math.min(1, s.speed / 4) * 0.5 + sway; tails[1].rotation.x = tails[0].rotation.x; tails[0].rotation.z = 0.12 + sway * 0.6; }
+  if (ch.hat) { ch.hat.rotation.z = Math.sin(now / 240) * 0.03 * (1 + s.speed / 2); ch.hat.rotation.x = -Math.min(1, s.speed / 4) * 0.12 + (s.air ? 0.1 : 0); }
   // snow stuck on the body melts away
   for (let i = ch.stuck.length - 1; i >= 0; i--) {
     const m = ch.stuck[i]; m.userData.age += dt;
@@ -167,9 +196,18 @@ export function setOutline(ch, color) {
     ch.outlineMat = outlineMaterial(color);
     const meshes = [];
     ch.model.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+    const parts = [];
+    ch.model.traverse((o) => { if (o.userData.part && o.userData.outline !== false) parts.push(o); });
+    for (const o of parts) { // the originals: a slightly bigger copy turned inside out
+      const out = new THREE.Mesh(o.geometry, ch.outlineMat);
+      out.position.copy(o.position); out.quaternion.copy(o.quaternion); out.scale.copy(o.scale).multiplyScalar(1.09);
+      out.castShadow = false; out.renderOrder = -0.5;
+      o.parent.add(out);
+    }
     for (const o of meshes) {
+      if (!o.visible) continue;
       const out = new THREE.SkinnedMesh(o.geometry, ch.outlineMat);
-      out.userData.src = o.name; out.visible = o.visible;
+      out.userData.src = o.name; out.visible = o.visible; out.userData.srcVisible = o.visible;
       out.bind(o.skeleton, o.bindMatrix);
       out.position.copy(o.position); out.quaternion.copy(o.quaternion); out.scale.copy(o.scale);
       out.frustumCulled = false; out.castShadow = false; out.receiveShadow = false;
@@ -221,19 +259,56 @@ export function buildGear(id) {
   const g = new THREE.Group();
   const add = (geo, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(geo, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); k.castShadow = true; g.add(k); return k; };
   if (id === 'sling') {
-    const wood = M(0x8a5a2b), band = M(0xd8333f);
+    const wood = M(0x8a5a2b), band = M(0xd8333f), leather = M(0x6b3a1e);
     add(new THREE.CylinderGeometry(0.06, 0.07, 0.45, 8), wood, 0, 0.05, 0);
     for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.055, 0.35, 8), wood, s * 0.11, 0.38, 0, 0, 0, s * -0.45);
-    add(new THREE.BoxGeometry(0.42, 0.04, 0.04), band, 0, 0.52, 0);
+    // the band: two stretchy strands to a pouch that pulls back while you aim
+    const strands = [-1, 1].map(() => add(new THREE.BoxGeometry(0.035, 1, 0.035), band));
+    const pouch = add(new THREE.SphereGeometry(0.075, 10, 8), leather, 0, 0.52, 0); pouch.scale.set(1.4, 0.7, 1.1);
+    const shot = add(new THREE.SphereGeometry(0.09, 12, 10), M(0xffffff, { roughness: 0.8 }), 0, 0.52, 0);
+    g.userData = { kind: 'sling', strands, pouch, shot, tips: [new THREE.Vector3(-0.2, 0.53, 0), new THREE.Vector3(0.2, 0.53, 0)] };
+    animateGear(g, { charge: 0, sinceThrow: 9 });
   } else if (id === 'blaster') {
     const blue = M(0x2f7de1, { roughness: 0.4 }), white = M(0xf4f8ff, { roughness: 0.4 }), orange = M(0xff8a1e, { roughness: 0.4 });
-    add(new THREE.BoxGeometry(0.22, 0.26, 0.62), blue, 0, 0.12, 0.15);
-    add(new THREE.CylinderGeometry(0.08, 0.08, 0.45, 14), white, 0, 0.17, 0.62, Math.PI / 2);
-    add(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 14), orange, 0, 0.17, 0.86, Math.PI / 2);
-    add(new THREE.SphereGeometry(0.16, 14, 10), white, 0, 0.36, 0.05); // the snow tank on top
-    add(new THREE.BoxGeometry(0.12, 0.28, 0.14), blue, 0, -0.1, -0.05, -0.3);
+    const gun = new THREE.Group(); g.add(gun);
+    const gadd = (...a) => { const k = add(...a); g.remove(k); gun.add(k); return k; };
+    gadd(new THREE.BoxGeometry(0.22, 0.26, 0.62), blue, 0, 0.12, 0.15);
+    gadd(new THREE.CylinderGeometry(0.08, 0.08, 0.45, 14), white, 0, 0.17, 0.62, Math.PI / 2);
+    gadd(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 14), orange, 0, 0.17, 0.86, Math.PI / 2);
+    const tank = gadd(new THREE.SphereGeometry(0.16, 14, 10), white, 0, 0.36, 0.05); // the snow tank on top
+    gadd(new THREE.BoxGeometry(0.12, 0.28, 0.14), blue, 0, -0.1, -0.05, -0.3);
+    const flash = gadd(new THREE.SphereGeometry(0.14, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }), 0, 0.17, 0.98);
+    flash.castShadow = false; flash.visible = false;
+    g.userData = { kind: 'blaster', gun, tank, flash };
   }
   return g;
+}
+// Gear moves: the slingshot's band pulls back as you aim and snaps when you let go;
+// the blaster kicks back with a puff at the muzzle, and its snow tank wobbles while you make more snowballs.
+const _a = new THREE.Vector3(), _b = new THREE.Vector3();
+export function animateGear(g, s, t = performance.now()) {
+  const u = g?.userData;
+  if (!u || !u.kind) return;
+  if (u.kind === 'sling') {
+    let pull = Math.min(1, s.charge || 0) * 0.36;
+    const st = s.sinceThrow ?? 9;
+    if (!s.charge && st < 0.45) pull = -Math.sin(st * 38) * Math.exp(-st * 9) * 0.09; // the snap
+    u.pouch.position.set(0, 0.52 - pull, 0);
+    u.shot.position.copy(u.pouch.position);
+    u.shot.visible = (s.charge || 0) > 0 || st > 0.35;
+    u.strands.forEach((k, i) => {
+      _a.copy(u.tips[i]); _b.copy(u.pouch.position);
+      k.position.copy(_a).add(_b).multiplyScalar(0.5);
+      k.scale.set(1, _a.distanceTo(_b), 1);
+      k.rotation.set(0, 0, Math.atan2(-(_b.x - _a.x), _b.y - _a.y));
+    });
+  } else if (u.kind === 'blaster') {
+    const st = s.sinceThrow ?? 9, kick = st < 0.14 ? 1 - st / 0.14 : 0;
+    u.gun.position.set(0, 0, -kick * 0.12);
+    u.gun.rotation.x = -kick * 0.18;
+    u.flash.visible = st < 0.07; u.flash.scale.setScalar(0.6 + st * 10);
+    u.tank.scale.setScalar(s.scoop ? 1 + Math.sin(t / 70) * 0.12 : 1);
+  }
 }
 const HIDE_FOR_HAT = /Helmet|_Hat$/;
 // colours multiply the character's own painted texture, so light colours keep its detail
@@ -247,7 +322,7 @@ export function dressCharacter(ch, ld) {
     if (ch.hat) ch.hat.parent.remove(ch.hat);
     ch.hat = null; ch.hatId = hat;
     const head = ch.model.getObjectByName('head');
-    ch.model.traverse((o) => { if (o.isMesh && (HIDE_FOR_HAT.test(o.name) || HIDE_FOR_HAT.test(o.userData.src || ''))) o.visible = hat === 'none'; });
+    ch.model.traverse((o) => { if (o.isMesh && !o.userData.borrowed && (HIDE_FOR_HAT.test(o.name) || HIDE_FOR_HAT.test(o.userData.src || ''))) o.visible = hat === 'none'; });
     if (hat !== 'none' && head) { ch.hat = buildHat(hat); head.add(ch.hat); }
   }
   // outfit colour (clothes), scarf and cape
@@ -256,10 +331,13 @@ export function dressCharacter(ch, ld) {
     ch.outfitId = outfit; ch.capeId = cape;
     ch.model.traverse((o) => {
       if (!o.isMesh || !o.material?.color) return;
-      if (/_Body$|_Leg(Left|Right)$/.test(o.name)) o.material.color.setHex(OUTFIT[outfit] ?? 0xffffff);
-      if (/_Cape$/.test(o.name)) { o.visible = cape !== 'none'; o.material.color.setHex(CAPE[cape] ?? 0xffffff); }
+      if (/_Body$|_Leg(Left|Right)$/.test(o.name)) {
+        if (o.userData.base !== undefined) o.material.color.setHex(o.userData.base).multiply(new THREE.Color(OUTFIT[outfit] ?? 0xffffff));
+        else o.material.color.setHex(OUTFIT[outfit] ?? 0xffffff);
+      }
+      if (/_Cape$/.test(o.name)) { o.visible = cape !== 'none' && !o.userData.borrowed; o.material.color.setHex(CAPE[cape] ?? 0xffffff); }
     });
-    ch.model.traverse((o) => { if (o.isSkinnedMesh && /_Cape$/.test(o.userData.src || '')) o.visible = cape !== 'none'; });
+    ch.model.traverse((o) => { if (o.isSkinnedMesh && /_Cape$/.test(o.userData.src || '') && o.userData.srcVisible !== false) o.visible = cape !== 'none'; });
   }
   if (ch.scarfId !== scarf) {
     ch.scarfId = scarf;
@@ -269,8 +347,99 @@ export function dressCharacter(ch, ld) {
   if (ch.gearId !== gear) {
     if (ch.gear) ch.gear.parent.remove(ch.gear);
     ch.gear = null; ch.gearId = gear;
-    const slot = ch.model.getObjectByName('handslotr') || ch.model.getObjectByName('handr');
-    if (gear !== 'hands' && slot) { ch.gear = buildGear(gear); ch.gear.rotation.y = Math.PI / 2; slot.add(ch.gear); }
+    const hand = ch.model.getObjectByName('handr');
+    if (gear !== 'hands' && hand) {
+      ch.gear = buildGear(gear);
+      if (gear === 'blaster') { ch.gear.rotation.set(-Math.PI / 2, 0, 0); ch.gear.position.set(0, 0.02, 0.05); } // barrel along the arm
+      else { ch.gear.position.set(0, 0.02, 0); ch.gear.rotation.set(0, Math.PI / 2, 0); } // fork out past the fist
+      hand.add(ch.gear);
+    }
     ch.ball.visible = gear !== 'blaster'; // the blaster keeps its snow in the tank
+  }
+}
+
+// ---------- original characters, built from simple shapes on the skeleton's bones ----------
+// Each bone points along its own +y toward the next bone; the face looks along +z. Sizes are in the model's units.
+function partMaker(bone) {
+  const mats = new Map();
+  const matOf = (color, o = {}) => { const k = color + JSON.stringify(o); if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...o })); return mats.get(k); };
+  return function part(boneName, geo, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1], opts = {}) {
+    const b = bone(boneName); if (!b) return null;
+    const m = new THREE.Mesh(geo, opts.own ? new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...(opts.mat || {}) }) : matOf(color, opts.mat || {}));
+    m.position.set(...pos); m.rotation.set(...rot); m.scale.set(...scale);
+    m.castShadow = true; m.receiveShadow = true;
+    m.userData.part = true;
+    if (opts.outline === false) m.userData.outline = false;
+    if (opts.name) { m.name = opts.name; m.userData.base = color; }
+    b.add(m);
+    return m;
+  };
+}
+const capsule = (r, len) => new THREE.CapsuleGeometry(r, Math.max(0.01, len), 6, 12);
+const ball = (r, w = 20, h = 14) => new THREE.SphereGeometry(r, w, h);
+const rbox = (w, h, d, rr = 0.08) => { const g = new THREE.BoxGeometry(w, h, d, 3, 3, 3); const p = g.attributes.position, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = Math.min(1, rr * 6); const n = v.clone().normalize(); v.lerp(n.multiply(new THREE.Vector3(w, h, d).multiplyScalar(0.62)), k * 0.35); p.setXYZ(i, v.x, v.y, v.z); } g.computeVertexNormals(); return g; };
+function face(part, bone, skin, y, z, eyeColor = 0x1b2030) {
+  for (const s of [-1, 1]) {
+    part(bone, ball(0.085, 14, 10), eyeColor, [s * 0.17, y, z], [0, 0, 0], [1, 1.25, 0.6], { outline: false });
+    part(bone, ball(0.03, 8, 6), 0xffffff, [s * 0.17 + 0.03, y + 0.04, z + 0.05], [0, 0, 0], [1, 1, 1], { outline: false });
+    part(bone, ball(0.07, 12, 8), 0xff8fa0, [s * 0.3, y - 0.14, z - 0.04], [0, 0, 0], [1, 0.6, 0.4], { outline: false, mat: { transparent: true, opacity: 0.85 } });
+  }
+  part(bone, new THREE.TorusGeometry(0.06, 0.018, 6, 12, Math.PI), 0x6a2a2a, [0, y - 0.2, z - 0.01], [0, 0, Math.PI], [1, 1, 1], { outline: false });
+}
+// Pip: a round-faced snow kid in a puffy teal parka with a furry hood, mittens and boots.
+function buildPip(bone) {
+  const part = partMaker(bone);
+  const PARKA = 0x1fb5a8, PARKA_D = 0x168a80, FUR = 0xfff6e6, SKIN = 0xffd9b8, PANTS = 0x34405e, BOOT = 0x8a4b2a, MITT = 0xffc23f;
+  // head and hood
+  part('head', ball(0.42), SKIN, [0, 0.48, 0.2], [0, 0, 0], [1, 0.95, 0.85]);
+  part('head', ball(0.56, 22, 16), PARKA, [0, 0.52, -0.14], [0, 0, 0], [1, 1, 0.85], { name: 'Pip_Body' });
+  part('head', new THREE.TorusGeometry(0.42, 0.1, 10, 26), FUR, [0, 0.5, 0.3], [0, 0, 0], [1, 1.05, 0.8]);
+  part('head', ball(0.12), FUR, [0, 1.1, -0.02]); // pompom
+  face(part, 'head', SKIN, 0.5, 0.52);
+  // puffy parka body
+  part('chest', ball(0.36), PARKA, [0, 0.1, 0.0], [0, 0, 0], [1.05, 0.9, 0.85], { name: 'Pip_Body' });
+  part('spine', ball(0.36), PARKA_D, [0, 0.18, 0], [0, 0, 0], [1.08, 0.82, 0.88], { name: 'Pip_Body' });
+  part('spine', new THREE.TorusGeometry(0.33, 0.06, 8, 24), FUR, [0, 0.0, 0], [Math.PI / 2, 0, 0], [1.05, 0.88, 1]);
+  part('chest', new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6), 0xffd23f, [0, 0.05, 0.31], [0, 0, 0], [1, 1, 1], { outline: false }); // zip
+  part('hips', ball(0.25), PANTS, [0, 0.03, 0], [0, 0, 0], [1.1, 0.7, 0.9], { name: 'Pip_LegLeft' });
+  // arms: puffy sleeves and big mittens
+  for (const s of ['l', 'r']) {
+    part('upperarm' + s, capsule(0.1, 0.16), PARKA, [0, 0.12, 0], [0, 0, 0], [1, 1, 1], { name: 'Pip_Body' });
+    part('lowerarm' + s, capsule(0.095, 0.18), PARKA, [0, 0.13, 0], [0, 0, 0], [1, 1, 1], { name: 'Pip_Body' });
+    part('lowerarm' + s, new THREE.TorusGeometry(0.095, 0.035, 8, 16), FUR, [0, 0.25, 0], [Math.PI / 2, 0, 0]);
+    part('hand' + s, ball(0.12), MITT, [0, 0.03, 0.01], [0, 0, 0], [1, 1.1, 0.85]);
+    part('hand' + s, ball(0.05), MITT, [s === 'l' ? 0.1 : -0.1, 0.0, 0.03]); // thumb
+    // legs: trousers and chunky boots
+    part('upperleg' + s, capsule(0.11, 0.14), PANTS, [0, 0.11, 0], [0, 0, 0], [1, 1, 1], { name: 'Pip_LegLeft' });
+    part('lowerleg' + s, capsule(0.1, 0.06), PANTS, [0, 0.06, 0], [0, 0, 0], [1, 1, 1], { name: 'Pip_LegLeft' });
+    part('foot' + s, rbox(0.24, 0.32, 0.2), BOOT, [0, 0.07, 0.04], [0, 0, 0]);
+    part('foot' + s, new THREE.TorusGeometry(0.12, 0.04, 8, 16), FUR, [0, -0.04, 0.04], [Math.PI / 2, 0, 0], [1, 0.85, 1]);
+  }
+}
+// Yuki: a small fluffy yeti with a pale blue face, little horns and big blue paws.
+function buildYuki(bone) {
+  const part = partMaker(bone);
+  const FUR = 0xf4f8ff, FUR_D = 0xdde8f5, FACE = 0x9fd3f0, HORN = 0x7f8fb3, PAW = 0x6fb7e0;
+  const fluff = (r) => new THREE.IcosahedronGeometry(r, 1);
+  part('head', fluff(0.52), FUR, [0, 0.48, -0.02], [0, 0.3, 0], [1.02, 0.98, 1], { name: 'Yuki_Body', mat: { flatShading: true } });
+  part('head', ball(0.34), FACE, [0, 0.42, 0.25], [0, 0, 0], [1, 0.95, 0.6]);
+  for (const s of [-1, 1]) {
+    part('head', new THREE.ConeGeometry(0.09, 0.32, 10), HORN, [s * 0.32, 0.95, 0], [0, 0, s * -0.45]);
+    part('head', fluff(0.13), FUR, [s * 0.5, 0.62, 0.0], [0, 0, 0], [0.7, 1, 0.8], { mat: { flatShading: true } }); // ears
+  }
+  face(part, 'head', FACE, 0.48, 0.44);
+  part('head', ball(0.06), 0x355a8a, [0, 0.4, 0.46], [0, 0, 0], [1.2, 0.8, 0.8], { outline: false }); // nose
+  for (const s of [-1, 1]) part('head', new THREE.ConeGeometry(0.035, 0.08, 6), 0xffffff, [s * 0.07, 0.27, 0.43], [Math.PI, 0, 0], [1, 1, 1], { outline: false }); // little fangs
+  part('chest', fluff(0.4), FUR, [0, 0.08, 0], [0, 0.5, 0], [1.1, 0.95, 0.9], { name: 'Yuki_Body', mat: { flatShading: true } });
+  part('spine', fluff(0.4), FUR_D, [0, 0.12, 0.02], [0, 1, 0], [1.12, 0.9, 0.95], { name: 'Yuki_Body', mat: { flatShading: true } });
+  part('spine', ball(0.24), FACE, [0, 0.2, 0.25], [0, 0, 0], [1, 1.1, 0.45]); // belly
+  part('hips', fluff(0.28), FUR_D, [0, 0.03, 0], [0, 0.2, 0], [1.15, 0.75, 1], { name: 'Yuki_LegLeft', mat: { flatShading: true } });
+  for (const s of ['l', 'r']) {
+    part('upperarm' + s, capsule(0.12, 0.14), FUR, [0, 0.12, 0], [0, 0, 0], [1, 1, 1], { name: 'Yuki_Body' });
+    part('lowerarm' + s, capsule(0.12, 0.16), FUR, [0, 0.13, 0], [0, 0, 0], [1, 1, 1], { name: 'Yuki_Body' });
+    part('hand' + s, ball(0.13), PAW, [0, 0.03, 0.01], [0, 0, 0], [1.05, 1, 0.9]);
+    part('upperleg' + s, capsule(0.13, 0.12), FUR, [0, 0.11, 0], [0, 0, 0], [1, 1, 1], { name: 'Yuki_LegLeft' });
+    part('lowerleg' + s, capsule(0.12, 0.05), FUR, [0, 0.06, 0], [0, 0, 0], [1, 1, 1], { name: 'Yuki_LegLeft' });
+    part('foot' + s, ball(0.16), PAW, [0, 0.08, 0.03], [0, 0, 0], [1, 1.5, 0.7]);
   }
 }

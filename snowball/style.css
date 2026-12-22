@@ -235,3 +235,4 @@ svg.cane{width:18px;height:18px;vertical-align:-3px;filter:drop-shadow(0 1px 1px
 .storeL .small{color:#3d5a76;margin:2px 0}
 .menuL .hint{margin:0}
 .item .sw{display:inline-block;width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.err.ok{background:#e3f7ea;color:#16803c}
