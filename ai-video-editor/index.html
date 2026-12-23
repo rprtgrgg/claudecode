@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Talking Head Auto Editor</title>
-<link rel="stylesheet" href="styles.css?v=2">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 <header>
-  <div class="brand"><span class="logo">▶</span> Talking Head Auto Editor <span class="ver">v2</span></div>
+  <div class="brand"><span class="logo">▶</span> Talking Head Auto Editor <span class="ver">v3</span></div>
   <div class="hint">Everything runs in your browser. Your video is never uploaded.</div>
 </header>
 <main>
@@ -65,7 +65,7 @@
       <details>
         <summary>Captions engine (optional)</summary>
         <label>Caption quality
-          <select id="quality"><option value="best">Best (big one-time download)</option><option value="fast">Faster (smaller, less accurate)</option></select>
+          <select id="quality"><option value="balanced">Balanced (one-time download, about 0.5 GB)</option><option value="best">Best (one-time download, about 1.6 GB)</option><option value="fast">Fast (about 0.25 GB, less accurate)</option></select>
         </label>
         <label>Use my own speech key instead
           <select id="provider"><option value="local">No, use the free one in my browser</option><option value="groq">Groq key</option><option value="openai">OpenAI key</option></select>
@@ -104,6 +104,6 @@
   </section>
 </main>
 
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>
