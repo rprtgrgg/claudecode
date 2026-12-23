@@ -151,12 +151,16 @@ function drawCaption(ctx: Ctx, plan: Plan, g: CaptionGroup, t: number, u: number
   ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   const texts = g.words.map(w => upper ? w.text.toUpperCase() : w.text);
   const space = ctx.measureText(' ').width;
-  const lines = wrapLines(ctx, texts, W * 0.88);
+  // Keep inside the part of the screen that TikTok, Reels and Shorts leave clear (their buttons and
+  // description cover the bottom third and the right edge).
+  const lines = wrapLines(ctx, texts, W * (H > W ? 0.78 : 0.88));
   const lineH = size * 1.12;
   // Below the chin when there is room, never lower than the app buttons on Reels/TikTok.
   const block = lines.length * lineH;
   const fb = faceBottom(plan, t) + 40 * u + block / 2;
-  const cy = Math.min(H * (H > W ? 0.8 : 0.86) - block / 2 + lineH / 2, Math.max(H * (H > W ? 0.7 : 0.78), fb));
+  const cy = H > W
+    ? Math.min(H * 0.655 - block / 2 + lineH / 2, Math.max(H * 0.5, fb))
+    : Math.min(H * 0.86 - block / 2 + lineH / 2, Math.max(H * 0.78, fb));
   const appear = t - g.t0;
   const scale = look === 'minimal' ? 1 : 0.8 + 0.2 * backOut(appear / 0.16, 2.2);
   ctx.globalAlpha = clamp(appear / 0.07);
@@ -237,7 +241,7 @@ function drawPop(ctx: Ctx, plan: Plan, p: Pop, t: number, u: number) {
   const bw = tw + (big ? 90 : 70) * u, bh = size * 1.3;
   // Sit in the space above the head when there is room, else high on the frame; never over the eyes.
   const room = headTop(plan, t);
-  const cy = clamp(room - bh * 0.6, H * 0.12 + bh / 2, H * 0.2);
+  const cy = clamp(room - bh * 0.6, H * (H > W ? 0.155 : 0.12) + bh / 2, H * 0.24);
   const cx = W / 2 + (p.side ? 1 : -1) * Math.min(W * 0.12, (W - bw) / 2 - 30 * u);
   ctx.globalAlpha = clamp(a / 0.06) * (0.3 + 0.7 * out);
   ctx.translate(cx, cy + (1 - out) * -30 * u); ctx.rotate(tilt + 0.02 * Math.sin(a * 10) * (1 - clamp(a / life))); ctx.scale(sc, sc);
@@ -270,7 +274,7 @@ function drawTitle(ctx: Ctx, plan: Plan, t: number, u: number) {
   const words = (S.look === 'bold' ? T.text.toUpperCase() : T.text).split(/\s+/);
   const lines = wrapLines(ctx, words, W * 0.78).map(l => l.map(k => words[k]).join(' '));
   const lh = size * 1.18, bw = Math.max(...lines.map(l => ctx.measureText(l).width)) + 70 * u, bh = lines.length * lh + 46 * u;
-  const cy = (H > W ? H * 0.115 : H * 0.14) + (1 - easeOut(a / 0.35)) * -60 * u + (1 - out) * -40 * u;
+  const cy = (H > W ? H * 0.2 : H * 0.14) + (1 - easeOut(a / 0.35)) * -60 * u + (1 - out) * -40 * u;
   ctx.globalAlpha = Math.min(clamp(a / 0.2), out);
   const sc = backOut(a / 0.3, 1.6);
   ctx.translate(W / 2, cy); ctx.scale(sc, sc); ctx.rotate(-0.025);
@@ -289,7 +293,7 @@ function drawTitle(ctx: Ctx, plan: Plan, t: number, u: number) {
 function drawNameTag(ctx: Ctx, plan: Plan, t: number, u: number) {
   const { w: W, h: H } = plan.out; const S = plan.settings; const N = plan.nameTag!;
   const a = t - N.t0, out = clamp((N.t1 - t) / 0.3);
-  const x = 50 * u, y = H > W ? H * 0.11 : H * 0.16;
+  const x = 110 * u, y = H > W ? H * 0.19 : H * 0.16;
   ctx.save();
   ctx.font = `900 ${56 * u}px ${FONT}`; const nw = ctx.measureText(N.name).width;
   ctx.font = `800 ${34 * u}px ${FONT}`; const rw = N.role ? ctx.measureText(N.role).width : 0;
@@ -310,7 +314,7 @@ function drawEndCard(ctx: Ctx, plan: Plan, t: number, u: number) {
   const a = t - E.t0;
   ctx.save();
   ctx.fillStyle = `rgba(8,8,12,${0.62 * easeOut(a / 0.5)})`; ctx.fillRect(0, 0, W, H);
-  const cy = H > W ? H * 0.68 : H * 0.62;
+  const cy = H > W ? H * 0.5 : H * 0.62;
   ctx.translate(W / 2, cy);
   ctx.font = `900 ${96 * u}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const words = (S.look === 'bold' ? E.text.toUpperCase() : E.text).split(/\s+/);
