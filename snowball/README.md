@@ -77,9 +77,21 @@ Version 10 (Dec 23):
   bells in games, a bit faster and busier in the last 30 s (or the last waves / a nearly melted snowman). The 🎵 button
   (or M) cycles on, loud, off; 🔊 is the sound effects. It pauses when the tab is hidden.
 
+Version 11 (Dec 23):
+- The Barkada crew: 5 new characters made fully in code (`js/crew.js`), low-poly chibi style with big layered eyes,
+  outlines and soft shapes: Migs (spiky hair, orange puffer), Lia (swinging ponytail, earmuffs), Jojo (glasses, own
+  beanie with a bouncing pompom), Bea (twin braids, long purple coat) and Kuya Ben (backwards cap, plaid jacket).
+  Their parts hang on the same skeleton as the others, so every move, gear pose and hit reaction works. Hair, braids
+  and pompoms swing with simple physics (`stepChains`), coat hems and capes sway (`stepSwings`). Migs is the default.
+- Store hats hide their hair only when the hat covers the head (antlers and the crown sit on the hair). A Store cape
+  is made in code for these characters (`codeCape`), shown only when a coloured cape is picked.
+- Try before you buy: in the Store, "Try on" (or tapping a card) puts the item on your character, who turns slowly.
+  Gear, snowballs, splats and trails ("Try it") play a little throw with the item. Buying is a separate button, and
+  leaving the Store puts your own look back. Tests: `tests/browser/tryon.mjs`.
+
 ## Credits and licences
 - three.js (MIT), mqtt.js (MIT), Baloo 2 font (SIL Open Font License): all fine for a commercial game.
-- Sounds, music and all map pieces, hats, gear and effects are made in code for this game.
+- Sounds, music, the Barkada crew characters and all map pieces, hats, gear and effects are made in code for this game.
 - The free public relay servers (EMQX, HiveMQ) are meant for testing; a published game needs its own server.
 - Characters and animations: KayKit Adventurers by Kay Lousberg (kaylousberg.com), CC0 (free to use, no credit
   needed, given anyway). Trimmed for phones: weapons removed, one shared `models/moves.glb` for the animations.

@@ -6,7 +6,7 @@ await p.evaluate(() => { localStorage.removeItem('bsnow_music'); });
 await p.reload(); await p.waitForFunction(() => window.__game && document.getElementById('loadNote').hidden, { timeout: 60000 }); p.errorsSeen.length = 0;
 // both songs really make sound: render a few bars offline and measure how loud they are
 const lv = await p.evaluate(async () => {
-  const { makeMusic } = await import('./js/music.js?v=10');
+  const { makeMusic } = await import('./js/music.js?v=11');
   const out = {};
   for (const song of ['menu', 'game']) {
     const oc = new OfflineAudioContext(1, 44100 * 3, 44100);

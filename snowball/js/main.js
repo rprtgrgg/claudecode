@@ -2,18 +2,18 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt, aimStraight, MAPS, setMap, setExtras, extrasKey, mapById, clearLine } from './world.js?v=10';
-import { Match, SNOW, COLORS, TEAMS, POWERUPS, GEAR, packLoadout, MODES, MODE_IDS, FFA_TARGETS } from './rules.js?v=10';
-import { CATEGORIES, ITEMS, item, wallet, EARN, randomLoadout, tryOwnerCode } from './store.js?v=10';
-import { Bot } from './bots.js?v=10';
-import { makeProgress, DAILY_GIFTS, xpForLevel as xpNeed } from './progress.js?v=10';
-import { buildCharacter, animate } from './character.js?v=10';
-import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE, dressCharacter, buildGear, animateGear } from './characters.js?v=10';
-import { loopback, relay, tabs } from './net.js?v=10';
-import { makeMusic } from './music.js?v=10';
+import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt, aimStraight, MAPS, setMap, setExtras, extrasKey, mapById, clearLine } from './world.js?v=11';
+import { Match, SNOW, COLORS, TEAMS, POWERUPS, GEAR, packLoadout, MODES, MODE_IDS, FFA_TARGETS } from './rules.js?v=11';
+import { CATEGORIES, ITEMS, item, wallet, EARN, randomLoadout, tryOwnerCode } from './store.js?v=11';
+import { Bot } from './bots.js?v=11';
+import { makeProgress, DAILY_GIFTS, xpForLevel as xpNeed } from './progress.js?v=11';
+import { buildCharacter, animate } from './character.js?v=11';
+import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE, dressCharacter, buildGear, animateGear } from './characters.js?v=11';
+import { loopback, relay, tabs } from './net.js?v=11';
+import { makeMusic } from './music.js?v=11';
 const progress = makeProgress(); // daily gift, challenges, levels and badges (saved in this browser)
 
-const VERSION = 10;
+const VERSION = 11;
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const debug = location.hash.includes('debug');
@@ -1366,7 +1366,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // ---------- the game ----------
 let match = null, bots = [], transport = null, mode = 'practice', code = '';
-let myChar = CHARACTERS.some((c) => c.id === localStorage.getItem('bsnow_char')) ? localStorage.getItem('bsnow_char') : 'knight';
+let myChar = CHARACTERS.some((c) => c.id === localStorage.getItem('bsnow_char')) ? localStorage.getItem('bsnow_char') : 'migs'; // new players start as Migs, from the Barkada crew
 const SHOW = { x: 2.5, z: -15.8 }; // a quiet snowy spot for the menu character (moved to suit each map)
 let view = Number(qs.get('view') || localStorage.getItem('bsnow_view') || 3); // 3 = see your own player, 1 = through your eyes
 let shake = 0;
@@ -1494,7 +1494,7 @@ function buildShowcase() {
 }
 function dressShowcase() {
   if (!showcase.ch) return;
-  const ld = wallet.loadout;
+  const ld = lookNow();
   dressCharacter(showcase.ch, ld);
   showcase.ch.ball.material = (ballLooks[ld.ball] || ballLooks.classic)();
 }
@@ -1513,26 +1513,77 @@ setChar(myChar);
 
 // ---------- the store ----------
 let storeCat = 'gear';
+// Try before you buy: the item shows on your character in the Store (it turns slowly so you see all sides);
+// gear, snowballs, splats and trails do a little throw so you see them in action
+let tryOn = null, tryAt = 0, storeSpin = 0;
+const THROW_CATS = ['gear', 'ball', 'splat', 'trail'];
+function lookNow() { const ld = { ...wallet.loadout }; if (tryOn && !$('store').hidden) ld[tryOn.cat] = tryOn.id; return ld; }
+function setTry(cat, id) {
+  tryOn = wallet.loadout[cat] === id ? null : { cat, id };
+  tryAt = performance.now(); demoThrown = false; sfx.made();
+  dressShowcase(); renderStore();
+}
+function stopTry() { tryOn = null; if (showcase.ch) showcase.ch.holder.rotation.y = 0; dressShowcase(); }
+// the little throw in the Store: wind up, let go, splat on the snow in front
+let demoThrown = false;
+const demoBalls = [];
+function storeDemo(now) {
+  const t = ((now - tryAt) / 1000) % 3.4;
+  if (t < 0.5) { demoThrown = false; return { charge: 0, sinceThrow: 9 }; }
+  if (t < 1.7) return { charge: (t - 0.5) / 1.2, sinceThrow: 9 };
+  if (!demoThrown) { demoThrown = true; demoThrow(); }
+  return { charge: 0, sinceThrow: t - 1.7 };
+}
+function demoThrow() {
+  const ch = showcase.ch; if (!ch) return;
+  const ld = lookNow(), look = { ball: ld.ball, trail: ld.trail, splat: ld.splat };
+  const from = (ch.gearId === 'blaster' && ch.gear ? ch.gear : ch.ball).getWorldPosition(new THREE.Vector3());
+  const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(ch.model.getWorldQuaternion(new THREE.Quaternion())); dir.y = 0; dir.normalize();
+  const fast = ch.gearId === 'blaster' || ch.gearId === 'sling';
+  const m = makeBallMesh(look.ball); m.position.copy(from); scene.add(m);
+  demoBalls.push({ m, look, v: dir.multiplyScalar(fast ? 4.2 : 3.2).setY(fast ? 1.2 : 2.2), age: 0 });
+  sfx.throw(0.6);
+}
+function stepDemoBalls(dt, now) {
+  for (let i = demoBalls.length - 1; i >= 0; i--) {
+    const b = demoBalls[i]; b.age += dt;
+    b.v.y -= 9.8 * dt; b.m.position.addScaledVector(b.v, dt);
+    b.m.rotation.x += 0.2; b.m.rotation.y += 0.13;
+    if (b.look.ball === 'rainbow') b.m.material.color.setHSL((now / 600) % 1, 0.9, 0.6);
+    ballTrail(b.m.position, b.look, false, now);
+    if (b.m.position.y < 0.12 || b.age > 1.6) {
+      const at = { x: b.m.position.x, y: 0.15, z: b.m.position.z };
+      splatFx(at, true); if (b.look.splat && b.look.splat !== 'classic') splatStyle(b.look.splat, at, false);
+      sfx.made();
+      scene.remove(b.m); demoBalls.splice(i, 1);
+    }
+  }
+}
 function renderStore() {
   updateCanes();
   $('storeTabs').innerHTML = CATEGORIES.map((c) => `<button data-cat="${c.id}" class="${c.id === storeCat ? 'on' : ''}">${esc(c.name)}</button>`).join('');
   const ld = wallet.loadout;
   $('storeItems').innerHTML = ITEMS.filter((i) => i.cat === storeCat).map((i) => {
     const own = wallet.owned(i.cat, i.id), on = ld[i.cat] === i.id;
+    const trying = tryOn && tryOn.cat === i.cat && tryOn.id === i.id;
+    const tryBtn = on ? '' : `<button class="try ${trying ? 'now' : ''}" data-try="${i.id}">${trying ? 'Trying' : THROW_CATS.includes(i.cat) ? 'Try it' : 'Try on'}</button>`;
     const btn = on ? '<button class="equipped" disabled>Using</button>' : own ? `<button class="equip" data-equip="${i.id}">Use</button>`
       : `<button data-buy="${i.id}" ${wallet.canes < i.price ? 'disabled' : ''}>Buy for ${i.price}</button>`;
-    return `<div class="item ${on ? 'on' : ''}"><div class="ic">${i.swatch ? `<span class="sw" style="background:${i.swatch}"></span>` : i.icon}</div><b>${esc(i.name)}</b><p>${esc(i.text)}</p>${btn}</div>`;
+    return `<div class="item ${on ? 'on' : ''} ${trying ? 'trying' : ''}" data-item="${i.id}"><div class="ic">${i.swatch ? `<span class="sw" style="background:${i.swatch}"></span>` : i.icon}</div><b>${esc(i.name)}</b><p>${esc(i.text)}</p><div class="btns">${tryBtn}${btn}</div></div>`;
   }).join('');
 }
 $('storeTabs').addEventListener('click', (e) => { const c = e.target.closest('button')?.dataset.cat; if (c) { storeCat = c; renderStore(); } });
 $('storeItems').addEventListener('click', (e) => {
-  const b = e.target.closest('button'); if (!b) return;
+  const b = e.target.closest('button');
+  if (!b) { const card = e.target.closest('.item'); if (card && !card.classList.contains('on')) setTry(storeCat, card.dataset.item); return; } // tap a card to try it
+  if (b.dataset.try) { setTry(storeCat, b.dataset.try); return; }
+  tryOn = null;
   if (b.dataset.buy) { if (wallet.buy(storeCat, b.dataset.buy)) { wallet.equip(storeCat, b.dataset.buy); sfx.buy(); showcase.cheerUntil = performance.now() + 1700; grant(progress.count('bought')); } }
   else if (b.dataset.equip) { wallet.equip(storeCat, b.dataset.equip); sfx.made(); }
   dressShowcase(); renderStore();
 });
-$('storeBtn').onclick = () => { audio(); renderStore(); show('store'); };
-$('storeBack').onclick = () => { updateCanes(); dressShowcase(); show('home'); };
+$('storeBtn').onclick = () => { audio(); tryOn = null; storeSpin = 0; renderStore(); show('store'); };
+$('storeBack').onclick = () => { updateCanes(); show('home'); stopTry(); };
 updateCanes();
 // the owner's link unlocks everything on this browser
 if (qs.get('owner')) {
@@ -1904,6 +1955,7 @@ function frame() {
       setFpGear(me().ld?.gear || 'hands');
     }
     stepFx(dt);
+    if (demoBalls.length) stepDemoBalls(dt, now);
     if (flash > 0) { flash = Math.max(0, flash - dt * 2.5); hemi.intensity = baseHemi * (1 + flash * 3); } else if (hemi.intensity !== baseHemi) hemi.intensity = baseHemi;
     if (quality < 2 || Math.floor(now / 50) % 2) stepSnow(dt, now / 1000);
     if (!$('hud').hidden) watchSpeed(dt);
@@ -1917,7 +1969,18 @@ function frame() {
         const dir = SHOW.dir || 1;
         camera.position.set(SHOW.x - side * dir, 1.35, SHOW.z + 3.7 * dir);
         camera.lookAt(SHOW.x - side * dir, 1.05, SHOW.z);
-        if (showcase.ch) animateCharacter(showcase.ch, { speed: 0, air: false, slide: false, crouch: false, scoop: false, charge: 0, sinceThrow: 9, hit: 0, dead: false, hasBall: true, cheer: performance.now() < showcase.cheerUntil, sad: false, back: false, ...(window.__demo || {}) }, dt);
+        let pose = {};
+        if (showcase.ch) {
+          const inStore = !$('store').hidden, throwing = inStore && tryOn && THROW_CATS.includes(tryOn.cat);
+          if (throwing) { // turn three-quarters to the camera and throw toward it
+            pose = storeDemo(now);
+            const want = 0.55, y = showcase.ch.holder.rotation.y;
+            const d = Math.atan2(Math.sin(want - y), Math.cos(want - y));
+            showcase.ch.holder.rotation.y = y + d * Math.min(1, dt * 5); storeSpin = showcase.ch.holder.rotation.y;
+          } else if (inStore) { storeSpin += dt * 0.7; showcase.ch.holder.rotation.y = storeSpin; } // a slow turn to see every side
+          else if (showcase.ch.holder.rotation.y) showcase.ch.holder.rotation.y = 0;
+          animateCharacter(showcase.ch, { speed: 0, air: false, slide: false, crouch: false, scoop: false, charge: 0, sinceThrow: 9, hit: 0, dead: false, hasBall: true, cheer: performance.now() < showcase.cheerUntil, sad: false, back: false, ...pose, ...(window.__demo || {}) }, dt);
+        }
       } else {
         const a = now / 9000;
         camera.position.set(Math.cos(a) * 17, 6.5, Math.sin(a) * 17);
@@ -1933,4 +1996,4 @@ applyQuality();
 requestAnimationFrame(frame);
 
 // for the automated tests
-window.__game = { get match() { return match; }, showcase, progress, music, get quality() { return quality; }, get bots() { return bots; }, avatars, input, begin, releaseThrow, startThrow, VERSION, errors, renderer, camera };
+window.__game = { get match() { return match; }, showcase, get tryOn() { return tryOn; }, demoBalls, dress: (ld) => dressCharacter(showcase.ch, ld), progress, music, get quality() { return quality; }, get bots() { return bots; }, avatars, input, begin, releaseThrow, startThrow, VERSION, errors, renderer, camera };

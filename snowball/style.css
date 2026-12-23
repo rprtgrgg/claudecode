@@ -217,6 +217,12 @@ svg.cane{width:18px;height:18px;vertical-align:-3px;filter:drop-shadow(0 1px 1px
 .item p{margin:0;font-size:11px;color:#55708a;flex:1}
 .item button{margin-top:4px;padding:6px 8px;border-radius:10px;border:0;font-weight:800;font-size:13px;background:#ffcc33;color:#4a2c00}
 .item button.equip{background:var(--blue);color:#fff}
+.item .btns{display:flex;gap:5px}
+.item .btns button{flex:1;min-width:0}
+.item button.try{background:#e6f1fb;color:#1f6fb5;flex:0 0 auto}
+.item button.try.now{background:var(--blue);color:#fff}
+.item.trying{border-color:var(--blue)}
+.item{cursor:pointer}
 .item button.equipped{background:#e3f7ea;color:#16803c}
 .item button:disabled{background:#e8eef4;color:#8aa0b5}
 .lobbymap{display:flex;align-items:center;gap:8px;justify-content:center}

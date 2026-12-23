@@ -6,7 +6,7 @@ await sleep(1500);
 await p.screenshot({ path: '/home/user/chrome/shots/home.png' });
 await p.click('#nextChar'); await sleep(1500);
 await p.screenshot({ path: '/home/user/chrome/shots/home2.png' });
-check('the character picker changes the character', (await p.$eval('#charName', (e) => e.textContent)) === 'Viking');
+check('the character picker changes the character', (await p.$eval('#charName', (e) => e.textContent)) === 'Lia');
 await p.click('#prevChar'); await sleep(300);
 await p.click('#practice');
 await sleep(500);

@@ -1,0 +1,11 @@
+import { launch, open, sleep } from './lib.mjs';
+const b = await launch();
+const p = await open(b, '?lowgfx#debug', { w: 915, h: 412 });
+await p.setViewport({ width: 915, height: 412, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true });
+await p.waitForFunction(() => document.getElementById('loadNote').hidden, { timeout: 60000 });
+await p.click('#practice'); await sleep(9000);
+await p.screenshot({ path: 'shots/ingame1.png' });
+await sleep(6000);
+await p.screenshot({ path: 'shots/ingame2.png' });
+console.log('errors', p.errorsSeen.filter((e) => !e.includes('ERR_FAILED') && !e.includes('blob:')));
+await b.close();

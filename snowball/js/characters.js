@@ -4,18 +4,23 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CREW, stepChains, stepSwings, codeCape } from './crew.js?v=11';
 
 export const CHARACTERS = [
+  // the Barkada crew: made for this game, in code
+  ...CREW.map((c) => ({ id: c.id, name: c.name, original: true })),
+  { id: 'pip', name: 'Pip the Snow Kid', original: true },
+  { id: 'yuki', name: 'Yuki the Yeti', original: true },
+  // classic adventurers (free models by Kay Lousberg)
   { id: 'knight', name: 'Snow Knight' },
   { id: 'barbarian', name: 'Viking' },
   { id: 'mage', name: 'Frost Wizard' },
   { id: 'rogue', name: 'Rogue' },
   { id: 'rogue_hooded', name: 'Hooded Ranger' },
-  // Originals made for this game, in code: they borrow only the skeleton, so the same moves play on them.
-  { id: 'pip', name: 'Pip the Snow Kid', original: true },
-  { id: 'yuki', name: 'Yuki the Yeti', original: true },
 ];
-const ORIGINALS = { pip: buildPip, yuki: buildYuki };
+// Originals made for this game, in code: they borrow only the skeleton, so the same moves play on them.
+const ORIGINALS = { pip: buildPip, yuki: buildYuki, ...Object.fromEntries(CREW.map((c) => [c.id, c.build])) };
 export const charIndex = (id) => Math.max(0, CHARACTERS.findIndex((c) => c.id === id));
 
 const HEIGHT = 1.78; // metres, about the size of the game's players
@@ -46,7 +51,10 @@ export async function makeCharacter(id, color) {
   if (ORIGINALS[id]) { // hide the borrowed body and build ours on the same bones
     model.traverse((o) => { if (o.isMesh) o.userData.borrowed = true; });
     model.traverse((o) => { if (o.userData.borrowed) o.visible = false; });
-    ORIGINALS[id]((n) => model.getObjectByName(n));
+    var physics = ORIGINALS[id]((n) => model.getObjectByName(n), model) || {};
+    const cape = codeCape((n) => model.getObjectByName(n)); // so Store capes show on them too
+    if (cape) { physics.swings = [...(physics.swings || []), cape]; physics.capeRoot = cape.obj; }
+    mergeStill(model); // dozens of little pieces become a few meshes: far fewer draw calls on a phone
   }
   model.traverse((o) => {
     if (o.isMesh) {
@@ -83,7 +91,7 @@ export async function makeCharacter(id, color) {
   const act = {};
   for (const [name, clip] of Object.entries(clips)) act[name] = mixer.clipAction(clip);
   for (const n of ['Jump_Start', 'Jump_Land', 'Hit_A', 'Hit_B', 'Death_A', 'Dodge_Forward', 'Throw']) { act[n].setLoop(THREE.LoopOnce); act[n].clampWhenFinished = true; }
-  return { id, holder, model, mixer, act, ball, scarf, scarfMats: [scarfMat, stripe], teamColor: color, stuck, cur: null, curName: '', throwState: 'none', lastAir: false, hitUntil: 0, landUntil: 0, deadPlayed: false, oneShot: null };
+  return { id, holder, model, capeRoot: physics?.capeRoot || null, mixer, act, ball, scarf, scarfMats: [scarfMat, stripe], teamColor: color, stuck, chains: physics?.chains || [], swings: physics?.swings || [], cur: null, curName: '', throwState: 'none', lastAir: false, hitUntil: 0, landUntil: 0, deadPlayed: false, oneShot: null };
 }
 
 function play(ch, name, fade = 0.18, opts = {}) {
@@ -149,6 +157,7 @@ export function animateCharacter(ch, s, dt) {
   ch.ball.visible = s.hasBall && (s.charge > 0 || s.sinceThrow > 0.3) && !s.dead && !s.slide && ch.gearId !== 'blaster' && ch.gearId !== 'sling';
   // the blaster: hold the arm up and point it forward while firing
   if (ch.gearId === 'blaster' && !s.dead && !s.slide && (s.charge > 0 || s.sinceThrow < 0.8)) aimArm(ch, s.sinceThrow < 0.14 ? 0.05 + (1 - s.sinceThrow / 0.14) * 0.25 : 0.05);
+  stepSwings(ch, dt); stepChains(ch, dt); // swinging hair, pompoms and coat hems
   if (ch.gearId === 'sling') slingBody(ch, s, dt);
   else if (ch.gear) animateGear(ch.gear, s, now);
   // scarf ends and hats sway as you move
@@ -180,6 +189,54 @@ export function stickSnow(ch, head) {
   }
 }
 
+// The code-made characters are built from many small pieces (a hundred or so), and each piece is a draw call: too
+// many for a phone with ten players. So the pieces that sit still on a bone are joined into a few skinned meshes,
+// each vertex tied fully to its piece's bone. Pieces stay apart by kind of material, by name (outfit colours) and by
+// hat rule; each piece's colour is kept per vertex. Swinging and dangling pieces stay their own meshes.
+function mergeStill(model) {
+  let body = null;
+  model.traverse((o) => { if (!body && o.isSkinnedMesh && o.skeleton) body = o; });
+  if (!body) return;
+  model.updateMatrixWorld(true);
+  const bones = body.skeleton.bones, bindInv = body.bindMatrix.clone().invert();
+  const groups = new Map();
+  model.traverse((o) => {
+    if (!o.isMesh || o.isSkinnedMesh || o.userData.borrowed || o.userData.keep || o.userData.swing || o.userData.follow) return;
+    if (!o.parent?.isBone || o.children.length || Array.isArray(o.material) || bones.indexOf(o.parent) < 0) return;
+    const m = o.material;
+    const key = [m.type, m.flatShading ? 1 : 0, m.side, m.transparent ? 1 : 0, m.opacity, m.roughness, m.metalness, m.polygonOffset ? m.polygonOffsetFactor : 'n', m.depthWrite ? 1 : 0, o.name, o.userData.hatHide || '', o.userData.part ? 1 : 0, o.userData.outline === false ? 0 : 1, o.castShadow ? 1 : 0].join('|');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(o);
+  });
+  for (const list of groups.values()) {
+    const first = list[0], geos = [];
+    for (const o of list) {
+      const bi = bones.indexOf(o.parent);
+      o.updateMatrix();
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      g.applyMatrix4(o.matrix); // into the bone's space
+      g.applyMatrix4(bindInv.clone().multiply(body.skeleton.boneInverses[bi].clone().invert())); // then to where the skin expects it
+      const n = g.attributes.position.count, col = new Float32Array(n * 3), idx = new Uint16Array(n * 4), w = new Float32Array(n * 4), c = o.material.color;
+      for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; idx[i * 4] = bi; w[i * 4] = 1; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
+      geos.push(g);
+    }
+    const geo = mergeGeometries(geos); if (!geo) continue;
+    const mat = first.material.clone(); mat.color.set(0xffffff); mat.vertexColors = true;
+    const mesh = new THREE.SkinnedMesh(geo, mat);
+    mesh.name = first.name; Object.assign(mesh.userData, first.userData);
+    if (first.name) mesh.userData.base = 0xffffff; // the outfit colour multiplies the colours kept per vertex
+    mesh.castShadow = first.castShadow; mesh.receiveShadow = first.receiveShadow; mesh.frustumCulled = false;
+    mesh.position.copy(body.position); mesh.quaternion.copy(body.quaternion); mesh.scale.copy(body.scale);
+    body.parent.add(mesh);
+    mesh.bind(body.skeleton, body.bindMatrix);
+    for (const o of list) o.parent.remove(o);
+  }
+}
+
 // ---------- a coloured outline around a character (green = your team, red = the other team) ----------
 // Drawn as a slightly bigger copy turned inside out, pushed out a fixed number of pixels, so it stays visible far away.
 export const OUTLINE = { res: { value: new THREE.Vector2(1280, 720) }, px: { value: 3.2 } };
@@ -199,14 +256,26 @@ export function setOutline(ch, color) {
   if (!ch.outlineMat) {
     ch.outlineMat = outlineMaterial(color);
     const meshes = [];
-    ch.model.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
+    ch.model.traverse((o) => { if (o.isSkinnedMesh && !o.userData.part) meshes.push(o); });
     const parts = [];
     ch.model.traverse((o) => { if (o.userData.part && o.userData.outline !== false) parts.push(o); });
-    for (const o of parts) { // the originals: a slightly bigger copy turned inside out
+    const movers = [];
+    ch.model.traverse((o) => { if (o.isMesh && (o.userData.follow || o.userData.swing) && o.userData.outline !== false) movers.push(o); });
+    for (const o of movers) { // pieces that swing: the outline rides along as a child
       const out = new THREE.Mesh(o.geometry, ch.outlineMat);
-      out.position.copy(o.position); out.quaternion.copy(o.quaternion); out.scale.copy(o.scale).multiplyScalar(1.09);
-      out.castShadow = false; out.renderOrder = -0.5;
-      o.parent.add(out);
+      out.scale.setScalar(1.09); out.castShadow = false; out.renderOrder = -0.5; out.userData.outlineOf = true;
+      o.add(out);
+    }
+    for (const o of parts) { // the originals: a slightly bigger copy turned inside out, riding on the part (so it hides with it)
+      if (o.userData.swing) continue;
+      if (o.isSkinnedMesh) { // joined pieces: pushed out on screen like the other characters' outlines
+        const out = new THREE.SkinnedMesh(o.geometry, ch.outlineMat);
+        out.bind(o.skeleton, o.bindMatrix); out.frustumCulled = false; out.castShadow = false; out.renderOrder = -0.5; out.userData.outlineOf = true;
+        o.add(out); continue;
+      }
+      const out = new THREE.Mesh(o.geometry, ch.outlineMat);
+      out.scale.setScalar(1.09); out.castShadow = false; out.renderOrder = -0.5; out.userData.outlineOf = true;
+      o.add(out);
     }
     for (const o of meshes) {
       if (!o.visible) continue;
@@ -410,6 +479,8 @@ function slingBody(ch, s, dt) {
 const HIDE_FOR_HAT = /Helmet|_Hat$/;
 // colours multiply the character's own painted texture, so light colours keep its detail
 const OUTFIT = { default: 0xffffff, arctic: 0xeaf7ff, forest: 0x7fd39a, royal: 0xb79bff, midnight: 0x6f7fa6, gold: 0xffd75a };
+const OPEN_HATS = ['antlers', 'crown'];
+const CAPE_CLOTH = { red: 0xd8333f, blue: 0x4dc3ff, green: 0x2fa14b, purple: 0x7c4dff, gold: 0xffcf3f };
 const CAPE = { default: 0xffffff, none: 0xffffff, red: 0xff6b6b, blue: 0x8fdcff, green: 0x7fe08f, purple: 0xb08bff, gold: 0xffd75a };
 const SCARF = { candy: [0xe2283a, 0xffffff], mint: [0x5fe0b0, 0xe8fff6], black: [0x22262e, 0x6b7380], rainbow: [0xff4d9a, 0x4dc3ff], gold: [0xffcf3f, 0xfff1b8] };
 // Put on a hat and gear (ids from the store). Safe to call again with new ids.
@@ -419,7 +490,13 @@ export function dressCharacter(ch, ld) {
     if (ch.hat) ch.hat.parent.remove(ch.hat);
     ch.hat = null; ch.hatId = hat;
     const head = ch.model.getObjectByName('head');
-    ch.model.traverse((o) => { if (o.isMesh && !o.userData.borrowed && (HIDE_FOR_HAT.test(o.name) || HIDE_FOR_HAT.test(o.userData.src || ''))) o.visible = hat === 'none'; });
+    const covers = hat !== 'none' && !OPEN_HATS.includes(hat); // antlers and the crown sit on top of the hair
+    ch.model.traverse((o) => {
+      if (!o.isMesh || o.userData.borrowed) return;
+      if (o.userData.hatHide === 'hair') o.visible = !covers;
+      else if (HIDE_FOR_HAT.test(o.name) || HIDE_FOR_HAT.test(o.userData.src || '') || o.userData.hatHide) o.visible = hat === 'none';
+    });
+    for (const c of ch.chains || []) if (c.hatHide) c.meshes.forEach((m) => (m.visible = hat === 'none'));
     if (hat !== 'none' && head) { ch.hat = buildHat(hat); head.add(ch.hat); }
   }
   // outfit colour (clothes), scarf and cape
@@ -435,6 +512,10 @@ export function dressCharacter(ch, ld) {
       if (/_Cape$/.test(o.name)) { o.visible = cape !== 'none' && !o.userData.borrowed; o.material.color.setHex(CAPE[cape] ?? 0xffffff); }
     });
     ch.model.traverse((o) => { if (o.isSkinnedMesh && /_Cape$/.test(o.userData.src || '') && o.userData.srcVisible !== false) o.visible = cape !== 'none'; });
+    if (ch.capeRoot) { // a code-made character: no cape of its own, so only a coloured Store cape shows
+      ch.capeRoot.visible = cape !== 'none' && cape !== 'default';
+      ch.capeRoot.traverse((o) => { if (o.name === 'Crew_CapeCloth') o.material.color.setHex(CAPE_CLOTH[cape] ?? 0xd8333f); });
+    }
   }
   if (ch.scarfId !== scarf) {
     ch.scarfId = scarf;
