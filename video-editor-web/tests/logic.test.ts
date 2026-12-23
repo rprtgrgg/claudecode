@@ -12,7 +12,7 @@ test('word-timed model output is offset by chunk start', async () => {
     calls.push({ n: audio.length, args });
     return { text: 'x', chunks: [{ text: ' Kumusta', timestamp: [0.3, 0.7] }, { text: ' kayo', timestamp: [0.75, 1.1] }, { text: ' everyone.', timestamp: [1.2, null] }] };
   };
-  const r = await transcribe(new Float32Array(16000 * 40), voiced, { language: 'taglish', quality: 'best', base: '' },
+  const r = await transcribe(new Float32Array(16000 * 40), voiced, { language: 'taglish', quality: 'balanced', base: '' },
     { pipe, choice: { id: 't', word: true, dtype: {}, device: 'wasm', label: 't' } });
   assert.equal(calls.length, 2, 'two chunks (0.75-6.25 and 29.75-31.25)');
   assert.equal(calls[0].args.language, 'tagalog'); assert.equal(calls[0].args.return_timestamps, 'word');

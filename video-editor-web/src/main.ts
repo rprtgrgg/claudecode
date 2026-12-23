@@ -54,7 +54,7 @@ function bindSettings() {
     else { inp.value = String(st.settings[key] ?? ''); inp.addEventListener(inp.tagName === 'SELECT' || inp.type === 'color' ? 'change' : 'input', () => { (st.settings as any)[key] = inp.value; changed(key); }); }
   });
   const prov = $('provider') as HTMLSelectElement, key = $('apikey') as HTMLInputElement, q = $('quality') as HTMLSelectElement;
-  prov.value = localStorage.getItem('the-provider') || 'local'; key.value = localStorage.getItem('the-key') || ''; q.value = localStorage.getItem('the-quality') || 'best';
+  prov.value = localStorage.getItem('the-provider') || 'local'; key.value = localStorage.getItem('the-key') || ''; q.value = localStorage.getItem('the-quality') || 'balanced';
   prov.onchange = () => localStorage.setItem('the-provider', prov.value);
   key.onchange = () => localStorage.setItem('the-key', key.value);
   q.onchange = () => localStorage.setItem('the-quality', q.value);
@@ -102,12 +102,12 @@ async function analyze(opts: AnalyzeOpts = {}) {
       status('Finding your face…', 0.14);
       st.face = await trackFace(m, BASE, 0.25, f => status('Finding your face…', 0.14 + 0.16 * f));
     }
-    const key = st.settings.language + '|' + (localStorage.getItem('the-provider') || 'local') + '|' + (localStorage.getItem('the-quality') || 'best');
+    const key = st.settings.language + '|' + (localStorage.getItem('the-provider') || 'local') + '|' + (localStorage.getItem('the-quality') || 'balanced');
     if (opts.testWords) { st.words = opts.testWords; st.asrNote = 'test words'; st.analyzedKey = key; }
     else if (st.settings.captions && st.analyzedKey !== key) {
       try {
         const r = await transcribe(st.pcm16!, st.voiced, {
-          language: st.settings.language, quality: (localStorage.getItem('the-quality') as any) || 'best', base: BASE,
+          language: st.settings.language, quality: (localStorage.getItem('the-quality') as any) || 'balanced', base: BASE,
           provider: (localStorage.getItem('the-provider') as any) || 'local', apiKey: localStorage.getItem('the-key') || '',
           onStatus: (msg, f) => status(msg, 0.3 + 0.5 * (f ?? 0)),
         });

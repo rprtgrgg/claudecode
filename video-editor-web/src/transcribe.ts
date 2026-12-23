@@ -6,7 +6,7 @@ import type { Region } from './vad';
 export type Lang = 'taglish' | 'english' | 'tagalog' | 'auto';
 export interface AsrOptions {
   language: Lang;
-  quality: 'best' | 'fast';
+  quality: 'balanced' | 'best' | 'fast';
   base: string;                 // where the app's own files are (onnx runtime files)
   provider?: 'local' | 'groq' | 'openai';
   apiKey?: string;
@@ -24,10 +24,9 @@ async function webgpuInfo(): Promise<{ ok: boolean; f16: boolean }> {
   } catch { return { ok: false, f16: false }; }
 }
 
-async function candidates(quality: 'best' | 'fast'): Promise<ModelChoice[]> {
+async function candidates(quality: 'balanced' | 'best' | 'fast'): Promise<ModelChoice[]> {
   const g = await webgpuInfo();
   const list: ModelChoice[] = [];
-  const enc = g.f16 ? 'fp16' : 'fp32';
   const big = [
     { id: 'onnx-community/whisper-large-v3-turbo_timestamped', word: true },
     { id: 'onnx-community/whisper-large-v3-turbo', word: false },
@@ -36,9 +35,18 @@ async function candidates(quality: 'best' | 'fast'): Promise<ModelChoice[]> {
     { id: 'onnx-community/whisper-small_timestamped', word: true },
     { id: 'onnx-community/whisper-base_timestamped', word: true },
   ];
-  const order = quality === 'best' ? [...big, ...small] : [...small];
-  if (g.ok) for (const m of order) list.push({ ...m, device: 'webgpu', dtype: { encoder_model: enc, decoder_model_merged: 'q4' }, label: m.id.split('/')[1] + ' (graphics card)' });
-  for (const m of order) list.push({ ...m, device: 'wasm', dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, label: m.id.split('/')[1] + ' (processor)' });
+  // Download sizes (first time only): balanced about 0.5 GB (4-bit), best about 1.6 GB (16-bit), fast about 0.25 GB.
+  const gpuEnc = quality === 'best' ? (g.f16 ? 'fp16' : 'fp32') : (g.f16 ? 'q4f16' : 'q4');
+  const cpuEnc = quality === 'best' ? 'q8' : 'q4';
+  const cpuDec = quality === 'best' ? 'q8' : 'q4';
+  const order = quality === 'fast' ? small : [...big, ...small];
+  const dt = (m: { id: string }, dev: 'webgpu' | 'wasm') => {
+    const isBig = m.id.includes('large');
+    if (dev === 'webgpu') return { encoder_model: isBig ? gpuEnc : (g.f16 ? 'fp16' : 'fp32'), decoder_model_merged: 'q4' };
+    return { encoder_model: isBig ? cpuEnc : 'q8', decoder_model_merged: isBig ? cpuDec : 'q8' };
+  };
+  if (g.ok) for (const m of order) list.push({ ...m, device: 'webgpu', dtype: dt(m, 'webgpu'), label: m.id.split('/')[1] + ' (graphics card)' });
+  for (const m of order) list.push({ ...m, device: 'wasm', dtype: dt(m, 'wasm'), label: m.id.split('/')[1] + ' (processor)' });
   return list;
 }
 
@@ -61,7 +69,7 @@ async function loadPipe(opts: AsrOptions): Promise<{ pipe: any; choice: ModelCho
     if (cached?.key === key) return cached;
     try {
       const files: Record<string, { loaded: number; total: number }> = {};
-      opts.onStatus?.('Getting the speech model (first time only)…', 0);
+      opts.onStatus?.(`Getting the speech model (first time only, about ${opts.quality === 'best' ? '1.6 GB' : opts.quality === 'fast' ? '0.25 GB' : '0.5 GB'})…`, 0);
       const pipe = await tf.pipeline('automatic-speech-recognition', c.id, {
         device: c.device, dtype: c.dtype,
         progress_callback: (p: any) => {

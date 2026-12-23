@@ -1,4 +1,4 @@
-import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, canEncodeAudio, canEncodeVideo, QUALITY_HIGH } from 'mediabunny';
+import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, canEncodeAudio, canEncodeVideo } from 'mediabunny';
 import { registerAacEncoder } from '@mediabunny/aac-encoder';
 import type { Plan } from './types';
 import type { OpenMedia } from './media';
@@ -17,7 +17,8 @@ export async function exportVideo(m: OpenMedia, plan: Plan, audio: Float32Array[
   if (!aacReady && !(await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: OUT_SR }))) { registerAacEncoder(); }
   aacReady = true;
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
-  const vsrc = new CanvasSource(canvas, { codec: vcodec, bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
+  // About 6 Mbit/s at 1080x1920: a minute is roughly 45 MB, which is what Reels/TikTok/Shorts keep anyway.
+  const vsrc = new CanvasSource(canvas, { codec: vcodec, bitrate: Math.round(6e6 * (W * H) / (1080 * 1920)), keyFrameInterval: 2 });
   output.addVideoTrack(vsrc, { frameRate: fps });
   const asrc = new AudioBufferSource({ codec: 'aac', bitrate: 192000 });
   output.addAudioTrack(asrc);
