@@ -1,0 +1,9 @@
+# Installed with --no-deps so pip does not pull in packages we deliberately exclude:
+#   scenedetect  -> would pull opencv-python (bundles Qt); we use opencv-python-headless
+#   librosa      -> would pull soxr (LGPL-2.1) and soundfile (bundles LGPL libsndfile)
+#   faster-whisper -> would pull PyAV, whose wheels bundle GPL x264/x265
+# The sidecar decodes all audio with the separate LGPL FFmpeg binary instead, and
+# shims/ provides stand-ins that raise if those code paths are ever reached.
+scenedetect==0.7.4
+librosa==1.1.0
+faster-whisper==1.2.1

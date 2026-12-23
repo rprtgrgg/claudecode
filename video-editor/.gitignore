@@ -1,0 +1,10 @@
+# Python
+sidecar/.venv/
+sidecar/build-nuitka/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Local test media and outputs
+*.local.*
+# Speech model, fetched at build time (scripts/fetch_whisper.py)
+assets/models/

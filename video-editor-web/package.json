@@ -1,0 +1,23 @@
+{
+  "name": "talking-head-auto-editor",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "node build.mjs dist"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/montserrat": "^5.3.1",
+    "@huggingface/transformers": "^4.3.2",
+    "@mediabunny/aac-encoder": "^1.66.8",
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "mediabunny": "^1.66.8"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  },
+  "private": true
+}
