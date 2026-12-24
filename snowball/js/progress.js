@@ -11,6 +11,9 @@ const CHALLENGES = [
   { id: 'play3', tier: 0, stat: 'games', goal: 3, reward: 40, text: 'Finish 3 games' },
   { id: 'pu4', tier: 0, stat: 'powerUps', goal: 4, reward: 40, text: 'Grab 4 power-ups' },
   { id: 'head3', tier: 0, stat: 'heads', goal: 3, reward: 40, text: 'Hit 3 snowballs to the head' },
+  { id: 'super2', tier: 0, stat: 'supers', goal: 2, reward: 40, text: 'Use your SUPER 2 times' },
+  { id: 'double1', tier: 1, stat: 'doubles', goal: 1, reward: 60, text: 'Get a Double Splat (2 splats in 5 seconds)' },
+  { id: 'stop2', tier: 1, stat: 'stops', goal: 2, reward: 70, text: 'End 2 splat streaks' },
   { id: 'win1', tier: 1, stat: 'wins', goal: 1, reward: 60, text: 'Win a game' },
   { id: 'splat12', tier: 1, stat: 'splats', goal: 12, reward: 70, text: 'Splat 12 players' },
   { id: 'game4', tier: 1, stat: 'splats', goal: 4, game: true, reward: 70, text: 'Splat 4 players in one game' },
@@ -43,6 +46,11 @@ export const ACHIEVEMENTS = [
   { id: 'ffa_win', icon: '🎯', name: 'Last One Laughing', text: 'Win a Free for All', stat: 'ffaWins', goal: 1, reward: 60 },
   { id: 'wave_5', icon: '☃', name: 'Snow Guard', text: 'Reach wave 5 in Snowman Defense', stat: 'bestWave', goal: 5, reward: 80 },
   { id: 'wave_10', icon: '🛡', name: 'Snowman Hero', text: 'Beat all 10 waves', stat: 'defenseWins', goal: 1, reward: 250 },
+  { id: 'double', icon: '✌', name: 'Double Splat', text: 'Splat 2 players within 5 seconds', stat: 'doubles', goal: 1, reward: 30 },
+  { id: 'streak5', icon: '🚀', name: 'Unstoppable', text: '5 splats in a row without getting splatted', stat: 'streak5s', goal: 1, reward: 100 },
+  { id: 'stopper', icon: '✋', name: 'Streak Stopper', text: 'End 5 splat streaks', stat: 'stops', goal: 5, reward: 80 },
+  { id: 'super10', icon: '☄', name: 'Super Snow', text: 'Use your SUPER 10 times', stat: 'supers', goal: 10, reward: 80 },
+  { id: 'bots5', icon: '🤖', name: 'Bot Boss', text: 'Beat the level 5 bots', stat: 'beatBots5', goal: 1, reward: 200 },
   { id: 'shopper', icon: '🛍', name: 'Shopper', text: 'Buy something in the Store', stat: 'bought', goal: 1, reward: 20 },
   { id: 'level10', icon: '⭐', name: 'Level 10', text: 'Reach level 10', stat: 'level', goal: 10, reward: 100 },
 ];
@@ -133,7 +141,9 @@ export function makeProgress(storage = globalThis.localStorage, now = () => new 
     },
     xpBar() { const s = load(); return { level: s.level, xp: s.xp, need: xpForLevel(s.level) }; },
 
-    startGame(map) { game = { map, splats: 0, heads: 0, powerUps: 0 }; },
+    startGame(map) { game = { map, splats: 0, heads: 0, powerUps: 0, bestBefore: load().stats.bestGame || 0 }; },
+    // practice bots: how good the other team is (1 to 5)
+    get botLv() { return Math.max(1, Math.min(5, load().botLv || 2)); },
     // count something as it happens; returns challenges or achievements finished right now
     count(k, n = 1) {
       const s = load();
@@ -152,7 +162,7 @@ export function makeProgress(storage = globalThis.localStorage, now = () => new 
       return got;
     },
     // the game is over: XP, levels and anything finished. Returns the summary for the end screen.
-    endGame({ won = false, draw = false, map, mode = 'team', wave = 0 } = {}) {
+    endGame({ won = false, draw = false, map, mode = 'team', wave = 0, bots = false } = {}) {
       const g = game || { splats: 0, heads: 0, powerUps: 0, map };
       game = null;
       const s = load();
@@ -161,6 +171,15 @@ export function makeProgress(storage = globalThis.localStorage, now = () => new 
       if (won) s.stats.wins = (s.stats.wins || 0) + 1;
       if (won && mode === 'ffa') s.stats.ffaWins = (s.stats.ffaWins || 0) + 1;
       if (mode === 'defense') { s.stats.bestWave = Math.max(s.stats.bestWave || 0, wave); if (won) s.stats.defenseWins = (s.stats.defenseWins || 0) + 1; }
+      // win and the practice bots get better, lose and they ease off
+      let botLv = null;
+      if (bots && mode !== 'defense') {
+        const from = Math.max(1, Math.min(5, s.botLv || 2));
+        if (won && from === 5) s.stats.beatBots5 = (s.stats.beatBots5 || 0) + 1;
+        s.botLv = won ? Math.min(5, from + 1) : draw ? from : Math.max(1, from - 1);
+        botLv = { from, to: s.botLv };
+      }
+      const record = g.bestBefore > 0 && g.splats > g.bestBefore ? g.splats : 0;
       const m = map || g.map;
       if (m && !s.maps.includes(m)) s.maps.push(m);
       for (const c of challengesFor(s.day)) {
@@ -177,7 +196,7 @@ export function makeProgress(storage = globalThis.localStorage, now = () => new 
       const got = settle(s, []);
       save(s);
       const canes = levels.reduce((t, l) => t + l.reward, 0);
-      return { xp, before, after: { level: s.level, xp: s.xp, need: xpForLevel(s.level) }, levels, got, canes, game: g };
+      return { xp, before, after: { level: s.level, xp: s.xp, need: xpForLevel(s.level) }, levels, got, canes, game: g, botLv, record };
     },
   };
   return api;

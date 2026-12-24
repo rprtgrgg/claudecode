@@ -1,14 +1,23 @@
 // Barkada Snowball Fight - practice bots. They walk around, keep a throwing distance, dodge sideways,
 // crouch to make snowballs when they run out, and throw with a little bit of miss so they're beatable.
 
-import { SNOW } from './rules.js';
-import { yawTo, clearLine, aimStraight, BODY, bodyShape, BALL, ballAt } from './world.js';
+import { SNOW } from './rules.js?v=12';
+import { yawTo, clearLine, aimStraight, BODY, bodyShape, BALL, ballAt } from './world.js?v=12';
 
-export const BOT_LEVEL = { aimError: 0.07, thinkMs: [1100, 1900], reactMs: 600, dodge: 0.3 };
+// How good the bots are. In practice the other team starts at level 2; win and they get better, lose and they ease off.
+export const BOT_LEVELS = [
+  { aimError: 0.11, thinkMs: [1700, 2700], reactMs: 950, dodge: 0.1, supers: false },
+  { aimError: 0.09, thinkMs: [1350, 2250], reactMs: 760, dodge: 0.2, supers: false },
+  { aimError: 0.07, thinkMs: [1100, 1900], reactMs: 600, dodge: 0.3, supers: true },
+  { aimError: 0.055, thinkMs: [900, 1600], reactMs: 480, dodge: 0.42, supers: true },
+  { aimError: 0.043, thinkMs: [750, 1350], reactMs: 390, dodge: 0.55, supers: true },
+];
+export const botLevel = (n) => BOT_LEVELS[Math.max(1, Math.min(BOT_LEVELS.length, n)) - 1];
 
 export class Bot {
-  constructor(pid, rand = Math.random) {
+  constructor(pid, rand = Math.random, level = 3) {
     this.pid = pid;
+    this.lv = botLevel(level);
     this.rand = rand;
     this.side = rand() < 0.5 ? -1 : 1;
     this.nextSide = 0;
@@ -27,7 +36,7 @@ export class Bot {
       const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz);
       if (d > 7 || d < 1.5 || dx * b.v.x + dz * b.v.z <= 0) continue;
       this.dodged.add(b.id);
-      if (this.rand() > BOT_LEVEL.dodge) continue;
+      if (this.rand() > this.lv.dodge) continue;
       if (this.rand() < 0.5) match.jump(this.pid);
       else { const s = this.rand() < 0.5 ? -1 : 1; match.slide(this.pid, -b.v.z * s, b.v.x * s); }
       return;
@@ -128,7 +137,8 @@ export class Bot {
     const prev = this.last.get(t.pid);
     this.last.set(t.pid, { x: t.x, z: t.z, at: now });
     const dist = Math.hypot(t.x - me.x, t.z - me.z);
-    if (now - this.seenAt.get(t.pid) < BOT_LEVEL.reactMs || now < this.nextThrow || dist > 24) return;
+    if (now - this.seenAt.get(t.pid) < this.lv.reactMs || now < this.nextThrow || dist > 24) return;
+    if (this.trySuper(match, me, t, dist)) { this.nextThrow = now + 900; return; }
     const o = { x: me.x - Math.cos(me.yaw) * 0.25, y: BODY.eye - 0.1, z: me.z + Math.sin(me.yaw) * 0.25 };
     const speed = 18 + Math.min(1, dist / 24) * 8; // bots throw harder at far targets, like players holding longer
     let aim;
@@ -144,11 +154,20 @@ export class Bot {
     }
     let v = aimStraight(o, aim, speed, dist + 3);
     // a human-like miss
-    const err = BOT_LEVEL.aimError * (1 + dist / 12);
+    const err = this.lv.aimError * (1 + dist / 12);
     const ang = (this.rand() - 0.5) * 2 * err, up = (this.rand() - 0.5) * 2 * err * 0.6;
     const c = Math.cos(ang), s = Math.sin(ang);
     v = { x: v.x * c - v.z * s, y: v.y + up * speed, z: v.x * s + v.z * c, fl: v.fl };
     const r = match.throwBall(this.pid, o, v);
-    if (r.thrown) this.nextThrow = now + BOT_LEVEL.thinkMs[0] + this.rand() * (BOT_LEVEL.thinkMs[1] - BOT_LEVEL.thinkMs[0]);
+    if (r.thrown) this.nextThrow = now + this.lv.thinkMs[0] + this.rand() * (this.lv.thinkMs[1] - this.lv.thinkMs[0]);
+  }
+
+  // Better bots use their SUPER when it makes sense.
+  trySuper(match, me, t, dist) {
+    if (!this.lv.supers || !match.superReady(me)) return false;
+    const kind = me.ld.super;
+    if (kind === 'angel' ? me.hp > 50 : kind === 'ring' ? dist > 7 : dist < 4 || dist > 15) return false;
+    const o = { x: me.x - Math.sin(me.yaw) * 0.6, y: BODY.eye, z: me.z - Math.cos(me.yaw) * 0.6 };
+    return match.useSuper(this.pid, o, aimStraight(o, { x: t.x, y: 0.6, z: t.z }, 16, 18)).used;
   }
 }

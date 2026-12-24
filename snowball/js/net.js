@@ -42,7 +42,7 @@ export async function relay(code, pid, onStatus = () => {}) {
       return {
         publish: (m) => client.publish(TOPIC(code), JSON.stringify(m), { qos: 0 }),
         onMessage: (f) => (cb = f),
-        close: () => client.end(true),
+        close: () => client.end(false), // send what is still waiting (the goodbye) before closing
       };
     } catch (e) {
       lastErr = new Error(`${url}: ${(e && e.message) || e}`);

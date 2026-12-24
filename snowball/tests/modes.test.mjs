@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Match, SNOW } from '../js/rules.js';
-import { aimStraight, flyBall, ballAt, OBSTACLES, setMap, clearLine } from '../js/world.js';
+import { load } from './version.mjs';
+const { Match, SNOW } = await load('rules');
+const { aimStraight, flyBall, ballAt, OBSTACLES, setMap, clearLine } = await load('world');
 
 const quiet = { publish() { throw new Error('practice sends nothing'); }, onMessage() {} };
 function practice(mode, bots, botTeams, extra = {}) {
@@ -105,7 +106,7 @@ test('snowman defense: waves of bots, a snowman that takes hits, and losing it e
   assert.equal(m.state, 'over'); assert.equal(m.result.winTeam, 1);
 });
 
-import { Bot } from '../js/bots.js';
+const { Bot } = await load('bots');
 function sim(mode, bots, botTeams, secs) {
   const { m, run, clock } = practice(mode, bots, botTeams);
   const ais = botTeams.map((_, i) => new Bot(`bot${i + 1}`, ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(i + 7)));

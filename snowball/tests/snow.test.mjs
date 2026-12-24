@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { move, clearLine, flyBall, aimAt, OBSTACLES, SPAWNS, insideObstacle, BODY, yawTo, lookDir, bodyShape } from '../js/world.js';
-import { Match, SNOW, POWERUPS, GEAR } from '../js/rules.js';
-import { MAPS, setMap, MAP, OBSTACLES as OBS } from '../js/world.js';
-import { Bot } from '../js/bots.js';
+import { load } from './version.mjs';
+const { move, clearLine, flyBall, aimAt, OBSTACLES, SPAWNS, insideObstacle, BODY, yawTo, lookDir, bodyShape } = await load('world');
+const { Match, SNOW, POWERUPS, GEAR } = await load('rules');
+const { MAPS, setMap, MAP, OBSTACLES: OBS } = await load('world');
+const { Bot } = await load('bots');
 
 // ---------- the arena ----------
 test('walls stop you walking through them, and you slide along them', () => {
@@ -198,7 +199,7 @@ test('when time runs out, the team with the most splats wins', () => {
   const { clock, host, guests, all } = room(6_000_000);
   const [g] = guests;
   run(clock, 1500, 50, all); host.startMatch(); run(clock, SNOW.countdownMs + 200, 50, all);
-  g.me.kos = 0; host.players.get('b').kos = 2; g.me.kos = 2;
+  host.players.get('b').pts = 2; g.me.pts = 2;
   run(clock, SNOW.matchMs, 500, all);
   assert.equal(host.state, 'over'); assert.equal(g.state, 'over');
   assert.equal(host.result.winTeam, g.me.team);

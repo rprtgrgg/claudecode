@@ -2,18 +2,18 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt, aimStraight, MAPS, setMap, setExtras, extrasKey, mapById, clearLine } from './world.js?v=11';
-import { Match, SNOW, COLORS, TEAMS, POWERUPS, GEAR, packLoadout, MODES, MODE_IDS, FFA_TARGETS } from './rules.js?v=11';
-import { CATEGORIES, ITEMS, item, wallet, EARN, randomLoadout, tryOwnerCode } from './store.js?v=11';
-import { Bot } from './bots.js?v=11';
-import { makeProgress, DAILY_GIFTS, xpForLevel as xpNeed } from './progress.js?v=11';
-import { buildCharacter, animate } from './character.js?v=11';
-import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE, dressCharacter, buildGear, animateGear } from './characters.js?v=11';
-import { loopback, relay, tabs } from './net.js?v=11';
-import { makeMusic } from './music.js?v=11';
+import { ARENA, OBSTACLES, BODY, BALL, bodyShape, ballAt, lookDir, flyBall, rng, move, insideObstacle, aimAt, aimStraight, MAPS, setMap, setExtras, extrasKey, mapById, clearLine } from './world.js?v=12';
+import { Match, SNOW, COLORS, TEAMS, POWERUPS, GEAR, SUPERS, packLoadout, MODES, MODE_IDS, FFA_TARGETS } from './rules.js?v=12';
+import { CATEGORIES, ITEMS, item, wallet, EARN, randomLoadout, tryOwnerCode, LEVEL_ITEMS, claimLevelItems, nextLevelItem } from './store.js?v=12';
+import { Bot } from './bots.js?v=12';
+import { makeProgress, DAILY_GIFTS, xpForLevel as xpNeed } from './progress.js?v=12';
+import { buildCharacter, animate } from './character.js?v=12';
+import { CHARACTERS, charIndex, makeCharacter, animateCharacter, stickSnow, preloadAll, setVersion, setOutline, OUTLINE, dressCharacter, buildGear, animateGear } from './characters.js?v=12';
+import { loopback, relay, tabs } from './net.js?v=12';
+import { makeMusic } from './music.js?v=12';
 const progress = makeProgress(); // daily gift, challenges, levels and badges (saved in this browser)
 
-const VERSION = 11;
+const VERSION = 12;
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const debug = location.hash.includes('debug');
@@ -591,7 +591,7 @@ function buildAvatar(p) {
   const g = new THREE.Group();
   g.add(rig.root);
   const rel = relOf(p);
-  const tag = nameTag(p.name, p.color, rel); tag.position.y = 2.05; g.add(tag);
+  const tag = nameTag(p.big > 1 ? 'Giant Yeti' : p.name, p.color, rel); tag.position.y = 2.05; g.add(tag);
   // a small arrow over teammates' heads that shows through walls, so you always know where your team is
   const mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: allyArrow(), depthTest: false, transparent: true }));
   mark.material.sizeAttenuation = false; mark.scale.set(0.035, 0.035, 1); mark.position.y = 2.45; mark.renderOrder = 11; g.add(mark);
@@ -599,7 +599,7 @@ function buildAvatar(p) {
   const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: rel === 'enemy' ? ENEMY : ALLY, transparent: true, opacity: 0.8, depthWrite: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring);
   scene.add(g);
-  const a = { g, rig, ring, tag, mark, rel, name: p.name, color: p.color, char: p.char, ch: null, shown: { x: p.x, z: p.z, y: p.y || 0, yaw: p.yaw }, speed: 0, back: false, throwAt: -1e9, hit: 0, dead: 0, stepAcc: 0, wasAir: false, wasSlide: false };
+  const a = { g, rig, ring, tag, mark, rel, big: p.big > 1, name: p.name, color: p.color, char: p.char, ch: null, shown: { x: p.x, z: p.z, y: p.y || 0, yaw: p.yaw }, speed: 0, back: false, throwAt: -1e9, hit: 0, dead: 0, stepAcc: 0, wasAir: false, wasSlide: false };
   makeCharacter(p.char || 'knight', p.color).then((ch) => {
     if (avatars.get(p.pid) !== a) return;
     g.remove(rig.root); g.add(ch.holder); a.ch = ch;
@@ -624,7 +624,7 @@ function syncAvatars(dt) {
   for (const p of match.players.values()) {
     const mine = p.pid === match.pid;
     let a = avatars.get(p.pid);
-    if (!a || a.name !== p.name || a.color !== p.color || a.char !== p.char || a.rel !== relOf(p)) { if (a) scene.remove(a.g); a = buildAvatar(p); avatars.set(p.pid, a); }
+    if (!a || a.name !== p.name || a.color !== p.color || a.char !== p.char || a.big !== p.big > 1 || a.rel !== relOf(p)) { if (a) scene.remove(a.g); a = buildAvatar(p); avatars.set(p.pid, a); }
     a.mark.visible = a.rel === 'ally' && p.alive;
     dressAvatar(a, p);
     // a glowing ring for a power-up, and a bubble for a shield
@@ -635,6 +635,17 @@ function syncAvatars(dt) {
       a.bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: POWERUPS.shield.color, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
       a.bubble.scale.set(0.75, 1.05, 0.75); a.bubble.position.y = 0.95; a.g.add(a.bubble);
     }
+    if (!a.ice) { a.ice = new THREE.Mesh(frozenGeo, frozenMat); a.ice.position.y = 0.42; a.g.add(a.ice); }
+    a.ice.visible = p.alive && match.slowed(p) && !(mine && view === 1);
+    // a flame over anyone with 3 or more splats in a row (ending it pays extra)
+    const hot = p.alive && p.streak >= 3 ? p.streak : 0;
+    if (a.hot !== hot) {
+      a.hot = hot;
+      if (a.fire) { a.g.remove(a.fire); a.fire.material.map.dispose(); a.fire.material.dispose(); a.fire = null; }
+      if (hot) { a.fire = textSprite(`🔥${hot}`, '#ffd23f', 0.7); a.fire.position.y = 2.75; a.g.add(a.fire); }
+    }
+    if (a.fire) a.fire.visible = !(mine && view === 1);
+    a.g.scale.setScalar(p.big || 1);
     a.aura.visible = p.alive && kinds.length > 0;
     if (a.aura.visible) { const k = kinds[Math.floor(performance.now() / 700) % kinds.length]; a.aura.material.color.setHex(POWERUPS[k].color); a.aura.scale.setScalar(1 + Math.sin(performance.now() / 150) * 0.1); }
     a.bubble.visible = p.alive && kinds.includes('shield') && !(mine && view === 1);
@@ -672,6 +683,8 @@ function syncAvatars(dt) {
   }
   for (const [pid, a] of avatars) if (!match.players.has(pid)) { scene.remove(a.g); avatars.delete(pid); }
 }
+const frozenGeo = new THREE.IcosahedronGeometry(0.62, 0);
+const frozenMat = new THREE.MeshBasicMaterial({ color: 0x8fe0ff, transparent: true, opacity: 0.42, depthWrite: false });
 // footprints that fade
 const printGeo = new THREE.CircleGeometry(0.07, 8);
 const printMat = new THREE.MeshBasicMaterial({ color: 0xc9d9e8, transparent: true, opacity: 0.55, depthWrite: false });
@@ -712,14 +725,16 @@ function setFpGear(id) {
   if (id === fpGearId) return;
   fpGearId = id;
   if (fpGear) hand.remove(fpGear);
+  hand.scale.setScalar(1);
   fpGear = null;
   if (id !== 'hands') { fpGear = buildGear(id); fpGear.scale.setScalar(0.16); fpGear.rotation.set(-0.15, Math.PI, 0); fpGear.position.set(0, -0.02, 0.02); hand.add(fpGear); }
   if (id === 'sling') { // the front mitten holds the frame; a second mitten pinches the pouch and draws it back
     fpGear.scale.setScalar(0.3); fpGear.rotation.set(0, Math.PI, -0.1); fpGear.position.set(0, -0.03, 0);
     fpPinch = new THREE.Mesh(mitten.geometry, myCoat); fpPinch.scale.set(0.8 / 0.3, 0.7 / 0.3, 0.9 / 0.3); fpGear.add(fpPinch);
   } else fpPinch = null;
+  if (id === 'shovel') { fpGear.scale.setScalar(0.26); fpGear.rotation.set(-0.5, 0, 0.25); fpGear.position.set(0, 0.03, -0.02); }
   sleeve.visible = id !== 'sling';
-  myBall.visible = id !== 'blaster';
+  myBall.visible = id === 'hands';
 }
 const handRest = new THREE.Vector3(0.3, -0.27, -0.6);
 hand.position.copy(handRest);
@@ -774,6 +789,25 @@ function splatStyle(fx, at, ko) {
     }
   }
 }
+// a burst (the Candy Cannon, the Mega Snowball): a ring racing over the snow as wide as it reaches, a dome and flying snow
+const boomRingGeo = new THREE.RingGeometry(0.82, 1, 48), boomDomeGeo = new THREE.SphereGeometry(1, 24, 12);
+function boomFx(at, R, mega) {
+  const ring = new THREE.Mesh(boomRingGeo, new THREE.MeshBasicMaterial({ color: mega ? 0x9fdcff : 0xff8fa8, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(at.x, 0.06, at.z); ring.scale.setScalar(0.1); scene.add(ring);
+  puffs.push({ m: ring, boom: R, age: 0, life: mega ? 0.6 : 0.4 });
+  const dome = new THREE.Mesh(boomDomeGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false }));
+  dome.position.set(at.x, Math.max(0, at.y - 0.2), at.z); dome.scale.setScalar(0.1); scene.add(dome);
+  puffs.push({ m: dome, boom: R * 0.75, age: 0, life: mega ? 0.4 : 0.28, k: 0.5 });
+  const n = Math.round((mega ? 46 : 20) * (quality >= 2 ? 0.5 : 1));
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(puffGeo, mega || i % 2 ? mat.ball : sparkMat(0xff5a70));
+    m.position.set(at.x, Math.max(0.1, at.y), at.z);
+    const a = Math.random() * Math.PI * 2, sp = R * (0.6 + Math.random() * 1.2);
+    puffs.push({ m, v: new THREE.Vector3(Math.cos(a) * sp, 2 + Math.random() * (mega ? 6 : 3.5), Math.sin(a) * sp), age: 0, life: 0.6 + Math.random() * 0.6 });
+    m.scale.setScalar((mega ? 1.6 : 1) * (0.8 + Math.random() * 1.6));
+    scene.add(m);
+  }
+}
 const confettiGeo = new THREE.PlaneGeometry(0.08, 0.05);
 let flash = 0;
 function hitFx(at, head, dmg, ko, fx = 'classic') {
@@ -811,13 +845,14 @@ function stepFx(dt) {
     const f = puffs[i];
     f.age += dt;
     if (f.bolt) { f.m.material.opacity = 1 - f.age / f.life; }
+    else if (f.boom) { const k = f.age / f.life; f.m.scale.setScalar(Math.max(0.1, f.boom * (1 - (1 - k) ** 3))); f.m.material.opacity = (f.k || 0.95) * (1 - k); }
     else if (f.ring) { const k = f.age / f.life; f.m.scale.setScalar(1 + k * 3.5); f.m.material.opacity = 0.95 * (1 - k); }
     else if (f.rise) { f.m.position.y += dt * 1.3; f.m.material.opacity = Math.min(1, 2.2 * (1 - f.age / f.life)); }
     else if (f.star) { const a = f.a0 + f.age * 7, r = 0.32; f.m.position.set(f.cx + Math.cos(a) * r, f.cy + Math.sin(f.age * 9) * 0.04, f.cz + Math.sin(a) * r); f.m.material.opacity = Math.min(1, 2 * (1 - f.age / f.life)); }
     else if (f.float) { f.m.position.addScaledVector(f.v, dt); f.m.scale.multiplyScalar(1 - dt * 2.2); }
     else if (!f.mark) { f.v.y -= (f.slow ? 2.5 : 9) * dt; f.m.position.addScaledVector(f.v, dt); if (f.m.position.y < 0.03) { f.m.position.y = 0.03; f.v.y *= -0.3; f.v.x *= 0.6; f.v.z *= 0.6; } f.m.scale.multiplyScalar(1 - dt * 1.2); }
     else f.m.material.opacity = Math.max(0, (f.own ? 0.55 : 0.9) * (1 - f.age / f.life));
-    if (f.age > f.life) { scene.remove(f.m); if (f.mark || f.ring) { if (!f.own && !f.ring) f.m.geometry.dispose(); f.m.material.dispose(); } if (f.rise || f.star) { f.m.material.map.dispose(); f.m.material.dispose(); } if (f.bolt) { f.m.geometry.dispose(); f.m.material.dispose(); } puffs.splice(i, 1); }
+    if (f.age > f.life) { scene.remove(f.m); if (f.boom) f.m.material.dispose(); if (f.mark || f.ring) { if (!f.own && !f.ring) f.m.geometry.dispose(); f.m.material.dispose(); } if (f.rise || f.star) { f.m.material.map.dispose(); f.m.material.dispose(); } if (f.bolt) { f.m.geometry.dispose(); f.m.material.dispose(); } puffs.splice(i, 1); }
   }
 }
 // what each snowball looks like (from the store), and what it leaves behind
@@ -829,10 +864,14 @@ const ballLooks = {
   gold: () => new THREE.MeshStandardMaterial({ color: 0xffd24a, emissive: 0x7a5200, emissiveIntensity: 0.4, metalness: 0.85, roughness: 0.25 }),
 };
 const iceGeo = new THREE.IcosahedronGeometry(BALL.r * 1.15, 0);
-function makeBallMesh(kind = 'classic', pw = false) {
-  const m = new THREE.Mesh(kind === 'ice' ? iceGeo : ballGeo, pw ? powerBallMat : (ballLooks[kind] || ballLooks.classic)());
+const frostBallMat = new THREE.MeshStandardMaterial({ color: 0xbdf0ff, emissive: 0x1fb4ff, emissiveIntensity: 0.9, roughness: 0.2 });
+const megaMat = new THREE.MeshStandardMaterial({ color: 0xeaf8ff, emissive: 0x5cc4ff, emissiveIntensity: 0.45, roughness: 0.6, flatShading: true });
+const megaGeo = new THREE.IcosahedronGeometry(BALL.r * 1.08, 2);
+function makeBallMesh(kind = 'classic', pw = false, r = BALL.r, fz = false, su = '') {
+  if (su === 'mega') { const g = new THREE.Mesh(megaGeo, megaMat); g.castShadow = true; g.scale.setScalar(r / BALL.r); return g; }
+  const m = new THREE.Mesh(kind === 'ice' ? iceGeo : ballGeo, pw ? powerBallMat : fz ? frostBallMat : (ballLooks[kind] || ballLooks.classic)());
   m.castShadow = true;
-  if (pw || kind === 'fire') m.scale.setScalar(pw ? 1.35 : 1.15);
+  m.scale.setScalar((r / BALL.r) * (pw ? 1.35 : kind === 'fire' ? 1.15 : 1));
   return m;
 }
 const TRAIL = { sparkle: [0xffffff, 0xfff2a8], flakes: [0xe8f6ff, 0xffffff], stars: [0xffd23f, 0xffe98a], rainbow: [0xff4d4d, 0xffa64d, 0xffe14d, 0x5be36b, 0x4dc3ff, 0xa36bff] };
@@ -969,10 +1008,12 @@ function syncBalls() {
     let m = ballMeshes.get(b.id);
     if (b.done || t < b.t0) { if (m) { scene.remove(m); ballMeshes.delete(b.id); } continue; }
     const look = b.lo || {};
-    if (!m) { m = makeBallMesh(look.ball, b.pw); scene.add(m); ballMeshes.set(b.id, m); }
+    if (!m) { m = makeBallMesh(look.ball, b.pw, b.r, b.fz, b.su); scene.add(m); ballMeshes.set(b.id, m); }
     const q = ballAt(b.o, b.v, (t - b.t0) / 1000);
     ballTrail(q, look, b.pw, t);
-    if (look.ball === 'rainbow') m.material.color.setHSL(((t / 600) % 1), 0.9, 0.6);
+    if (b.fz && Math.random() < 0.5) trailBit(q, 0x7fdcff, 1.1, 0.4);
+    if (b.su === 'mega') { trailBit(q, 0xffffff, 4, 0.6); trailBit(q, 0x9fdcff, 3, 0.7); }
+    if (look.ball === 'rainbow' && !b.pw && !b.fz && b.su !== 'mega') m.material.color.setHSL(((t / 600) % 1), 0.9, 0.6);
     m.rotation.x += 0.2; m.rotation.y += 0.13;
     const p = ballAt(b.o, b.v, (t - b.t0) / 1000);
     m.position.set(p.x, p.y, p.z);
@@ -1071,6 +1112,13 @@ const sfx = {
   chime: (v = 0.3) => [1318, 1760].forEach((f, i) => tone({ f, dur: 0.18, type: 'sine', vol: 0.12 * v / 0.3, at: i * 0.07 })),
   powerUp: () => [523, 784, 1046, 1568].forEach((f, i) => tone({ f, dur: 0.16, type: 'triangle', vol: 0.16, at: i * 0.06 })),
   zap: () => { burst({ dur: 0.35, f0: 4000, f1: 300, type: 'highpass', vol: 0.4 }); tone({ f: 90, f1: 40, dur: 0.4, type: 'sawtooth', vol: 0.12 }); },
+  boom: (near = 1) => { burst({ dur: 0.5, f0: 1400, f1: 60, vol: 0.7 * near }); tone({ f: 120, f1: 38, dur: 0.45, type: 'sine', vol: 0.4 * near }); burst({ dur: 0.9, f0: 3000, f1: 500, type: 'bandpass', q: 0.6, vol: 0.18 * near, at: 0.05 }); },
+  superReady: () => [659, 988, 1318].forEach((f, i) => tone({ f, dur: 0.18, type: 'triangle', vol: 0.16, at: i * 0.07 })),
+  superGo: () => { burst({ dur: 0.5, f0: 300, f1: 3200, type: 'bandpass', q: 0.8, vol: 0.45 }); [330, 494, 659, 988].forEach((f, i) => tone({ f, f1: f * 1.5, dur: 0.22, type: 'sawtooth', vol: 0.06, at: i * 0.04 })); },
+  freeze: () => [2093, 1568, 2637].forEach((f, i) => tone({ f, f1: f * 0.8, dur: 0.16, type: 'sine', vol: 0.12, at: i * 0.05 })),
+  // each splat in a quick row plays a higher little tune
+  multi: (n) => [0, 4, 7, 12].forEach((s, i) => tone({ f: 523 * 2 ** ((s + Math.min(n, 5) * 2) / 12), dur: 0.13, type: 'square', vol: 0.08, at: 0.18 + i * 0.06 })),
+  frenzy: () => [784, 784, 1046, 1318].forEach((f, i) => tone({ f, dur: 0.14, type: 'square', vol: 0.09, at: i * 0.11 })),
   cane: () => [880, 1320].forEach((f, i) => tone({ f, dur: 0.1, type: 'triangle', vol: 0.1, at: i * 0.05 })),
   buy: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone({ f, dur: 0.12, type: 'square', vol: 0.06, at: i * 0.05 })),
   win: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone({ f, dur: 0.22, type: 'triangle', vol: 0.18, at: i * 0.12 })),
@@ -1173,6 +1221,7 @@ const THROW_AIM = 1.15;
 const tapButton = (bid, f) => $(bid).addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); audio(); f(); });
 tapButton('jump', () => doJump());
 tapButton('slideBtn', () => doSlide());
+tapButton('superBtn', () => doSuper());
 tapButton('view', () => { view = view === 3 ? 1 : 3; localStorage.setItem('bsnow_view', String(view)); $('view').textContent = view === 3 ? '1st' : '3rd'; });
 holdButton('scoop', () => { input.scoopDown = performance.now(); }, () => { input.scoopDown = 0; });
 $('duck').addEventListener('pointerdown', (e) => { e.preventDefault(); input.duck = !input.duck; $('duck').classList.toggle('on', input.duck); });
@@ -1186,7 +1235,7 @@ function keyName(e) {
   if (c.startsWith('Arrow')) return c.toLowerCase();
   return (e.key || '').toLowerCase();
 }
-const GAME_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'shift', 'q', 'e', 'r', 'f', 'c', 'v', 'm', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+const GAME_KEYS = new Set(['w', 'a', 's', 'd', ' ', 'shift', 'q', 'e', 'r', 'f', 'c', 'v', 'm', 'x', 'g', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
 function setDuck(on) { input.duck = on; $('duck').classList.toggle('on', on); }
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
@@ -1199,6 +1248,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'f') startThrow();
   if (k === ' ') doJump();
   if (k === 'shift' || k === 'q') doSlide();
+  if (k === 'x' || k === 'g') doSuper();
   if (k === 'v') $('view').dispatchEvent(new PointerEvent('pointerdown'));
   if (k === 'r' || k === 'e') input.scoopDown = performance.now();
   if (k === 'c') setDuck(!input.duck);
@@ -1271,6 +1321,18 @@ function blasterAuto() {
   if (r.thrown) { sfx.throw(0.2); buzz(8); lastThrowAt = performance.now(); const a = avatars.get(match.pid); if (a) a.throwAt = performance.now(); }
   else if (r.why === 'empty') { input.throwDown = 0; hideArc(); sfx.empty(); flashEmpty(); }
 }
+// The SUPER: one big move when the button is full
+function doSuper() {
+  if (!match || match.state !== 'play' || !me().alive) return;
+  if (!match.superReady(me())) { sfx.empty(); pop(`SUPER ${Math.floor(me().super)}%`); return; }
+  const o = throwOrigin();
+  const r = match.useSuper(match.pid, o, aimStraight(o, aimPoint(), 18, 20));
+  if (!r.used) return;
+  input.throwDown = 0; hideArc();
+  sfx.superGo(); buzz([40, 30, 80]); shake = 0.25; lastThrowAt = performance.now();
+  const a = avatars.get(match.pid); if (a) a.throwAt = performance.now();
+  grant(progress.count('supers'));
+}
 function doJump() { if (match && match.jump(match.pid)) { sfx.jump(); buzz(10); } }
 function doSlide() {
   if (!match) return;
@@ -1286,7 +1348,7 @@ function flashEmpty() { banner('Out of snowballs', 'Hold MAKE to make more', 120
 // ---------- HUD ----------
 let bannerUntil = 0;
 function banner(text, sub = '', ms = 1600) {
-  $('banner').innerHTML = `${text}${sub ? `<small>${sub}</small>` : ''}`;
+  $('banner').innerHTML = `${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}`; // names come from other players, so never as HTML
   bannerUntil = performance.now() + ms;
 }
 function pop(text, cls = '') {
@@ -1315,12 +1377,12 @@ function hud() {
   if (m.state === 'countdown') {
     const n = Math.max(1, Math.ceil((m.startAt - m.now()) / 1000));
     if ($('banner').dataset.n !== String(n)) { $('banner').dataset.n = String(n); sfx.beep(false); }
-    $('banner').innerHTML = `${n}<small>${esc(MODES[m.mode].name)} · ${esc(mapById(m.map).name)}</small>`; bannerUntil = performance.now() + 300;
+    $('banner').innerHTML = `${n}<small>${esc(MODES[m.mode].name)} · ${esc(mapById(m.map).name)}${m.botLv ? ` · Bots level ${m.botLv} of 5` : ''}</small>`; bannerUntil = performance.now() + 300;
   }
   const t = m.mode === 'defense' ? 0 : Math.ceil(m.timeLeft() / 1000);
   const board = m.standings();
   const ts = m.teamScores();
-  const key = [p.hp, p.ammo, m.maxBalls(p), t, p.alive, ts.join(':'), m.wave, m.snowman?.hp, m.carrying(m.pid) ? 1 : 0, board.map((b) => `${b.name}:${b.kos}:${m.players.get(b.pid)?.alive}`).join(',')].join('|');
+  const key = [p.hp, p.ammo, m.maxBalls(p), t, p.alive, ts.join(':'), m.wave, m.snowman?.hp, m.carrying(m.pid) ? 1 : 0, board.map((b) => `${b.name}:${b.kos}:${b.streak}:${m.players.get(b.pid)?.alive}`).join(',')].join('|');
   if (key !== lastHud) {
     lastHud = key;
     $('hpBar').style.width = `${(p.hp / SNOW.hp) * 100}%`;
@@ -1338,15 +1400,26 @@ function hud() {
     else if (m.mode === 'defense') { $('redScore').textContent = m.snowman ? Math.ceil((m.snowman.hp / SNOW.snowmanHp) * 100) + '%' : ''; $('blueScore').textContent = `${Math.max(1, m.wave)}/${SNOW.waves}`; }
     else { $('redScore').textContent = ts[0]; $('blueScore').textContent = ts[1]; }
     const shown = board.length > 6 ? board.slice(0, 6) : board; // keep the list short on a phone
-    $('board').innerHTML = shown.map((b) => `<li class="t${b.team} ${b.pid === m.pid ? 'me' : ''} ${m.players.get(b.pid)?.alive ? '' : 'down'}"><i${m.mode === 'ffa' ? ` style="background:#${b.color.toString(16).padStart(6, '0')}"` : ''}></i>${esc(b.name)}<b>${b.kos}</b></li>`).join('');
+    $('board').innerHTML = shown.map((b) => `<li class="t${b.team} ${b.pid === m.pid ? 'me' : ''} ${m.players.get(b.pid)?.alive ? '' : 'down'}"><i${m.mode === 'ffa' ? ` style="background:#${b.color.toString(16).padStart(6, '0')}"` : ''}></i>${esc(b.name)}${b.streak >= 3 ? ' 🔥' : ''}<b>${b.kos}</b></li>`).join('');
   }
   // power-ups I have, with the seconds left
   const bl = Object.keys(POWERUPS).filter((k) => POWERUPS[k].ms && m.boosted(p, k));
-  const bkey = bl.map((k) => `${k}${Math.ceil(m.boostLeft(p, k) / 1000)}${k === 'shield' ? p.shieldLeft : ''}`).join(',');
+  const slow = m.slowed(p) ? Math.ceil((p.slowUntil - m.now()) / 1000) : 0;
+  const bkey = `${slow};` + bl.map((k) => `${k}${Math.ceil(m.boostLeft(p, k) / 1000)}${k === 'shield' ? p.shieldLeft : ''}`).join(',');
   if (bkey !== lastBoosts) {
     lastBoosts = bkey;
-    $('boosts').innerHTML = bl.map((k) => { const d = POWERUPS[k], left = m.boostLeft(p, k); return `<li style="--c:#${d.color.toString(16).padStart(6, '0')};--f:${(left / d.ms).toFixed(3)}"><span>${d.icon}</span>${k === 'shield' ? `Shield ${p.shieldLeft}` : esc(d.text)}<b>${Math.ceil(left / 1000)}</b></li>`; }).join('');
+    $('boosts').innerHTML = bl.map((k) => { const d = POWERUPS[k], left = m.boostLeft(p, k); return `<li style="--c:#${d.color.toString(16).padStart(6, '0')};--f:${(left / d.ms).toFixed(3)}"><span>${d.icon}</span>${k === 'shield' ? `Shield ${p.shieldLeft}` : esc(d.text)}<b>${Math.ceil(left / 1000)}</b></li>`; }).join('') + (slow ? `<li style="--c:#8fe0ff;--f:1"><span>❄</span>Frozen: slow<b>${slow}</b></li>` : '');
   }
+  // the SUPER button fills up; ready = it glows
+  const ready = m.superReady(p), sb = $('superBtn'), pct = Math.floor(p.super);
+  if (sb.dataset.pct !== `${pct}${ready}`) {
+    sb.dataset.pct = `${pct}${ready}`;
+    $('superRing').style.strokeDashoffset = String(106.8 * (1 - p.super / SNOW.superMax));
+    if (ready && !sb.classList.contains('ready') && m.state === 'play') { sfx.superReady(); cheer(isPC ? 'SUPER ready! Press X' : 'SUPER ready!'); }
+    sb.classList.toggle('ready', ready);
+    sb.setAttribute('aria-label', ready ? 'SUPER ready' : `SUPER ${pct}%`);
+  }
+  $('hud').classList.toggle('frenzy', m.frenzy());
   // power ring and scoop ring
   const c = charge();
   $('powerRing').style.strokeDashoffset = String(106.8 * (1 - c));
@@ -1396,10 +1469,12 @@ async function begin(m, joinCode = '') {
     transport = loopback();
     const ids = CHARACTERS.map((c) => c.id);
     // who plays: in Snowman Defense one bot helps you and 8 come in waves; otherwise 5 bots
+    const lv = modeChoice === 'defense' ? 3 : progress.botLv; // the other team's level goes up when you win and down when you lose
     const botTeams = modeChoice === 'defense' ? [0, 1, 1, 1, 1, 1, 1, 1, 1] : [0, 0, 1, 1, 1];
     const botChars = botTeams.map((_, i) => ids[(charIndex(myChar) + 1 + i) % ids.length]);
     match = new Match({ pid, name: myName(), practice: true, bots: botTeams.length, botTeams, botChars, char: myChar, transport, loadout: wallet.loadout, botLoadouts: botTeams.map(() => randomLoadout()), map: pickMap(), mode: modeChoice, target: ffaTarget });
-    bots = botTeams.map((_, i) => new Bot(`bot${i + 1}`));
+    bots = botTeams.map((bt, i) => new Bot(`bot${i + 1}`, Math.random, bt === 0 && modeChoice !== 'ffa' ? 3 : lv));
+    match.botLv = modeChoice === 'defense' ? 0 : lv;
     match.startMatch();
     return;
   }
@@ -1537,9 +1612,10 @@ function storeDemo(now) {
 function demoThrow() {
   const ch = showcase.ch; if (!ch) return;
   const ld = lookNow(), look = { ball: ld.ball, trail: ld.trail, splat: ld.splat };
-  const from = (ch.gearId === 'blaster' && ch.gear ? ch.gear : ch.ball).getWorldPosition(new THREE.Vector3());
+  const from = ((ch.gearId === 'blaster' || ch.gearId === 'cannon') && ch.gear ? ch.gear : ch.ball).getWorldPosition(new THREE.Vector3());
   const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(ch.model.getWorldQuaternion(new THREE.Quaternion())); dir.y = 0; dir.normalize();
   const fast = ch.gearId === 'blaster' || ch.gearId === 'sling';
+  if (ch.gearId === 'shovel') for (const [sx, sz] of [[-0.35, 0.3], [0.35, 0.3], [0, 0.7]]) { const k = makeBallMesh(look.ball); k.position.copy(from); scene.add(k); demoBalls.push({ m: k, look: { ...look, trail: 'none' }, v: dir.clone().multiplyScalar(3 + sz).add(new THREE.Vector3(sx, 2.1, 0)), age: 0 }); }
   const m = makeBallMesh(look.ball); m.position.copy(from); scene.add(m);
   demoBalls.push({ m, look, v: dir.multiplyScalar(fast ? 4.2 : 3.2).setY(fast ? 1.2 : 2.2), age: 0 });
   sfx.throw(0.6);
@@ -1563,10 +1639,11 @@ function renderStore() {
   updateCanes();
   $('storeTabs').innerHTML = CATEGORIES.map((c) => `<button data-cat="${c.id}" class="${c.id === storeCat ? 'on' : ''}">${esc(c.name)}</button>`).join('');
   const ld = wallet.loadout;
+  $('storeItems').classList.toggle('info', storeCat === 'gear' || storeCat === 'super'); // these change how you play, so always say how
   $('storeItems').innerHTML = ITEMS.filter((i) => i.cat === storeCat).map((i) => {
     const own = wallet.owned(i.cat, i.id), on = ld[i.cat] === i.id;
     const trying = tryOn && tryOn.cat === i.cat && tryOn.id === i.id;
-    const tryBtn = on ? '' : `<button class="try ${trying ? 'now' : ''}" data-try="${i.id}">${trying ? 'Trying' : THROW_CATS.includes(i.cat) ? 'Try it' : 'Try on'}</button>`;
+    const tryBtn = on || i.cat === 'super' ? '' : `<button class="try ${trying ? 'now' : ''}" data-try="${i.id}">${trying ? 'Trying' : THROW_CATS.includes(i.cat) ? 'Try it' : 'Try on'}</button>`;
     const btn = on ? '<button class="equipped" disabled>Using</button>' : own ? `<button class="equip" data-equip="${i.id}">Use</button>`
       : `<button data-buy="${i.id}" ${wallet.canes < i.price ? 'disabled' : ''}>Buy for ${i.price}</button>`;
     return `<div class="item ${on ? 'on' : ''} ${trying ? 'trying' : ''}" data-item="${i.id}"><div class="ic">${i.swatch ? `<span class="sw" style="background:${i.swatch}"></span>` : i.icon}</div><b>${esc(i.name)}</b><p>${esc(i.text)}</p><div class="btns">${tryBtn}${btn}</div></div>`;
@@ -1575,7 +1652,7 @@ function renderStore() {
 $('storeTabs').addEventListener('click', (e) => { const c = e.target.closest('button')?.dataset.cat; if (c) { storeCat = c; renderStore(); } });
 $('storeItems').addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (!b) { const card = e.target.closest('.item'); if (card && !card.classList.contains('on')) setTry(storeCat, card.dataset.item); return; } // tap a card to try it
+  if (!b) { const card = e.target.closest('.item'); if (card && storeCat !== 'super' && !card.classList.contains('on')) setTry(storeCat, card.dataset.item); return; } // tap a card to try it
   if (b.dataset.try) { setTry(storeCat, b.dataset.try); return; }
   tryOn = null;
   if (b.dataset.buy) { if (wallet.buy(storeCat, b.dataset.buy)) { wallet.equip(storeCat, b.dataset.buy); sfx.buy(); showcase.cheerUntil = performance.now() + 1700; grant(progress.count('bought')); } }
@@ -1650,11 +1727,26 @@ $('mapsBack').onclick = () => { show(mapsBack); if (mapsBack === 'lobby') render
 updateModeLabel();
 $('mapName').textContent = mapLabel(mapChoice);
 buildArena(MAPS.some((m) => m.id === mapChoice) ? mapChoice : 'park');
-$('leaveLobby').onclick = () => { if (transport) transport.close(); match = null; show('home'); };
-$('leave').addEventListener('pointerdown', (e) => { e.stopPropagation(); if (confirmLeave()) { if (transport && mode !== 'practice') transport.close(); match = null; show('home'); } });
-function confirmLeave() { return true; }
-$('again').onclick = () => { if (mode === 'practice') begin('practice'); else begin('host'); };
-$('home2').onclick = () => { if (transport) transport.close(); match = null; show('home'); };
+// Leave a game with friends: say goodbye first, so the others play on without waiting
+function leaveGame() {
+  const t = transport, m = match;
+  transport = null; match = null;
+  if (m && t && mode !== 'practice') { try { m.leave(); } catch {} setTimeout(() => t.close(), 400); }
+  show('home');
+}
+window.addEventListener('pagehide', () => { if (match && mode !== 'practice') match.leave(); });
+$('leaveLobby').onclick = leaveGame;
+$('leave').addEventListener('pointerdown', (e) => { e.stopPropagation(); leaveGame(); });
+$('again').onclick = () => { if (mode === 'practice') begin('practice'); else if (match) match.rematch(); };
+$('home2').onclick = leaveGame;
+// after a game with friends, the one running it brings everyone back to the room (same code)
+function againLabel() {
+  const b = $('again');
+  if (mode === 'practice') { b.disabled = false; b.textContent = 'Play again'; return; }
+  const h = match?.players.get(match.hostPid)?.name || 'the host';
+  b.disabled = !match?.host;
+  b.textContent = match?.host ? 'Play again together' : `Waiting for ${h}…`;
+}
 $('again').addEventListener('click', () => updateCanes());
 
 function enterGame() {
@@ -1670,7 +1762,7 @@ function enterGame() {
 let scoopFrom = 0, stepAcc = 0, myOutBy = '';
 // ---------- candy canes: earned while playing, kept in this browser ----------
 let gotCanes = { total: 0, why: {} }, lastKo = null;
-const CANE_WHY = { splat: 'splats', firstSplat: 'first splat', topSplat: 'top scorer', powerUp: 'power-ups', played: 'finishing', win: 'winning', draw: 'a tie', challenge: 'challenges', achievement: 'badges', level: 'level up', gift: 'daily gift' };
+const CANE_WHY = { splat: 'splats', firstSplat: 'first splat', topSplat: 'top scorer', powerUp: 'power-ups', played: 'finishing', win: 'winning', draw: 'a tie', challenge: 'challenges', achievement: 'badges', level: 'level up', gift: 'daily gift', multi: 'double splats', streak: 'streaks', stopper: 'ending streaks', wave: 'waves', botLevel: 'tougher bots' };
 function earn(n, why) {
   if (!n) return;
   wallet.add(n);
@@ -1709,6 +1801,7 @@ function renderGoals() {
     + `<button id="giftOpen" ${g.can ? '' : 'disabled'}>${g.can ? 'Open' : 'Opened'}</button>`;
   $('chList').innerHTML = progress.challenges().map((c) => `<li class="${c.done ? 'done' : ''}"><span style="flex:1">${esc(c.text)}</span><span class="xpbar"><i style="width:${Math.round((c.n / c.goal) * 100)}%"></i></span><small>${c.n}/${c.goal}</small><em>${c.done ? 'Done' : `+${c.reward}`}</em></li>`).join('');
   $('goalsLv').textContent = b.level; $('goalsXp').textContent = `${b.xp} / ${b.need} XP to level ${b.level + 1}`; $('goalsBar').style.width = `${Math.round((b.xp / b.need) * 100)}%`;
+  $('lvItems').innerHTML = LEVEL_ITEMS.map((x) => { const it = item(x.cat, x.id), done = b.level >= x.level; return `<li class="${done ? 'got' : ''}"><b>${done ? '✓' : `Lv ${x.level}`}</b><span>${it.icon || `<i class="sw" style="background:${it.swatch}"></i>`}</span>${esc(it.name)}</li>`; }).join('');
   const ach = progress.achievements();
   $('achCount').textContent = `${ach.filter((a) => a.done).length} of ${ach.length}`;
   $('achList').innerHTML = ach.map((a) => `<div class="item badge ${a.done ? 'done' : 'locked'}"><div class="ic">${a.icon}</div><b>${esc(a.name)}</b><p>${esc(a.text)}</p>${a.done ? '<small>Done</small>' : `<span class="xpbar"><i style="width:${Math.round((a.n / a.goal) * 100)}%"></i></span><small>${a.n}/${a.goal} · +${a.reward}</small>`}</div>`).join('');
@@ -1724,6 +1817,7 @@ $('giftBtn').onclick = () => { audio(); if (progress.gift().can) openGift(); els
 $('goalsBtn').onclick = () => { audio(); renderGoals(); show('goals'); };
 $('giftCard').addEventListener('click', (e) => { if (e.target.id === 'giftOpen') openGift(); });
 $('goalsBack').onclick = () => show('home');
+giveLevelItems(); // levels reached before the rewards existed count too
 renderProg();
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { audio(); musicFor(); }, { once: true, capture: true });
 document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) ac.suspend(); else ac.resume(); });
@@ -1744,6 +1838,31 @@ function events(evs) {
         gotCanes = { total: 0, why: {} }; lastKo = null; progress.startGame(match.map); gameGot = [];
         enterGame(); banner('3', '', 400); break;
       case 'map': case 'mode': renderLobby(); break;
+      case 'lobby': bots = []; clearPowerUps(); modeGroup.clear(); flagMeshes = []; smBar = null; buildArena(match.map); show('lobby'); renderLobby(); break; // everyone back in the room for another game
+      case 'left': if (playingScreen()) banner('', `${e.name} left the game`, 1500); renderLobby(); break;
+      case 'host': // the one running the game left, so someone else's phone does it now
+        bots = e.me && match.mode === 'defense' ? [...match.players.values()].filter((p) => p.bot).map((p) => new Bot(p.pid)) : [];
+        if (playingScreen() && match.state === 'play') cheer('The host left. The game goes on!');
+        if (!$('end').hidden) againLabel();
+        renderLobby(); break;
+      case 'frenzy': banner('Double splats!', 'Every splat counts as 2 until the end', 2200); sfx.frenzy(); buzz([30, 60, 30]); break;
+      case 'super': {
+        const who = match.players.get(e.pid), S = SUPERS[e.kind]; if (!who || !S) break;
+        const a = avatars.get(e.pid); if (a) a.throwAt = performance.now();
+        sparkle({ x: who.x, y: 1, z: who.z }, 0xffd23f, 26, 0.8);
+        if (e.kind === 'angel') { boomFx({ x: who.x, y: 0.2, z: who.z }, 7, true); sparkle({ x: who.x, y: 0.6, z: who.z }, 0x3ee07f, 30, 1.1); }
+        if (e.me) pop(`${S.name.toUpperCase()}!`, 'super');
+        else { sfx.superGo(); banner('', `${who.name}: ${S.name}!`, 1300); }
+        break;
+      }
+      case 'healed': if (e.by !== match.pid) banner('Snow Angel!', `${match.players.get(e.by)?.name || 'A teammate'} healed you`, 1300); sfx.powerUp(); break;
+      case 'burst': {
+        boomFx(e.at, e.r, e.su === 'mega');
+        const d = Math.hypot(e.at.x - me().x, e.at.z - me().z);
+        sfx.boom(Math.max(0.12, (e.su ? 1 : 0.6) * (1 - d / 30)));
+        if (d < e.r * 2.5) shake = Math.max(shake, (e.su ? 0.6 : 0.25) * (1 - d / (e.r * 2.5)));
+        break;
+      }
       case 'flag': {
         const who = match.players.get(e.pid)?.name || 'Someone', mine = e.team === me().team, fname = `${TEAMS[e.team].name} flag`;
         if (e.act === 'take') { if (e.me) banner('You have their flag!', 'Bring it to your flag', 1800); else banner(mine ? 'Your flag was taken!' : '', `${who} took the ${fname}`, 1500); sfx.chime(0.45); }
@@ -1753,8 +1872,8 @@ function events(evs) {
         break;
       }
       case 'wave':
-        if (e.cleared) { banner(`Wave ${e.n} cleared!`, e.n >= SNOW.waves ? 'You did it!' : 'The next wave is coming', 1800); sfx.made(); }
-        else { banner(`Wave ${e.n}`, `${Math.min(e.n + 1, 99)} bots are coming for the snowman`, 1600); sfx.beep(true); }
+        if (e.cleared) { banner(`Wave ${e.n} cleared!`, e.n >= SNOW.waves ? 'You did it!' : 'The snowman got some snow back', 1800); sfx.made(); earn(EARN.wave, 'wave'); }
+        else { banner(e.boss ? `Wave ${e.n}: Giant Yeti!` : `Wave ${e.n}`, e.boss ? 'Big, tough and hungry for snowmen' : `${Math.min(e.n + 1, 99)} bots are coming for the snowman`, e.boss ? 2200 : 1600); sfx.beep(true); }
         break;
       case 'snowman':
         if (e.at) splatFx(e.at);
@@ -1779,11 +1898,18 @@ function events(evs) {
         } else if (e.mine) {
           hitMark();
           if (e.head) grant(progress.count('heads'));
-          if (e.ko) { sfx.ko(); pop(`SPLAT! ${victim?.name || ''}`, 'ko'); cheer('Full health and snowballs!'); earn(EARN.splat, 'splat'); lastKo = { pid: e.victim, at: performance.now() }; grant(progress.count('splats')); }
+          if (e.fz && !e.ko) sfx.freeze();
+          if (e.ko && e.multi >= 2) { sfx.multi(e.multi); earn(EARN.multi, 'multi'); grant(progress.count('doubles')); }
+          if (e.ko && e.streak === 3) earn(EARN.streak3, 'streak');
+          if (e.ko && e.streak === 5) { earn(EARN.streak5, 'streak'); grant(progress.count('streak5s')); }
+          if (e.ko && e.ended >= 3) { cheer(`You ended a streak of ${e.ended}!`); earn(EARN.stopper, 'stopper'); grant(progress.count('stops')); }
+          if (e.ko) { sfx.ko(); pop(e.multi >= 2 ? MULTI[Math.min(e.multi, 5)] : `SPLAT! ${victim?.name || ''}${e.pts > 1 ? ' ×2' : ''}`, e.multi >= 2 ? 'ko multi' : 'ko'); if (progress.state.stats.splats < 5) cheer('A splat refills your health and snowballs'); earn(EARN.splat, 'splat'); lastKo = { pid: e.victim, at: performance.now() }; grant(progress.count('splats')); }
           else if (e.blocked && !e.dmg) { sfx.hit(); pop('BLOCKED'); }
           else if (e.head) { sfx.head(); pop(`HEADSHOT +${e.dmg}`, 'head'); }
           else { sfx.hit(); pop(`HIT +${e.dmg}`); }
         } else if (e.ko && victim && by) banner('', `${by.name} splatted ${victim.name}`, 1200);
+        if (e.ko && by && STREAK[e.streak]) banner(e.mine ? STREAK[e.streak][0] : '', e.mine ? `${e.streak} splats in a row` : `🔥 ${by.name} ${STREAK[e.streak][1]} (${e.streak} in a row)`, 1700);
+        if (e.me && e.fz && !e.ko) { sfx.freeze(); banner('Frozen!', 'You\u2019re slow for a moment', 1200); }
         break;
       }
       case 'pu': {
@@ -1807,6 +1933,14 @@ function events(evs) {
     }
   }
 }
+const MULTI = { 2: 'DOUBLE SPLAT!', 3: 'TRIPLE SPLAT!', 4: 'MEGA SPLAT!', 5: 'SNOWSTORM!' };
+const STREAK = { 3: ['On a roll!', 'is on a roll'], 5: ['Unstoppable!', 'is unstoppable'], 8: ['Snow legend!', 'is a snow legend'], 12: ['Nobody can stop you!', 'cannot be stopped'] };
+// free items for reaching a level (paid out once, also for levels reached before)
+function giveLevelItems() {
+  const got = claimLevelItems(progress.level);
+  for (const g of got) { cheer(g.canes ? `Level ${g.level}: you already have the ${g.item.name}` : `Level ${g.level} reward: ${g.item.name}!`); if (g.canes) earn(g.canes, 'level'); }
+  return got;
+}
 function finish(e) {
   const s = match.standings();
   const ts = e.teamScores || match.teamScores();
@@ -1819,25 +1953,32 @@ function finish(e) {
     $('endSub').textContent = `${match.mode === 'ctf' ? `Flags: Red ${ts[0]} · Blue ${ts[1]}.` : `Red ${ts[0]} · Blue ${ts[1]}.`} ${you}`;
   }
   $('endList').innerHTML = s.filter((b) => !match.players.get(b.pid)?.gone || b.kos).map((b) => `<li><i style="background:#${(match.mode === 'ffa' ? b.color : TEAMS[b.team].color).toString(16).padStart(6, '0')}"></i>${esc(b.name)}<span>${b.kos} ${b.kos === 1 ? 'splat' : 'splats'} · out ${b.outs}</span></li>`).join('');
-  $('again').textContent = mode === 'practice' ? 'Play again' : 'New game';
+  againLabel();
   if (won) sfx.win(); else sfx.lose();
   earn(EARN.played, 'played');
   if (won) earn(EARN.win, 'win'); else if (draw) earn(EARN.draw, 'draw');
   // XP, level-ups, challenges and badges from this game
-  const r = progress.endGame({ won, draw, map: match.map, mode: match.mode, wave: match.wave });
+  const r = progress.endGame({ won, draw, map: match.map, mode: match.mode, wave: match.wave, bots: match.practice });
+  if (won && r.botLv && r.botLv.from > 1) earn(EARN.botLevel * (r.botLv.from - 1), 'botLevel');
   for (const l of r.levels) { earn(l.reward, 'level'); cheer(`Level ${l.level}!`); }
   grant(r.got);
+  const items = giveLevelItems();
   const before = r.levels.length ? 0 : r.before.xp / xpNeed(r.before.level);
   $('endLv').textContent = `Level ${r.after.level}`;
   $('endXp').textContent = `+${r.xp} XP`;
   $('endBar').style.transition = 'none'; $('endBar').style.width = `${Math.round(before * 100)}%`;
   setTimeout(() => { $('endBar').style.transition = ''; $('endBar').style.width = `${Math.round((r.after.xp / r.after.need) * 100)}%`; }, 2500);
-  $('endGot').innerHTML = [...r.levels.map((l) => `<li class="lvup">Level up! ${l.level} · +${l.reward}</li>`), ...gameGot.map((g) => g.kind === 'challenge' ? `<li class="ch">✓ ${esc(g.text)} · +${g.reward}</li>` : `<li class="badge">${g.icon} ${esc(g.name)} · +${g.reward}</li>`)].join('');
+  const extra = [];
+  if (r.record) extra.push(`<li class="lvup">New best: ${r.record} splats!</li>`);
+  if (me().bestStreak >= 3) extra.push(`<li class="badge">🔥 Best streak ${me().bestStreak}</li>`);
+  if (r.botLv && r.botLv.to !== r.botLv.from) extra.push(`<li class="ch">Bots ${r.botLv.to > r.botLv.from ? 'step up' : 'ease off'}: level ${r.botLv.to} of 5</li>`);
+  $('endGot').innerHTML = [...items.map((g) => `<li class="lvup">${g.item.icon || '🎁'} ${g.canes ? `${esc(g.item.name)} (had it): +${g.canes}` : `New: ${esc(g.item.name)}`}</li>`), ...extra, ...r.levels.map((l) => `<li class="lvup">Level up! ${l.level} · +${l.reward}</li>`), ...gameGot.map((g) => g.kind === 'challenge' ? `<li class="ch">✓ ${esc(g.text)} · +${g.reward}</li>` : `<li class="badge">${g.icon} ${esc(g.name)} · +${g.reward}</li>`)].join('');
   const todo = progress.challenges().filter((c) => !c.done), nx = progress.nextGoal();
-  $('endNext').textContent = todo.length ? `Today: ${todo[0].text} (${todo[0].n}/${todo[0].goal}) for ${todo[0].reward} candy canes` : nx ? `Next badge: ${nx.name}, ${nx.text.toLowerCase()} (${Math.min(nx.n, nx.goal)}/${nx.goal})` : 'All today\u2019s challenges done. New ones tomorrow.';
+  const li = nextLevelItem(r.after.level);
+  $('endNext').textContent = (li ? `Level ${li.level} unlocks: ${li.item.name}. ` : '') + (todo.length ? `Today: ${todo[0].text} (${todo[0].n}/${todo[0].goal}) for ${todo[0].reward} candy canes` : nx ? `Next badge: ${nx.name}, ${nx.text.toLowerCase()} (${Math.min(nx.n, nx.goal)}/${nx.goal})` : 'All today\u2019s challenges done.');
   $('endCanesN').textContent = `+${gotCanes.total}`;
   $('endCanesWhy').textContent = Object.entries(gotCanes.why).map(([k, v]) => `${CANE_WHY[k] || k} ${v}`).join(' · ');
-  setTimeout(() => show('end'), 2200); // see your team cheer first
+  { const mm = match; setTimeout(() => { if (match === mm && mm.state === 'over') { againLabel(); show('end'); } }, 2200); } // see your team cheer first
   input.throwDown = 0; hideArc();
 }
 
@@ -1929,7 +2070,7 @@ function frame() {
         // hand: wind up while charging, punch forward right after a throw
         const c = charge(), since = (now - lastThrowAt) / 1000;
         const fling = since < 0.25 ? Math.sin((since / 0.25) * Math.PI) : 0;
-        const isBlaster = fpGearId === 'blaster', kick = isBlaster && since < 0.12 ? 1 - since / 0.12 : 0;
+        const isBlaster = fpGearId === 'blaster' || fpGearId === 'cannon', kick = isBlaster && since < 0.12 ? 1 - since / 0.12 : 0;
         if (isBlaster) hand.position.set(handRest.x - 0.05, handRest.y + 0.02 + (input.scoopDown ? -0.25 : 0), handRest.z + kick * 0.06);
         else if (fpGearId === 'sling' && fpGear) { // frame held out in front at eye line, pouch drawn straight back toward the cheek
           const aim = input.throwDown ? 1 : since < 0.6 ? 1 - Math.max(0, since - 0.35) / 0.25 : 0;
@@ -1939,9 +2080,9 @@ function frame() {
           fpGear.userData.hold = input.throwDown ? new THREE.Vector3(-0.2 * d, 0.55 - 0.2 * d, -0.3 - 1.2 * d) : null;
           if (fpPinch) { fpPinch.visible = input.throwDown || since < 0.5; if (fpGear.userData.hold) fpPinch.position.copy(fpGear.userData.hold).add(new THREE.Vector3(-0.08, 0, -0.1)); }
         } else hand.position.set(handRest.x - c * 0.05, handRest.y + c * 0.08 + (input.scoopDown ? -0.25 : 0), handRest.z + c * 0.18 - fling * 0.25);
-        if (fpGear) animateGear(fpGear, { charge: c, sinceThrow: since, scoop: !!input.scoopDown }, now);
+        if (fpGear) animateGear(fpGear, { charge: c, sinceThrow: since, scoop: !!input.scoopDown, hasBall: p.ammo > 0 }, now);
         if (fpGearId === 'sling') hand.rotation.set(0, 0, 0); else hand.rotation.set(c * 0.5 - fling * 0.6, 0, -c * 0.2);
-        myBall.visible = p.ammo > 0 && since > 0.18 && fpGearId !== 'sling';
+        myBall.visible = p.ammo > 0 && since > 0.18 && fpGearId === 'hands';
         hand.visible = p.alive && view === 1;
         if (input.throwDown && p.alive) showArc(throwOrigin(), throwVelocity(c)); else hideArc();
         hud();
@@ -1967,8 +2108,9 @@ function frame() {
         const wide = innerWidth / innerHeight;
         const side = wide > 1.1 ? (!$('store').hidden || !$('goals').hidden ? 1.75 : 1.05) : 0; // on a wide screen the character stands to the right of the menu (further right beside the store)
         const dir = SHOW.dir || 1;
-        camera.position.set(SHOW.x - side * dir, 1.35, SHOW.z + 3.7 * dir);
-        camera.lookAt(SHOW.x - side * dir, 1.05, SHOW.z);
+        const tall = wide < 0.8 && !$('home').hidden ? 1 : 0; // on an upright phone the menu covers the top half, so the character stands below it
+        camera.position.set(SHOW.x - side * dir, 1.35 + tall * 0.85, SHOW.z + (3.7 + tall * 0.6) * dir);
+        camera.lookAt(SHOW.x - side * dir, 1.05 + tall * 1.1, SHOW.z);
         let pose = {};
         if (showcase.ch) {
           const inStore = !$('store').hidden, throwing = inStore && tryOn && THROW_CATS.includes(tryOn.cat);
@@ -1996,4 +2138,4 @@ applyQuality();
 requestAnimationFrame(frame);
 
 // for the automated tests
-window.__game = { get match() { return match; }, showcase, get tryOn() { return tryOn; }, demoBalls, dress: (ld) => dressCharacter(showcase.ch, ld), progress, music, get quality() { return quality; }, get bots() { return bots; }, avatars, input, begin, releaseThrow, startThrow, VERSION, errors, renderer, camera };
+window.__game = { get match() { return match; }, showcase, get tryOn() { return tryOn; }, demoBalls, dress: (ld) => dressCharacter(showcase.ch, ld), progress, music, get quality() { return quality; }, get bots() { return bots; }, avatars, input, begin, releaseThrow, startThrow, doSuper, setView: (v) => { view = v; }, VERSION, errors, renderer, camera };

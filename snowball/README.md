@@ -89,6 +89,29 @@ Version 11 (Dec 23):
   Gear, snowballs, splats and trails ("Try it") play a little throw with the item. Buying is a separate button, and
   leaving the Store puts your own look back. Tests: `tests/browser/tryon.mjs`.
 
+Version 12 (Dec 25): fixes, and more reasons to play one more game. Everything is earned by playing and shown up front.
+- Fixed: the snowman in Snowman Defense was invisible. `rules.js` and `bots.js` loaded their own copy of `world.js` because
+  their imports had no `?v=`. Now every import has it, and a test fails if one is missing or has another number.
+- Fixed: when the host left, the others got stuck at 0:00. Now `bye` (left on purpose) or 9 s of silence makes the first
+  of the others (by id) the host (`claim`, with a `term` that goes up each time; a returning old host steps down). The
+  attackers in Snowman Defense move to the new host's phone. A flag carrier who leaves gives the flag back, and a game with
+  one player left ends.
+- Play again together: the host brings everyone back to the same room (`again`), so nobody types the code again.
+- SUPER (`SUPERS`, `useSuper`): fills by hitting, getting hit and slowly by itself (0.6 a second, so everyone gets one).
+  Mega Snowball (free, bursts 4.2 m wide), Blizzard Ring (14 ways), Snow Angel (health and shield for you and teammates
+  within 7 m). Button on the phone, X or G on a computer.
+- New gear: Snow Shovel (4 snowballs, strong close, weak far), Candy Cannon (bursts where it lands: `splash` in `GEAR`, `burst()`;
+  walls protect, own team never hurt).
+- New power-ups: Triple Throw, Giant Snowballs, Deep Freeze (half speed for 2.5 s), Super Star (fills the SUPER).
+- Rules: splats count double in the last 30 s of Team Splat (`frenzy`, points in `pts`, splats still in `kos`); double and
+  triple splats within 5 s; a flame from 3 splats in a row, and a reward for ending one. Snowman Defense: a giant yeti in
+  waves 5 and 10, and the snowman gets some snow back after each wave.
+- Practice bots have 5 levels (`BOT_LEVELS`), shown before each game: up after a win, down after a loss. From level 3 they
+  use their SUPER.
+- Level rewards (`LEVEL_ITEMS` in store.js): 12 free items up to level 20, listed in Goals. Already bought it? Half the price back.
+- Names from other players are shown as plain text only, and cut to 16 letters.
+- Tests: `tests/v12.test.mjs`, `tests/browser/v12.mjs`, `tests/browser/v12two.mjs`.
+
 ## Credits and licences
 - three.js (MIT), mqtt.js (MIT), Baloo 2 font (SIL Open Font License): all fine for a commercial game.
 - Sounds, music, the Barkada crew characters and all map pieces, hats, gear and effects are made in code for this game.
@@ -108,7 +131,7 @@ Version 11 (Dec 23):
 ## Tests
 - `node --test tests/*.test.mjs` rules and arena
 - `tests/browser/*.mjs` real-browser tests (headless Chrome with software 3D): practice, controls, two players on teams, pictures.
-  They need puppeteer-core and a local three.js copy; see `lib.mjs`.
+  They need puppeteer-core and a local three.js copy; set CHROME, THREE_DIR and SHOTS (see `lib.mjs`).
 
 ## How fairness works
 Each phone decides hits on its own player (and on its bots in practice) and tells everyone. If the thrower's phone

@@ -13,10 +13,11 @@ export const BALL = { r: 0.11, gravity: 9.8 };
 
 // head centre, body top and feet height for a player standing, crouching, sliding or in the air
 export function bodyShape(p) {
-  const low = p.slide ? 0.5 : p.crouch ? 0.9 : 1.42;
+  const k = p.big || 1; // the boss yeti in Snowman Defense is bigger
+  const low = (p.slide ? 0.5 : p.crouch ? 0.9 : 1.42) * k;
   const feet = p.y || 0;
   const headY = feet + low;
-  return { headY, bodyTop: headY - BODY.headR * 0.9, feet };
+  return { headY, bodyTop: headY - BODY.headR * k * 0.9, feet };
 }
 
 // Obstacles: boxes (snow walls, forts, houses) and round things (trees, snowmen, pillars). All block walking and snowballs.
@@ -197,16 +198,16 @@ export function aimStraight(o, target, speed, range) {
 // players: [{ pid, x, z, crouch, alive }] to test against (skip the thrower).
 // Returns null if it is still flying, or what it hit: { what:'player'|'wall'|'ground'|'out', pid?, head?, at, t }.
 export function flyBall(ball, t0, t1, players = []) {
-  const dt = 1 / 120;
+  const dt = 1 / 120, br = ball.r || BALL.r; // giant snowballs are easier to hit someone with
   for (let t = Math.max(0, t0); t < t1; t += dt) {
     const tn = Math.min(t1, t + dt);
     const p = ballAt(ball.o, ball.v, tn);
     for (const pl of players) {
       if (!pl.alive || pl.pid === ball.owner) continue;
-      const s = bodyShape(pl);
+      const s = bodyShape(pl), k = pl.big || 1;
       const hd = Math.hypot(p.x - pl.x, p.y - s.headY, p.z - pl.z);
-      if (hd < BODY.headR + BALL.r) return { what: 'player', pid: pl.pid, head: true, at: p, t: tn };
-      if (p.y < s.bodyTop + BALL.r && p.y > s.feet - BALL.r && Math.hypot(p.x - pl.x, p.z - pl.z) < BODY.hitRadius + BALL.r) return { what: 'player', pid: pl.pid, head: false, at: p, t: tn };
+      if (hd < BODY.headR * k + br) return { what: 'player', pid: pl.pid, head: true, at: p, t: tn };
+      if (p.y < s.bodyTop + br && p.y > s.feet - br && Math.hypot(p.x - pl.x, p.z - pl.z) < BODY.hitRadius * k + br) return { what: 'player', pid: pl.pid, head: false, at: p, t: tn };
     }
     if (p.y <= BALL.r * 0.5) return { what: 'ground', at: { ...p, y: 0.02 }, t: tn };
     if (insideObstacle(p.x, p.y, p.z, BALL.r * 0.6)) return { what: 'wall', at: p, t: tn };
@@ -225,6 +226,14 @@ export function aimAt(o, target, speed, high = false) {
   const ang = Math.atan((s2 + (high ? 1 : -1) * Math.sqrt(disc)) / (g * dh));
   const vh = speed * Math.cos(ang);
   return { x: (dx / dh) * vh, y: speed * Math.sin(ang), z: (dz / dh) * vh };
+}
+
+// The same throw turned a little: yaw to the side, up (both in radians). Keeps the speed and the range.
+export function turnThrow(v, yaw, up = 0) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), sp = Math.hypot(v.x, v.y, v.z);
+  const out = { x: v.x * c - v.z * s, y: v.y + up * sp, z: v.x * s + v.z * c };
+  if (v.fl !== undefined) out.fl = v.fl;
+  return out;
 }
 
 // Small seeded random numbers, so everyone's snow looks the same.

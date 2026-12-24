@@ -58,14 +58,17 @@
       <li><b>Throw:</b> snowballs fly straight to the middle of the screen. Hold THROW longer for a faster throw that goes farther before it drops. While holding, slide your thumb on it to aim. Let go to throw.</li>
       <li><b>Make snowballs:</b> hold MAKE. You can carry 5.</li>
       <li><b>Jump, slide, duck:</b> dodge throws and hide behind snow walls.</li>
-      <li><b>On a computer:</b> click the game to aim with your mouse. WASD or arrows move, hold left click (or F) to throw, Space jumps, Shift slides, C ducks, hold E or right click to make snowballs, V changes the view, Esc frees the mouse.</li>
+      <li><b>On a computer:</b> click the game to aim with your mouse. WASD or arrows move, hold left click (or F) to throw, Space jumps, Shift slides, C ducks, hold E or right click to make snowballs, X uses your SUPER, V changes the view, Esc frees the mouse.</li>
       <li><b>Who is who:</b> your team has a green outline and a green arrow over their heads. The other team has a red outline.</li>
-      <li><b>Power-ups:</b> glowing gems appear around the field. Walk over one: ❄ carry 10 snowballs, 💥 double damage, ⚡ run faster, 🛡 shield that blocks one hit, ♥ full health. They last 15 seconds, and you lose them if you get splatted.</li>
+      <li><b>Power-ups:</b> glowing gems appear around the field. Walk over one: ❄ carry 10 snowballs, 💥 double damage, ⚡ run faster, 🛡 shield that blocks one hit, ♥ full health, ×3 throw 3 at once, ⛄ giant snowballs, 🧊 hits slow them down, ★ fills your SUPER. They last 12 to 15 seconds, and you lose them if you get splatted.</li>
+      <li><b>SUPER:</b> the SUPER button fills as you hit people, get hit and just play. When it glows, tap it for one big move. You start with the Mega Snowball; two more are in the Store.</li>
+      <li><b>Streaks:</b> 2 splats within 5 seconds is a Double Splat. 3 in a row without being splatted puts a 🔥 over your head. Ending someone else's streak pays extra.</li>
+      <li><b>Double splats:</b> in Team Splat, every splat counts as 2 in the last 30 seconds, so nobody is out of it.</li>
       <li><b>Candy canes:</b> you earn them for splats (5), the first splat of a game (10), splatting the top scorer (10), power-ups (2), finishing a game (10) and winning (20). Spend them in the Store on gear, snowball looks, splats, trails and hats.</li>
-      <li><b>Modes:</b> Team Splat (most splats in 3 minutes), Free for All (everyone for themselves, first to 5, 10, 15 or 20 splats), Capture the Flag (bring their flag to yours, first to 3) and Snowman Defense (stop 10 waves of bots from melting your snowman). Pick one next to the map.</li>
+      <li><b>Modes:</b> Team Splat (most splats in 3 minutes), Free for All (everyone for themselves, first to 5, 10, 15 or 20 splats), Capture the Flag (bring their flag to yours, first to 3) and Snowman Defense (stop 10 waves of bots from melting your snowman; a giant yeti leads waves 5 and 10). Pick one next to the map.</li>
       <li><b>Splat reward:</b> splat someone and your health and snowballs fill right up.</li>
       <li><b>Music:</b> tap 🎵 for music on, loud or off (M on a computer). 🔊 turns the sound effects on or off.</li>
-      <li><b>Goals:</b> open a free gift once a day (it grows when you come back on the next day), finish 3 new challenges every day, level up from every game, and collect badges. They all pay candy canes.</li>
+      <li><b>Goals:</b> open a free gift once a day (it grows when you come back on the next day), finish 3 new challenges every day, level up from every game, and collect badges. They all pay candy canes, and some levels unlock a free item. Win against the bots and they get better; lose and they ease off.</li>
       <li><b>Score:</b> 3 hits splat someone (2 in Capture the Flag), and a head hit counts one and a half. Most splats in 3 minutes wins.</li>
     </ul>
     <button id="howClose" class="big">Got it</button>
@@ -116,11 +119,12 @@
   <button id="duck" class="act" data-key="C" aria-label="Duck">DUCK</button>
   <button id="jump" class="act" data-key="Space" aria-label="Jump"><span>JUMP</span></button>
   <button id="slideBtn" class="act" data-key="Shift" aria-label="Slide"><span>SLIDE</span></button>
+  <button id="superBtn" class="act" data-key="X" aria-label="SUPER"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" id="superRing"/></svg><span>SUPER</span></button>
   <button id="view" class="pill" data-key="V" aria-label="Change view">1st</button>
   <button id="musicHud" class="pill" data-key="M" aria-label="Music on">🎵</button>
   <button id="scoop" class="act" data-key="E" aria-label="Make snowballs"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" id="scoopRing"/></svg><span>MAKE</span></button>
   <button id="throw" class="act big1" data-key="Click" aria-label="Throw"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" id="powerRing"/></svg><span>THROW</span></button>
-  <p id="help"><span class="touchOnly">Left side: move · Right side: look · Hold THROW and slide your thumb to aim</span><span class="pcOnly"><b>WASD</b> move · <b>Mouse</b> aim · <b>Hold left click</b> throw · <b>Space</b> jump · <b>Shift</b> slide · <b>C</b> duck · <b>E</b> or <b>right click</b> make snowballs · <b>V</b> view · <b>M</b> music · <b>Esc</b> free the mouse</span></p>
+  <p id="help"><span class="touchOnly">Left side: move · Right side: look · Hold THROW and slide your thumb to aim</span><span class="pcOnly"><b>WASD</b> move · <b>Mouse</b> aim · <b>Hold left click</b> throw · <b>Space</b> jump · <b>Shift</b> slide · <b>C</b> duck · <b>E</b> or <b>right click</b> make snowballs · <b>X</b> SUPER · <b>V</b> view · <b>M</b> music · <b>Esc</b> free the mouse</span></p>
 </section>
 
 <section id="end" class="screen" hidden>
@@ -172,6 +176,7 @@
     <ul id="chList" class="chlist"></ul>
     <h3 class="sub">Level <b id="goalsLv">1</b> <small id="goalsXp"></small></h3>
     <span class="xpbar wide"><i id="goalsBar"></i></span>
+    <ul id="lvItems" class="lvitems"></ul>
     <h3 class="sub">Badges <small id="achCount"></small></h3>
     <div id="achList" class="items ach"></div>
     <button id="goalsBack" class="big ghost">Back</button>

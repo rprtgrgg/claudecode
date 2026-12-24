@@ -2,10 +2,11 @@
 // Candy canes are only for this game: you earn them by playing, and spend them on gear and looks.
 // Everything is kept in this browser (no accounts), so it stays on this phone or computer.
 
-import { LOADOUT_DEFAULT, LOADOUT_KEYS } from './rules.js?v=11';
+import { LOADOUT_DEFAULT, LOADOUT_KEYS, SUPERS } from './rules.js?v=12';
 
 export const CATEGORIES = [
   { id: 'gear', name: 'Gear', text: 'What you throw with' },
+  { id: 'super', name: 'SUPER', text: 'Your big move when the SUPER button is full' },
   { id: 'ball', name: 'Snowballs', text: 'How your snowballs look' },
   { id: 'splat', name: 'Splats', text: 'What happens when your snowball hits' },
   { id: 'trail', name: 'Trails', text: 'What your snowball leaves behind' },
@@ -19,6 +20,12 @@ export const ITEMS = [
   { id: 'hands', cat: 'gear', name: 'Bare Hands', price: 0, icon: '✋', text: 'Hold to throw farther. The all-rounder.' },
   { id: 'sling', cat: 'gear', name: 'Slingshot', price: 300, icon: '🎯', text: 'Flies farther and flatter. Slower to reload.' },
   { id: 'blaster', cat: 'gear', name: 'Snowball Blaster', price: 600, icon: '🔫', text: 'Quick straight shots, a bit less damage each.' },
+  { id: 'shovel', cat: 'gear', name: 'Snow Shovel', price: 450, icon: '⛏', text: '4 small snowballs at once. Strong up close, weak far away.' },
+  { id: 'cannon', cat: 'gear', name: 'Candy Cannon', price: 900, icon: '🍭', text: 'Bursts where it lands and gets people behind walls. Slow to reload.' },
+
+  { id: 'mega', cat: 'super', name: SUPERS.mega.name, price: 0, icon: '☄', text: SUPERS.mega.text + '.' },
+  { id: 'ring', cat: 'super', name: SUPERS.ring.name, price: 350, icon: '❋', text: SUPERS.ring.text + '.' },
+  { id: 'angel', cat: 'super', name: SUPERS.angel.name, price: 350, icon: '👼', text: SUPERS.angel.text + '.' },
 
   { id: 'classic', cat: 'ball', name: 'Classic', price: 0, icon: '⚪', text: 'Good old snow.' },
   { id: 'ice', cat: 'ball', name: 'Ice Crystal', price: 150, icon: '💎', text: 'A sparkly blue crystal.' },
@@ -70,10 +77,10 @@ export const ITEMS = [
 export const item = (cat, id) => ITEMS.find((i) => i.cat === cat && i.id === id);
 
 // How many candy canes you get.
-export const EARN = { splat: 5, firstSplat: 10, topSplat: 10, powerUp: 2, played: 10, win: 20, draw: 8 };
+export const EARN = { splat: 5, firstSplat: 10, topSplat: 10, powerUp: 2, played: 10, win: 20, draw: 8, multi: 5, streak3: 5, streak5: 15, stopper: 10, wave: 5, botLevel: 5 };
 export const START_GIFT = 100;
 
-const K = { canes: 'bsnow_canes', owned: 'bsnow_owned', equip: 'bsnow_equip', total: 'bsnow_canes_total', owner: 'bsnow_owner' };
+const K = { canes: 'bsnow_canes', owned: 'bsnow_owned', equip: 'bsnow_equip', total: 'bsnow_canes_total', owner: 'bsnow_owner', lvItems: 'bsnow_lvitems' };
 const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
@@ -102,10 +109,33 @@ export const wallet = {
   equip(cat, id) { if (!this.owned(cat, id)) return false; write(K.equip, { ...this.loadout, [cat]: id }); return true; },
 };
 
+// Free items for reaching levels. Everyone sees the whole list in Goals, so there is nothing to guess.
+export const LEVEL_ITEMS = [
+  { level: 2, cat: 'trail', id: 'sparkle' }, { level: 3, cat: 'hat', id: 'beanie' }, { level: 4, cat: 'splat', id: 'confetti' },
+  { level: 5, cat: 'gear', id: 'shovel' }, { level: 7, cat: 'super', id: 'ring' }, { level: 8, cat: 'hat', id: 'elf' },
+  { level: 10, cat: 'gear', id: 'cannon' }, { level: 12, cat: 'super', id: 'angel' }, { level: 14, cat: 'ball', id: 'ice' },
+  { level: 16, cat: 'trail', id: 'stars' }, { level: 18, cat: 'outfit', id: 'royal' }, { level: 20, cat: 'hat', id: 'crown' },
+];
+// Hand out what this level has earned (also for levels reached before this list existed). If you already bought it,
+// you get candy canes for half its price instead. Returns what was new: [{ level, item, canes }].
+export function claimLevelItems(level) {
+  const upTo = Number(read(K.lvItems, 0)) || 0, own = read(K.owned, []) || [], out = [];
+  if (level <= upTo) return out;
+  for (const r of LEVEL_ITEMS) {
+    if (r.level <= upTo || r.level > level) continue;
+    const it = item(r.cat, r.id), key = `${r.cat}.${r.id}`;
+    if (own.includes(key)) out.push({ level: r.level, item: it, canes: Math.round(it.price / 2) });
+    else { own.push(key); out.push({ level: r.level, item: it, canes: 0 }); }
+  }
+  write(K.owned, own); write(K.lvItems, level);
+  return out;
+}
+export const nextLevelItem = (level) => { const r = LEVEL_ITEMS.find((x) => x.level > level); return r ? { level: r.level, item: item(r.cat, r.id) } : null; };
+
 // A random look for practice bots, so the field looks lively.
 export function randomLoadout(rand = Math.random) {
   const pick = (cat) => { const list = ITEMS.filter((i) => i.cat === cat); return list[Math.floor(rand() * list.length)].id; };
-  return { gear: 'hands', ball: pick('ball'), splat: pick('splat'), trail: pick('trail'), hat: pick('hat'), outfit: pick('outfit'), scarf: pick('scarf'), cape: pick('cape') };
+  return { gear: 'hands', ball: pick('ball'), splat: pick('splat'), trail: pick('trail'), hat: pick('hat'), outfit: pick('outfit'), scarf: pick('scarf'), cape: pick('cape'), super: pick('super') };
 }
 
 // The game owner's unlock: opening the game once with ?owner=<code> unlocks every item on that browser.

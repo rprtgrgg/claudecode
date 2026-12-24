@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeProgress, challengesFor, DAILY_GIFTS, xpForLevel } from '../js/progress.js';
+import { load } from './version.mjs';
+const { makeProgress, challengesFor, DAILY_GIFTS, xpForLevel } = await load('progress');
 
 const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
 const at = (s) => () => new Date(s);
@@ -34,7 +35,7 @@ test('challenges count up, finish once, and start fresh the next day', () => {
   const list = p.challenges();
   p.startGame('park');
   const got = [];
-  for (let i = 0; i < 30; i++) { got.push(...p.count('splats')); got.push(...p.count('heads')); got.push(...p.count('powerUps')); }
+  for (let i = 0; i < 30; i++) { got.push(...p.count('splats')); got.push(...p.count('heads')); for (const k of ['powerUps', 'supers', 'doubles', 'stops', 'caps']) got.push(...p.count(k)); }
   p.endGame({ won: true, map: 'park' });
   for (let i = 0; i < 3; i++) { p.startGame('lake'); p.endGame({ won: true, map: 'lake' }); }
   const done = p.challenges();
@@ -67,4 +68,19 @@ test('progress saves in the browser and survives a reload', () => {
   const p = makeProgress(st, at('2026-12-23T12:00:00'));
   p.count('bought');
   assert.ok(makeProgress(st, at('2026-12-23T13:00:00')).state.ach.includes('shopper'));
+});
+
+test('practice bots get better when you win and ease off when you lose; a new best is noticed', () => {
+  const p = makeProgress(mem(), at('2026-12-25T12:00:00'));
+  assert.equal(p.botLv, 2, 'new players start on level 2');
+  const play = (o, splats = 0) => { p.startGame('park'); for (let i = 0; i < splats; i++) p.count('splats'); return p.endGame({ map: 'park', bots: true, ...o }); };
+  assert.deepEqual(play({ won: true }, 3).botLv, { from: 2, to: 3 });
+  assert.equal(play({ won: true }, 5).record, 5, 'more splats than ever before');
+  assert.equal(play({ draw: true }, 5).record, 0, 'the same again is not a new best');
+  assert.equal(p.botLv, 4);
+  play({}); assert.equal(p.botLv, 3, 'a loss makes them easier');
+  play({ won: true }); play({ won: true }); play({ won: true });
+  assert.equal(p.botLv, 5, 'never above 5');
+  assert.ok(p.achievements().find((a) => a.id === 'bots5').done);
+  p.startGame('park'); assert.equal(p.endGame({ won: false, bots: false }).botLv, null, 'games with friends do not change it');
 });

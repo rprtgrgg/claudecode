@@ -5,7 +5,7 @@
 // When time runs out, the team with the most splats wins.
 // Fairness: each phone judges hits on its own player (and on its bots in practice), then tells everyone.
 
-import { flyBall, TEAM_SPAWNS, SPAWNS, move, BODY, randomOpenSpot, openSpotNear, setMap, setExtras, mapById, insideObstacle, ARENA, clearLine } from './world.js';
+import { flyBall, TEAM_SPAWNS, SPAWNS, move, BODY, BALL, randomOpenSpot, openSpotNear, setMap, setExtras, mapById, insideObstacle, ARENA, clearLine, turnThrow } from './world.js?v=12';
 
 export const SNOW = {
   hp: 100,
@@ -28,6 +28,12 @@ export const SNOW = {
   bigBag: 10, shieldHp: 60, speedBoost: 1.45,
   flagReach: 1.4, flagCaps: 3, flagReturnMs: 20000, // capture the flag: first to 3, a dropped flag goes home by itself after 20 s
   snowmanHp: 500, snowmanHit: 10, waves: 10, waveBreakMs: 6000, // snowman defense
+  bossEvery: 5, bossHp: 300, bossBig: 1.55, snowmanHeal: 50, // a giant yeti leads waves 5 and 10; the snowman gets some snow back after each wave
+  superMax: 100, superPerSec: 0.6, superHit: 0.22, superSplat: 10, superHurt: 0.12, // the SUPER fills by hitting, getting hit, and slowly by itself (so everyone gets one)
+  freezeMs: 2500, freezeSlow: 0.5, // hit by a Deep Freeze snowball: half speed for 2.5 s
+  frenzyMs: 30000, // Team Splat: splats count double in the last 30 s
+  multiMs: 5000, // splats this close together make a double, triple...
+  hostGoneMs: 9000, // the player running the game went quiet: someone else takes over
 };
 // Ways to play. The host picks one in the waiting room (and the target for Free for All).
 // Damage by mode: a body hit, a head hit. 100 health, so 3 body hits splat (2 in Capture the Flag).
@@ -48,6 +54,10 @@ export const POWERUPS = {
   speed: { name: 'Speed Boots', text: 'Run faster', ms: 15000, color: 0xffd23f, icon: '⚡', weight: 2 },
   shield: { name: 'Snow Shield', text: 'Blocks one hit', ms: 15000, color: 0x9b7bff, icon: '🛡', weight: 2 },
   heal: { name: 'Hot Cocoa', text: 'Full health', ms: 0, color: 0x3ee07f, icon: '♥', weight: 2 },
+  triple: { name: 'Triple Throw', text: '3 snowballs at once', ms: 12000, color: 0xff5fa2, icon: '×3', weight: 2 },
+  giant: { name: 'Giant Snowballs', text: 'Big and hard to miss', ms: 12000, color: 0xf4f8ff, icon: '⛄', weight: 2 },
+  freeze: { name: 'Deep Freeze', text: 'Hits slow them down', ms: 12000, color: 0x35c8ff, icon: '🧊', weight: 2 },
+  star: { name: 'Super Star', text: 'Your SUPER is ready', ms: 0, color: 0xffb400, icon: '★', weight: 1 },
 };
 export const PU_KINDS = Object.keys(POWERUPS);
 // Throwing gear from the store. Each has a trade-off, so nobody buys a straight win.
@@ -57,18 +67,36 @@ export const GEAR = {
   hands: { speed: [17, 28], range: [12, 30], cd: 380, dmg: 1 },
   sling: { speed: [21, 34], range: [18, 42], cd: 560, dmg: 1 }, // faster and farther, slower to reload
   blaster: { speed: [30, 30], range: [26, 26], cd: 230, dmg: 0.75, charge: false }, // quick shots that hit a bit softer
+  shovel: { speed: [17, 21], range: [6.5, 9], cd: 900, dmg: 0.45, pellets: 4, spread: 0.075 }, // a scoop of 4 small snowballs: strong up close, weak far away, slow
+  cannon: { speed: [15, 25], range: [7, 17], cd: 1200, dmg: 1.2, r: 0.17, splash: { r: 2.5, dmg: 0.95 } }, // bursts where it lands, so it also gets people behind walls; slowest of all
 };
+// The SUPER: fills up as you play, then one big move. Each player brings the one they picked in the Store.
+export const SUPERS = {
+  mega: { name: 'Mega Snowball', text: 'A huge snowball that bursts over a wide area', icon: '☄' },
+  ring: { name: 'Blizzard Ring', text: '14 snowballs in every direction at once', icon: '❋' },
+  angel: { name: 'Snow Angel', text: 'Full health and a shield for you and teammates close by', icon: '♥' },
+};
+const MEGA = { r: 0.7, dm: 3, splash: { r: 4.2, dmg: 2.4 } };
+// What a thrown snowball is like, worked out from its throw message (i: which ball of the throw).
+function ballSpec(m, ld, i) {
+  if (m.su === 'mega') return { r: MEGA.r, dm: MEGA.dm, splash: MEGA.splash, noHead: true };
+  if (m.su === 'ring') return { r: 0.17, dm: 1, splash: null, noHead: true };
+  const g = GEAR[ld.gear] || GEAR.hands, side = i >= (g.pellets || 1); // the extra balls of a Triple Throw hit a bit softer
+  return { r: (g.r || BALL.r) * (m.gi ? 2.4 : 1), dm: g.dmg * (side ? 0.7 : 1), splash: g.splash || null, noHead: !!g.pellets };
+}
 // A player's look and gear, as sent to the other phones: gear, snowball, splat effect, trail, hat, outfit, scarf, cape.
-export const LOADOUT_KEYS = ['gear', 'ball', 'splat', 'trail', 'hat', 'outfit', 'scarf', 'cape'];
-export const LOADOUT_DEFAULT = { gear: 'hands', ball: 'classic', splat: 'classic', trail: 'none', hat: 'none', outfit: 'default', scarf: 'team', cape: 'default' };
+export const LOADOUT_KEYS = ['gear', 'ball', 'splat', 'trail', 'hat', 'outfit', 'scarf', 'cape', 'super'];
+export const LOADOUT_DEFAULT = { gear: 'hands', ball: 'classic', splat: 'classic', trail: 'none', hat: 'none', outfit: 'default', scarf: 'team', cape: 'default', super: 'mega' };
 export const packLoadout = (ld) => LOADOUT_KEYS.map((k) => (ld && ld[k]) || LOADOUT_DEFAULT[k]).join('.');
 export function unpackLoadout(s) {
   const parts = typeof s === 'string' ? s.split('.') : [];
   const ld = {};
   LOADOUT_KEYS.forEach((k, i) => { const v = parts[i]; ld[k] = v && /^[a-z]{1,12}$/.test(v) ? v : LOADOUT_DEFAULT[k]; });
   if (!GEAR[ld.gear]) ld.gear = 'hands';
+  if (!SUPERS[ld.super]) ld.super = 'mega';
   return ld;
 }
+const bodyMid = (p) => (p.y || 0) + (p.slide ? 0.3 : p.crouch ? 0.5 : 0.8) * (p.big || 1); // the middle of someone's body
 export const TEAMS = [{ name: 'Red', color: 0xe8424f }, { name: 'Blue', color: 0x2f7de1 }];
 export const COLORS = TEAMS.map((t) => t.color);
 
@@ -86,6 +114,9 @@ export class Match {
     this.pid = pid;
     this.name = name;
     this.host = host || practice;
+    this.hostPid = this.host ? pid : null; // who runs the game (power-ups, flags, waves, the end)
+    this.term = 0; // goes up each time someone takes over as host
+    this.lastClaim = 0;
     this.practice = practice;
     this.net = transport;
     this.clock = clock;
@@ -134,6 +165,33 @@ export class Match {
     }
     return ids;
   }
+  // Leaving on purpose: tell the others, so nobody waits for me.
+  leave() { if (!this.practice && !this.left) { this.left = true; this.send({ type: 'bye' }); } }
+  // The game is over: the host brings everyone back to the waiting room for another one (same code).
+  rematch() {
+    if (!this.host || this.practice || this.state !== 'over') return false;
+    this.send({ type: 'again' });
+    return true;
+  }
+  toLobby() {
+    for (const [id, p] of this.players) if (p.bot) { this.players.delete(id); this.judge.delete(id); }
+    this.state = 'lobby'; this.result = null; this.endSent = false; this.frenzyOn = false;
+    this.balls.clear(); this.pus.clear(); this.taken.clear(); this.flags = []; this.snowman = null; this.wave = 0; this.waveCleared = false;
+    setExtras([]);
+    for (const p of this.players.values()) { p.hp = SNOW.hp; p.alive = true; p.gone = false; p.boost = {}; p.respawnAt = 0; this.setTeam(p, p.team); }
+    this.events.push({ type: 'lobby' });
+  }
+  // If the player running the game leaves or goes quiet, the first of the others (by id) takes over, so the game goes on.
+  checkHost() {
+    if (this.practice || !this.synced || this.state === 'full') return;
+    const t = this.clock();
+    if (this.host) { if (t - this.lastClaim > 3000) { this.lastClaim = t; this.send({ type: 'claim', term: this.term }); } return; }
+    if (!this.hostPid) return;
+    const h = this.players.get(this.hostPid);
+    if (h && t - h.seen < SNOW.hostGoneMs) return;
+    const first = this.team().filter((p) => !p.bot && p.pid !== this.hostPid).map((p) => p.pid).sort()[0];
+    if (first === this.pid) { this.lastClaim = t; this.send({ type: 'claim', term: this.term + 1 }); }
+  }
   removeBots() { for (const [id, p] of this.players) if (p.bot && p.local) { this.players.delete(id); this.judge.delete(id); } }
   now() { return this.clock() + this.offset; }
 
@@ -145,8 +203,8 @@ export class Match {
     for (const q of this.players.values()) counts[q.team]++;
     const team = counts[1] < counts[0] ? 1 : 0;
     const sp = TEAM_SPAWNS[team][counts[team] % 5];
-    const p = { pid, name: name || 'Player', team, color: TEAMS[team].color, slot: counts[team], bot, local, hp: SNOW.hp, kos: 0, outs: 0, alive: true, respawnAt: 0, safeUntil: 0,
-      x: sp.x, z: sp.z, y: 0, vy: 0, yaw: sp.yaw, pitch: 0, crouch: false, slide: false, seen: this.clock(), ammo: SNOW.maxBalls, char: 'knight', ld: { ...LOADOUT_DEFAULT } };
+    const p = { pid, name: String(name || 'Player').slice(0, 16), team, color: TEAMS[team].color, slot: counts[team], bot, local, hp: SNOW.hp, kos: 0, outs: 0, alive: true, respawnAt: 0, safeUntil: 0,
+      x: sp.x, z: sp.z, y: 0, vy: 0, yaw: sp.yaw, pitch: 0, crouch: false, slide: false, seen: this.clock(), ammo: SNOW.maxBalls, char: 'knight', ld: { ...LOADOUT_DEFAULT }, pts: 0, streak: 0, bestStreak: 0, multi: 0, lastKoAt: -1e12, super: 0, slowUntil: 0, big: 1 };
     this.players.set(pid, p);
     if (pid !== this.pid) this.events.push({ type: 'player', pid });
     return p;
@@ -222,7 +280,7 @@ export class Match {
       case 'hello':
         if (!this.host) break;
         if (!this.players.has(m.from)) { this.send({ type: 'full', to: m.from }); break; }
-        this.send({ type: 'room', to: m.from, hostTime: this.now(), state: this.state, startAt: this.startAt, map: this.map, mode: this.mode, target: this.target, players: this.team().map((p) => [p.pid, p.name, p.char, p.team, packLoadout(p.ld)]) });
+        this.send({ type: 'room', to: m.from, hostTime: this.now(), term: this.term, state: this.state, startAt: this.startAt, map: this.map, mode: this.mode, target: this.target, players: this.team().map((p) => [p.pid, p.name, p.char, p.team, packLoadout(p.ld)]) });
         break;
       case 'full':
         if (m.to === this.pid && !this.synced) { this.state = 'full'; this.events.push({ type: 'full' }); }
@@ -230,7 +288,7 @@ export class Match {
       case 'room':
         if (this.host || m.to !== this.pid || this.synced) break;
         this.offset = m.hostTime - this.clock();
-        this.synced = true;
+        this.synced = true; this.hostPid = m.from; this.term = m.term || 0;
         if (m.map) { this.map = mapById(m.map).id; this.events.push({ type: 'map', map: this.map }); }
         if (MODES[m.mode]) { this.mode = m.mode; this.target = FFA_TARGETS.includes(m.target) ? m.target : this.target; }
         for (const [pid, name, ch, tm, ld] of m.players || []) { const p = this.touch(pid, name, ch, undefined, ld); if (pid !== this.pid && (tm === 0 || tm === 1)) this.setTeam(p, tm); }
@@ -247,6 +305,7 @@ export class Match {
         break;
       case 'start':
         if (m.slots && !(this.pid in m.slots)) break;
+        if (this.state === 'over') this.toLobby(); // missed the message that brought everyone back to the room
         if (m.map) this.map = mapById(m.map).id;
         if (MODES[m.mode]) { this.mode = m.mode; this.target = FFA_TARGETS.includes(m.target) ? m.target : this.target; }
         for (const [pid, ld] of Object.entries(m.lds || {})) { const q = this.players.get(pid); if (q && pid !== this.pid) q.ld = unpackLoadout(ld); }
@@ -255,6 +314,29 @@ export class Match {
           if (p) { p.slot = slot; this.setTeam(p, m.teams?.[pid] ?? p.team); this.toSpawn(p, slot); }
         }
         this.begin(m.at);
+        break;
+      case 'claim': { // who runs the game (sent now and then, and when someone takes over)
+        const newer = m.term > this.term || (m.term === this.term && m.from < (this.hostPid || '~'));
+        if (m.from === this.hostPid && m.term >= this.term) { this.term = m.term; break; }
+        if (!newer) break;
+        const was = this.hostPid, me = m.from === this.pid;
+        this.hostPid = m.from; this.term = m.term; this.host = me;
+        // the bots of Snowman Defense move to the new host's phone
+        for (const p of this.players.values()) if (p.bot) { p.local = me; if (me) this.judge.add(p.pid); else this.judge.delete(p.pid); }
+        if (me) { this.nextPu = Math.max(this.nextPu, this.now() + 3000); this.endSent = false; this.firstBlood = this.firstBlood || [...this.players.values()].some((p) => p.kos > 0); }
+        if (was) this.events.push({ type: 'host', me, pid: m.from });
+        break;
+      }
+      case 'bye': { // someone left on purpose
+        const p = this.players.get(m.from);
+        if (!p || own) break;
+        this.events.push({ type: 'left', pid: p.pid, name: p.name });
+        p.seen = -1e12;
+        if (this.state === 'lobby' || this.state === 'over') this.players.delete(p.pid);
+        break;
+      }
+      case 'again':
+        if (this.state === 'over' && (own || m.from === this.hostPid)) this.toLobby();
         break;
       case 'team': { // someone picked a team in the waiting room
         const p = this.players.get(m.from);
@@ -269,16 +351,38 @@ export class Match {
         if (typeof m.ammo === 'number') p.ammo = m.ammo;
         break;
       }
-      case 'throw':
-        if (!this.balls.has(m.id)) this.balls.set(m.id, { id: m.id, owner: m.from, o: m.o, v: m.v, t0: m.t0, done: false, pw: m.pw ? 1 : 0, lo: unpackLoadout(m.ld) });
+      case 'throw': {
+        const lo = unpackLoadout(m.ld);
+        // one throw can be several snowballs (the shovel, a Triple Throw, the Blizzard Ring)
+        [m.v, ...(m.ex || []).slice(0, 20)].forEach((v, i) => {
+          const id = i ? `${m.id}~${i}` : m.id;
+          if (!this.balls.has(id)) this.balls.set(id, { id, owner: m.from, o: m.o, v, t0: m.t0, done: false, pw: m.pw ? 1 : 0, fz: m.fz ? 1 : 0, su: m.su || '', lo, ...ballSpec(m, lo, i) });
+        });
         if (m.from !== this.pid) this.events.push({ type: 'thrown', pid: m.from, id: m.id });
+        if (m.su) this.events.push({ type: 'super', pid: m.from, kind: m.su, me: m.from === this.pid });
         break;
+      }
+      case 'angel': { // the Snow Angel super: full health and a shield for them and teammates close by
+        const by = this.players.get(m.from);
+        for (const p of this.players.values()) {
+          if (!by || !p.alive || p.gone || (p !== by && (this.foes(p, by) || Math.hypot(p.x - m.at.x, p.z - m.at.z) > 7))) continue;
+          p.hp = Math.max(p.hp, SNOW.hp); p.boost = p.boost || {}; p.boost.shield = this.now() + 10000; p.shieldLeft = this.hit().body; p.slowUntil = 0;
+          if (p.pid === this.pid) this.events.push({ type: 'healed', by: m.from });
+        }
+        this.events.push({ type: 'super', pid: m.from, kind: 'angel', at: m.at, me: m.from === this.pid });
+        break;
+      }
       case 'hit': { // a hit decided by the victim's phone
         const ball = this.balls.get(m.ball);
         if (ball) ball.done = true;
         const victim = this.players.get(m.victim), by = this.players.get(m.by);
+        const tk = this.now();
+        let ended = 0;
         if (victim) {
           victim.hp = m.hp;
+          if (m.fz && !m.ko) victim.slowUntil = tk + SNOW.freezeMs;
+          if (this.judge.has(victim.pid)) this.addSuper(victim, m.dmg * SNOW.superHurt);
+          if (m.ko) { ended = victim.streak; victim.streak = 0; victim.slowUntil = 0; }
           if (typeof m.sh === 'number') { victim.shieldLeft = m.sh; if (m.sh <= 0 && victim.boost) victim.boost.shield = 0; }
           if (m.ko) { victim.alive = false; victim.outs++; victim.respawnAt = m.respawnAt; victim.boost = {}; victim.shieldLeft = 0; } // a splat loses your power-ups
         }
@@ -292,15 +396,21 @@ export class Match {
         }
         if (by && m.ko) {
           by.kos++;
+          by.pts += m.pts || 1;
+          by.streak++; by.bestStreak = Math.max(by.bestStreak, by.streak);
+          by.multi = tk - by.lastKoAt < SNOW.multiMs ? by.multi + 1 : 1; by.lastKoAt = tk;
           // a splat refills the thrower: full health and a full hand of snowballs
-          if (this.judge.has(by.pid) && by.alive && this.state === 'play') { by.hp = SNOW.hp; by.ammo = Math.max(by.ammo, this.maxBalls(by)); if (by.pid === this.pid) this.ammo = by.ammo; }
+          if (this.judge.has(by.pid) && by.alive && this.state === 'play') { by.hp = Math.max(by.hp, SNOW.hp); by.ammo = Math.max(by.ammo, this.maxBalls(by)); if (by.pid === this.pid) this.ammo = by.ammo; }
         }
+        if (by && this.judge.has(by.pid) && !m.su) this.addSuper(by, m.dmg * SNOW.superHit + (m.ko ? SNOW.superSplat : 0));
         if (m.ko && victim) for (const f of this.flags) if (f.carrier === victim.pid) { // the flag falls where its carrier was splatted
           const at = m.at || victim;
           Object.assign(f, { carrier: null, atHome: false, x: +at.x.toFixed(2), z: +at.z.toFixed(2), droppedAt: this.now() });
           this.events.push({ type: 'flag', act: 'drop', team: f.team, pid: victim.pid });
         }
-        this.events.push({ type: 'hit', victim: m.victim, by: m.by, dmg: m.dmg, head: m.head, hp: m.hp, ko: !!m.ko, at: m.at, mine: m.by === this.pid, refill: !!m.ko && m.by === this.pid, me: m.victim === this.pid, blocked: m.blocked || 0, pw: !!m.pw, fx: typeof m.fx === 'string' ? m.fx : 'classic', ball: m.ball });
+        this.events.push({ type: 'hit', victim: m.victim, by: m.by, dmg: m.dmg, head: m.head, hp: m.hp, ko: !!m.ko, at: m.at, mine: m.by === this.pid, refill: !!m.ko && m.by === this.pid, me: m.victim === this.pid, blocked: m.blocked || 0, pw: !!m.pw, fx: typeof m.fx === 'string' ? m.fx : 'classic', ball: m.ball,
+          streak: m.ko && by ? by.streak : 0, multi: m.ko && by ? by.multi : 0, ended, pts: m.pts || 1, fz: !!m.fz, sp: !!m.sp, su: !!m.su });
+        if (ball && !m.sp) this.burst(ball, m.at, m.victim);
         break;
       }
       case 'splat': { // a ball hit the snow or a wall
@@ -311,9 +421,10 @@ export class Match {
         if (!own && !ball.done && typeof m.t === 'number' && this.judgeBall(ball, ball.t0 + m.t * 1000)) break;
         ball.splat = true; ball.done = true;
         if (this.host && this.snowman && this.state === 'play' && m.at && this.teamOf(ball.owner) === 1 && Math.hypot(m.at.x - this.snowman.x, m.at.z - this.snowman.z) < this.snowman.r + 0.6) {
-          this.send({ type: 'snowman', hp: Math.max(0, this.snowman.hp - SNOW.snowmanHit), at: m.at });
+          this.send({ type: 'snowman', hp: Math.max(0, this.snowman.hp - SNOW.snowmanHit * (ball.su === 'mega' ? 6 : 1)), at: m.at });
         }
         this.events.push({ type: 'splat', at: m.at, what: m.what, id: m.ball });
+        this.burst(ball, m.at);
         break;
       }
       case 'pu': // a new power-up on the field (sent by the host)
@@ -336,7 +447,7 @@ export class Match {
       }
       case 'back': { // came back after a splat
         const p = this.players.get(m.pid || m.from);
-        if (p) { p.alive = true; p.hp = SNOW.hp; p.x = m.x; p.z = m.z; p.yaw = m.yaw; p.safeUntil = m.safeUntil; p.y = 0; p.vy = 0; p.slide = false; p.gone = false; if (p.local) p.ammo = SNOW.maxBalls; }
+        if (p) { p.alive = true; p.hp = m.hp || SNOW.hp; p.big = m.big || 1; if (m.ch) p.char = m.ch; p.slowUntil = 0; p.x = m.x; p.z = m.z; p.yaw = m.yaw; p.safeUntil = m.safeUntil; p.y = 0; p.vy = 0; p.slide = false; p.gone = false; if (p.local) p.ammo = SNOW.maxBalls; }
         this.events.push({ type: 'back', pid: p?.pid });
         break;
       }
@@ -358,13 +469,13 @@ export class Match {
         if (m.caps) this.caps = m.caps;
         break;
       case 'snowman':
-        if (this.snowman && typeof m.hp === 'number') { this.snowman.hp = m.hp; this.events.push({ type: 'snowman', hp: m.hp, at: m.at }); }
+        if (this.snowman && typeof m.hp === 'number') { this.snowman.hp = m.hp; this.events.push({ type: 'snowman', hp: m.hp, at: m.at, heal: !!m.heal }); }
         break;
       case 'wave':
-        this.wave = m.n; this.waveAt = m.at || 0; this.events.push({ type: 'wave', n: m.n, at: m.at, cleared: !!m.cleared });
+        this.wave = m.n; this.waveAt = m.at || 0; this.waveCleared = !!m.cleared; this.events.push({ type: 'wave', n: m.n, at: m.at, cleared: !!m.cleared, boss: !m.cleared && m.n % SNOW.bossEvery === 0 });
         break;
       case 'bp': // where the host's bots are (in a game with friends)
-        if (this.host) break;
+        if (this.host || this.state === 'lobby') break;
         for (const [pid, name, tm, x, z, y, yaw, a, hp, gone, ch, ld] of m.l || []) {
           const p = this.touch(pid, name, ch, undefined, ld);
           p.bot = true; if (tm === 0 || tm === 1) this.setTeam(p, tm);
@@ -372,6 +483,7 @@ export class Match {
         }
         break;
       case 'end':
+        if (this.hostPid && m.from !== this.hostPid) break; // only the one running the game ends it
         if (this.state === 'play' || this.state === 'countdown') {
           this.state = 'over';
           for (const [pid, kos, outs] of m.scores || []) { const p = this.players.get(pid); if (p) { p.kos = kos; p.outs = outs; } }
@@ -386,7 +498,7 @@ export class Match {
     let p = this.players.get(pid);
     if (!p) p = this.addPlayer(pid, name);
     p.seen = this.clock();
-    if (name) p.name = name;
+    if (name) p.name = String(name).slice(0, 16);
     if (typeof ch === 'string' && ch && pid !== this.pid) p.char = ch.slice(0, 20);
     if ((tm === 0 || tm === 1) && pid !== this.pid && this.state === 'lobby') this.setTeam(p, tm);
     if (ld && pid !== this.pid) p.ld = unpackLoadout(ld);
@@ -404,8 +516,8 @@ export class Match {
     setMap(this.map);
     this.startAt = at;
     this.state = 'countdown';
-    for (const p of this.players.values()) { p.hp = SNOW.hp; p.alive = true; p.kos = 0; p.outs = 0; p.boost = {}; p.shieldLeft = 0; if (p.local) p.ammo = SNOW.maxBalls; }
-    this.pus.clear(); this.taken.clear(); this.firstBlood = false;
+    for (const p of this.players.values()) { p.hp = SNOW.hp; p.alive = true; p.kos = 0; p.outs = 0; p.pts = 0; p.streak = 0; p.bestStreak = 0; p.multi = 0; p.lastKoAt = -1e12; p.super = p.bot ? this.rand() * 40 : 0; p.slowUntil = 0; p.big = 1; p.baseChar = p.char; p.boost = {}; p.shieldLeft = 0; if (p.local) p.ammo = SNOW.maxBalls; }
+    this.pus.clear(); this.taken.clear(); this.firstBlood = false; this.frenzyOn = false; this.endSent = false; this.lastSuper = 0;
     if (this.mode === 'ffa') [...this.players.values()].sort((a, b) => (a.pid < b.pid ? -1 : 1)).forEach((p, i) => { p.color = FFA_COLORS[i % FFA_COLORS.length]; });
     this.caps = [0, 0]; this.flags = []; this.snowman = null; this.wave = 0; this.waveCleared = false;
     // capture the flag: a flag at each team's fort
@@ -437,7 +549,58 @@ export class Match {
   boosted(p, kind) { return !!p && (p.boost?.[kind] || 0) > this.now(); }
   boostLeft(p, kind) { return p ? Math.max(0, (p.boost?.[kind] || 0) - this.now()) : 0; }
   maxBalls(p) { return this.boosted(p, 'ammo') ? SNOW.bigBag : SNOW.maxBalls; }
-  speedMul(pid) { return this.boosted(this.players.get(pid), 'speed') ? SNOW.speedBoost : 1; }
+  slowed(p) { return !!p && (p.slowUntil || 0) > this.now(); }
+  speedMul(pid) { const p = this.players.get(pid); return (this.boosted(p, 'speed') ? SNOW.speedBoost : 1) * (this.slowed(p) ? SNOW.freezeSlow : 1); }
+  // Team Splat: splats count double in the last 30 seconds, so a losing team can still turn it around.
+  frenzy() { return this.mode === 'team' && this.state === 'play' && this.timeLeft() <= SNOW.frenzyMs; }
+  // ---------- the SUPER ----------
+  addSuper(p, n) { if (p && n > 0) p.super = Math.min(SNOW.superMax, (p.super || 0) + n); }
+  superReady(p) { return !!p && p.super >= SNOW.superMax; }
+  // Use it. o, v: where from and which way (only the Mega Snowball needs aiming).
+  useSuper(pid, o, v) {
+    const p = this.players.get(pid);
+    if (!p || !this.judge.has(pid) || this.state !== 'play' || !p.alive || p.gone || !this.superReady(p)) return { used: false };
+    const kind = p.ld.super || 'mega';
+    p.super = 0; p.lastThrow = this.now();
+    if (kind === 'angel') { this.sendAs(pid, { type: 'angel', at: { x: +p.x.toFixed(2), z: +p.z.toFixed(2) } }); return { used: true, kind }; }
+    const msg = { type: 'throw', id: uid(pid), o, v, t0: this.now(), su: kind, ld: packLoadout(p.ld) };
+    if (kind === 'ring') {
+      const s = 15, dir = (a) => ({ x: +(Math.cos(a) * s).toFixed(3), y: 0, z: +(Math.sin(a) * s).toFixed(3), fl: 0.6 });
+      const h = (p.y || 0) + 1.05;
+      msg.o = { x: p.x, y: h, z: p.z };
+      const all = Array.from({ length: 14 }, (_, i) => dir((i / 14) * Math.PI * 2 - p.yaw - Math.PI / 2));
+      msg.v = all[0]; msg.ex = all.slice(1);
+    }
+    this.sendAs(pid, msg);
+    return { used: true, kind };
+  }
+  // A message from one of my players: me, or a bot this phone runs (in a game with friends the others see its moves too).
+  sendAs(pid, msg) {
+    if (pid === this.pid) { this.send(msg); return; }
+    const m = { ...msg, from: pid, name: this.players.get(pid)?.name, uid: uid(pid) };
+    this.seen.add(m.uid);
+    if (!this.practice) this.net.publish(m);
+    this.handle(m, true);
+  }
+  // A snowball that bursts (the Candy Cannon, the Mega Snowball) also gets people near where it landed.
+  // Like every hit, each phone decides this for its own players. Walls in between protect you.
+  burst(ball, at, skip = '') {
+    if (!ball.splash || ball.burst || !at) return;
+    ball.burst = true;
+    this.events.push({ type: 'burst', at, r: ball.splash.r, su: ball.su, by: ball.owner });
+    const owner = this.players.get(ball.owner), t = this.now();
+    if (!owner) return;
+    for (const pid of [...this.judge]) {
+      const p = this.players.get(pid);
+      if (!p || pid === skip || !p.alive || p.gone || t < p.safeUntil || !this.foes(p, owner)) continue;
+      const s = bodyMid(p), d = Math.hypot(p.x - at.x, s - at.y, p.z - at.z);
+      if (d > ball.splash.r) continue;
+      const from = { x: at.x + (p.x - at.x) * 0.12, y: Math.max(at.y, 0.35), z: at.z + (p.z - at.z) * 0.12 };
+      if (d > 0.8 && !clearLine(from, { x: p.x, y: s, z: p.z })) continue;
+      const dmg = Math.round(this.hit().body * ball.splash.dmg * (1 - 0.6 * (d / ball.splash.r))) * (ball.pw ? 2 : 1);
+      this.landHit(ball, p, false, { x: p.x, y: s, z: p.z }, dmg);
+    }
+  }
   // The host puts a new power-up on a free spot now and then.
   randomKind() {
     const total = PU_KINDS.reduce((a, k) => a + POWERUPS[k].weight, 0);
@@ -466,7 +629,8 @@ export class Match {
     if (!p || !def) return;
     p.boost = p.boost || {};
     if (def.ms) p.boost[kind] = this.now() + def.ms;
-    if (kind === 'heal') p.hp = SNOW.hp;
+    if (kind === 'heal') p.hp = Math.max(p.hp, SNOW.hp);
+    if (kind === 'star') p.super = SNOW.superMax;
     if (kind === 'ammo' && p.local) p.ammo = SNOW.bigBag;
     if (kind === 'shield') p.shieldLeft = this.hit().body; // soaks up one body hit
     if (p.pid === this.pid) this.ammo = p.ammo;
@@ -509,7 +673,8 @@ export class Match {
     pool.slice(0, count).forEach((p, i) => {
       const x = Math.max(-ARENA + 2, Math.min(ARENA - 2, (i - (count - 1) / 2) * 3.2)), z = 18;
       const sp = openSpotNear(x, z) || { x, z };
-      this.send({ type: 'back', pid: p.pid, x: sp.x, z: sp.z, yaw: 0, safeUntil: t + 800 });
+      const boss = i === 0 && n % SNOW.bossEvery === 0; // every fifth wave is led by a giant yeti
+      this.send({ type: 'back', pid: p.pid, x: sp.x, z: sp.z, yaw: 0, safeUntil: t + 800, ch: boss ? 'yuki' : p.baseChar || p.char, ...(boss ? { hp: SNOW.bossHp, big: SNOW.bossBig } : {}) });
     });
   }
   playing() { return this.state === 'play'; }
@@ -586,12 +751,14 @@ export class Match {
     const id = uid(pid);
     const pw = this.boosted(p, 'power') ? 1 : 0; // a double-damage snowball
     const ld = packLoadout(p.ld); // the gear and looks travel with the snowball
-    if (pid === this.pid) this.send({ type: 'throw', id, o, v, t0: t, pw, ld });
-    else { // a bot: in a game with friends, the others see its throws too
-      const m = { type: 'throw', id, o, v, t0: t, pw, ld, from: pid, name: p.name, uid: id };
-      if (!this.practice) { this.seen.add(id); this.net.publish(m); }
-      this.handle(m, true);
-    }
+    const g = this.gearOf(p), ex = [];
+    if (g.pellets) for (let i = 1; i < g.pellets; i++) { const a = (i / (g.pellets - 1)) * Math.PI * 2; ex.push(turnThrow(v, Math.cos(a) * g.spread, Math.sin(a) * g.spread * 0.6)); }
+    if (this.boosted(p, 'triple')) ex.push(turnThrow(v, 0.12), turnThrow(v, -0.12));
+    const msg = { type: 'throw', id, o, v, t0: t, pw, ld };
+    if (ex.length) msg.ex = ex.map((e) => ({ x: +e.x.toFixed(3), y: +e.y.toFixed(3), z: +e.z.toFixed(3), ...(e.fl !== undefined ? { fl: e.fl } : {}) }));
+    if (this.boosted(p, 'giant')) msg.gi = 1;
+    if (this.boosted(p, 'freeze')) msg.fz = 1;
+    this.sendAs(pid, msg);
     return { thrown: true, id };
   }
 
@@ -629,9 +796,11 @@ export class Match {
     for (const [id, b] of this.balls) if (b.done && t - b.t0 > 8000) this.balls.delete(id);
   }
 
-  landHit(ball, victim, head, at) {
+  // splash: the damage when it is from a burst close by, not a direct hit
+  landHit(ball, victim, head, at, splash = 0) {
     if (!victim || !victim.alive || this.state !== 'play') return;
-    let dmg = Math.round((head ? this.hit().head : this.hit().body) * (GEAR[ball.lo?.gear] || GEAR.hands).dmg) * (ball.pw ? 2 : 1);
+    if (ball.noHead) head = false;
+    let dmg = splash || Math.round((head ? this.hit().head : this.hit().body) * (ball.dm ?? (GEAR[ball.lo?.gear] || GEAR.hands).dmg)) * (ball.pw ? 2 : 1);
     let blocked = 0;
     if (this.boosted(victim, 'shield') && victim.shieldLeft > 0) { // the shield soaks up damage first
       blocked = Math.min(victim.shieldLeft, dmg);
@@ -641,7 +810,8 @@ export class Match {
     victim.hp = Math.max(0, victim.hp - dmg);
     const ko = victim.hp === 0;
     const respawnAt = ko && !(this.mode === 'defense' && victim.bot && victim.team === 1) ? this.now() + SNOW.respawnMs : 0;
-    this.send({ type: 'hit', ball: ball.id, victim: victim.pid, by: ball.owner, dmg, head, hp: victim.hp, ko, respawnAt, at, blocked, sh: victim.shieldLeft || 0, pw: ball.pw ? 1 : 0, fx: ball.lo?.splat || 'classic' });
+    this.send({ type: 'hit', ball: ball.id, victim: victim.pid, by: ball.owner, dmg, head, hp: victim.hp, ko, respawnAt, at, blocked, sh: victim.shieldLeft || 0, pw: ball.pw ? 1 : 0, fx: ball.lo?.splat || 'classic',
+      ...(ko ? { pts: this.frenzy() ? 2 : 1 } : {}), ...(ball.fz ? { fz: 1 } : {}), ...(splash ? { sp: 1 } : {}), ...(ball.su ? { su: 1 } : {}) });
   }
 
   update() {
@@ -649,6 +819,10 @@ export class Match {
     if (this.state === 'countdown' && t >= this.startAt) { this.state = 'play'; this.events.push({ type: 'fight' }); }
     if (this.state === 'play') {
       this.stepBalls();
+      // the SUPER fills slowly by itself
+      const sdt = Math.min(1, Math.max(0, (t - (this.lastSuper || t)) / 1000)); this.lastSuper = t;
+      for (const pid of this.judge) this.addSuper(this.players.get(pid), sdt * SNOW.superPerSec);
+      if (!this.frenzyOn && this.frenzy()) { this.frenzyOn = true; this.events.push({ type: 'frenzy' }); if (this.host) this.nextPu = Math.min(this.nextPu, t); }
       // my splatted players come back at the corner farthest from everyone
       for (const pid of this.judge) {
         const p = this.players.get(pid);
@@ -663,7 +837,7 @@ export class Match {
       }
       // power-ups: the host puts them out; my players pick up what they walk over
       if (this.host && t >= this.nextPu) {
-        this.nextPu = t + SNOW.puEvery;
+        this.nextPu = t + SNOW.puEvery * (this.frenzyOn ? 0.6 : 1);
         for (let i = 0; i < SNOW.puWave && this.pus.size < SNOW.puMax; i++) this.spawnPowerUp();
       }
       if (this.host && !this.practice && t - this.lastPuList > 4000) {
@@ -679,9 +853,11 @@ export class Match {
       if (this.flags.length) for (const pid of this.judge) { const p = this.players.get(pid); if (p) this.touchFlags(p); }
       if (this.host) {
         if (this.timeLeft() <= 0) this.end();
+        else if (!this.practice && this.mode !== 'defense' && this.team().length < 2) this.end(); // everyone else left
         else if (this.mode === 'ffa' && [...this.players.values()].some((p) => p.kos >= this.target)) this.end();
         else if (this.mode === 'ctf' && Math.max(...this.caps) >= SNOW.flagCaps) this.end();
         else if (this.mode === 'ctf') {
+          for (const f of this.flags) if (f.carrier && !this.team().some((p) => p.pid === f.carrier)) this.send({ type: 'flag', act: 'return', team: f.team, pid: '' }); // left the game with a flag
           for (const f of this.flags) if (!f.carrier && !f.atHome && t - f.droppedAt > SNOW.flagReturnMs) this.send({ type: 'flag', act: 'return', team: f.team, pid: '' });
           if (!this.practice && t - (this.lastFlags || 0) > 3000) { this.lastFlags = t; this.send({ type: 'flags', l: this.flags.map((f) => [f.carrier || '', f.x, f.z, f.atHome ? 1 : 0]), caps: this.caps }); }
         } else if (this.mode === 'defense') {
@@ -690,13 +866,14 @@ export class Match {
             const active = this.waveBots().filter((p) => !p.gone && p.alive);
             if (!active.length && this.wave >= SNOW.waves) this.end();
             else if (!active.length) {
-              if (this.wave > 0 && !this.waveCleared) { this.waveCleared = true; this.waveAt = t + SNOW.waveBreakMs; this.send({ type: 'wave', n: this.wave, at: this.waveAt, cleared: 1 }); }
+              if (this.wave > 0 && !this.waveCleared) { this.waveCleared = true; this.waveAt = t + SNOW.waveBreakMs; this.send({ type: 'wave', n: this.wave, at: this.waveAt, cleared: 1 }); this.send({ type: 'snowman', hp: Math.min(SNOW.snowmanHp, this.snowman.hp + SNOW.snowmanHeal), heal: 1 }); this.spawnPowerUp(); }
               else if (t >= this.waveAt) { this.waveCleared = false; this.nextWave(); }
             }
           }
         }
       }
     }
+    this.checkHost();
     if (!this.host && !this.synced && this.state !== 'full' && this.clock() - this.lastHello > 2000) {
       this.lastHello = this.clock();
       this.send({ type: 'hello' });
@@ -716,12 +893,12 @@ export class Match {
   }
 
   standings() {
-    return this.team().map((p) => ({ pid: p.pid, name: p.name, kos: p.kos, outs: p.outs, color: p.color, team: p.team, char: p.char })).sort((a, b) => b.kos - a.kos || a.outs - b.outs);
+    return this.team().map((p) => ({ pid: p.pid, name: p.name, kos: p.kos, outs: p.outs, streak: p.streak, color: p.color, team: p.team, char: p.char })).sort((a, b) => b.kos - a.kos || a.outs - b.outs);
   }
   teamScores() {
     if (this.mode === 'ctf') return [...this.caps];
     const s = [0, 0];
-    for (const p of this.team()) s[p.team] += p.kos;
+    for (const p of this.players.values()) s[p.team] += p.pts; // someone who left still counts for their team
     return s;
   }
 

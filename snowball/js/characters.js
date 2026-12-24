@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CREW, stepChains, stepSwings, codeCape } from './crew.js?v=11';
+import { CREW, stepChains, stepSwings, codeCape } from './crew.js?v=12';
 
 export const CHARACTERS = [
   // the Barkada crew: made for this game, in code
@@ -154,9 +154,9 @@ export function animateCharacter(ch, s, dt) {
     ch.model.getObjectByName('chest')?.rotateY(ch.twist); ch.model.getObjectByName('head')?.rotateY(-ch.twist * 0.9); ch.twist = 0;
   }
   ch.mixer.update(dt);
-  ch.ball.visible = s.hasBall && (s.charge > 0 || s.sinceThrow > 0.3) && !s.dead && !s.slide && ch.gearId !== 'blaster' && ch.gearId !== 'sling';
-  // the blaster: hold the arm up and point it forward while firing
-  if (ch.gearId === 'blaster' && !s.dead && !s.slide && (s.charge > 0 || s.sinceThrow < 0.8)) aimArm(ch, s.sinceThrow < 0.14 ? 0.05 + (1 - s.sinceThrow / 0.14) * 0.25 : 0.05);
+  ch.ball.visible = s.hasBall && (s.charge > 0 || s.sinceThrow > 0.3) && !s.dead && !s.slide && !NO_HAND_BALL.includes(ch.gearId);
+  // the blaster and the cannon: hold the arm up and point it forward while firing
+  if (AIMED.includes(ch.gearId) && !s.dead && !s.slide && (s.charge > 0 || s.sinceThrow < 0.8)) aimArm(ch, s.sinceThrow < 0.14 ? 0.05 + (1 - s.sinceThrow / 0.14) * 0.25 : 0.05);
   stepSwings(ch, dt); stepChains(ch, dt); // swinging hair, pompoms and coat hems
   if (ch.gearId === 'sling') slingBody(ch, s, dt);
   else if (ch.gear) animateGear(ch.gear, s, now);
@@ -328,6 +328,7 @@ export function buildHat(id) {
   }
   return g;
 }
+const AIMED = ['blaster', 'cannon'], NO_HAND_BALL = ['blaster', 'cannon', 'sling', 'shovel'];
 export function buildGear(id) {
   const g = new THREE.Group();
   const add = (geo, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(geo, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); k.castShadow = true; g.add(k); return k; };
@@ -358,6 +359,31 @@ export function buildGear(id) {
     const flash = gadd(new THREE.SphereGeometry(0.14, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }), 0, 0.17, 0.98);
     flash.castShadow = false; flash.visible = false;
     g.userData = { kind: 'blaster', gun, tank, flash };
+  } else if (id === 'cannon') {
+    // a fat candy-striped tube with a gumdrop on top; it kicks like the blaster
+    const red = M(0xe2283a, { roughness: 0.35 }), white = M(0xffffff, { roughness: 0.35 }), mint = M(0x4fd8a0, { roughness: 0.4 }), dark = M(0x3a1720);
+    const gun = new THREE.Group(); g.add(gun);
+    const gadd = (...a) => { const k = add(...a); g.remove(k); gun.add(k); return k; };
+    for (let i = 0; i < 7; i++) gadd(new THREE.CylinderGeometry(0.17 + i * 0.004, 0.17 + i * 0.004, 0.13, 18), i % 2 ? white : red, 0, 0.16, -0.08 + i * 0.13, Math.PI / 2);
+    gadd(new THREE.TorusGeometry(0.19, 0.045, 10, 22), mint, 0, 0.16, 0.77);
+    gadd(new THREE.CircleGeometry(0.16, 18), dark, 0, 0.16, 0.775);
+    gadd(new THREE.SphereGeometry(0.17, 16, 12), red, 0, 0.16, -0.14);
+    const tank = gadd(new THREE.SphereGeometry(0.13, 14, 10), mint, 0, 0.36, 0.12);
+    gadd(new THREE.BoxGeometry(0.12, 0.26, 0.14), mint, 0, -0.1, 0.02, -0.3);
+    const flash = gadd(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }), 0, 0.16, 0.92);
+    flash.castShadow = false; flash.visible = false;
+    g.userData = { kind: 'blaster', gun, tank, flash };
+  } else if (id === 'shovel') {
+    // a red snow shovel with a heap of snow on the blade (gone for a moment after each throw)
+    const wood = M(0xb9783f), red = M(0xe2283a, { roughness: 0.4 }), edge = M(0xcfd9e4, { roughness: 0.3, metalness: 0.4 }), snow = M(0xffffff);
+    add(new THREE.CylinderGeometry(0.04, 0.045, 1.0, 10), wood, 0, 0.1, 0);
+    add(new THREE.CylinderGeometry(0.035, 0.035, 0.26, 8), red, 0, -0.42, 0, 0, 0, Math.PI / 2);
+    add(new THREE.BoxGeometry(0.5, 0.46, 0.04), red, 0, 0.8, -0.04, -0.18);
+    for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.04, 0.44, 0.13), red, s * 0.25, 0.79, 0.02, -0.18);
+    add(new THREE.BoxGeometry(0.52, 0.05, 0.05), edge, 0, 1.03, -0.08, -0.18);
+    const heap = new THREE.Group(); g.add(heap);
+    for (const [x, y, z, r] of [[-0.1, 0.72, 0.08, 0.13], [0.1, 0.74, 0.08, 0.14], [0, 0.88, 0.05, 0.14], [0.02, 0.77, 0.17, 0.12]]) { const k = add(new THREE.SphereGeometry(r, 12, 9), snow, x, y, z); g.remove(k); heap.add(k); }
+    g.userData = { kind: 'shovel', heap };
   }
   return g;
 }
@@ -393,6 +419,9 @@ export function animateGear(g, s, t = performance.now()) {
       k.scale.set(1 / Math.max(0.6, Math.sqrt(len / 0.3)), len, 1 / Math.max(0.6, Math.sqrt(len / 0.3))); // thinner as it stretches
       k.quaternion.setFromUnitVectors(_up, _c.subVectors(P, _a).normalize());
     });
+  } else if (u.kind === 'shovel') {
+    const st = s.sinceThrow ?? 9;
+    u.heap.visible = s.hasBall !== false && st > 0.45; u.heap.scale.setScalar(Math.min(1, Math.max(0.01, (st - 0.45) / 0.3)));
   } else if (u.kind === 'blaster') {
     const st = s.sinceThrow ?? 9, kick = st < 0.14 ? 1 - st / 0.14 : 0;
     u.gun.position.set(0, 0, -kick * 0.12);
@@ -528,11 +557,12 @@ export function dressCharacter(ch, ld) {
     const hand = ch.model.getObjectByName(gear === 'sling' ? 'handl' : 'handr'); // a slingshot frame goes in the front hand
     if (gear !== 'hands' && hand) {
       ch.gear = buildGear(gear);
-      if (gear === 'blaster') { ch.gear.rotation.set(-Math.PI / 2, 0, 0); ch.gear.position.set(0, 0.02, 0.05); } // barrel along the arm
+      if (AIMED.includes(gear)) { ch.gear.rotation.set(-Math.PI / 2, 0, 0); ch.gear.position.set(0, 0.02, 0.05); } // barrel along the arm
+      else if (gear === 'shovel') { ch.gear.scale.setScalar(1.05); ch.gear.position.set(0, 0.04, 0.02); ch.gear.rotation.set(0.5, 0, 0); } // the blade out past the hand, so it swings with the throw
       else { ch.gear.scale.setScalar(0.62); ch.gear.position.set(0, 0.04, 0); ch.gear.rotation.set(0, -Math.PI / 2, 0); ch.gear.userData.restQ = ch.gear.quaternion.clone(); ch.gear.userData.restP = ch.gear.position.clone(); } // fork out past the fist
       hand.add(ch.gear);
     }
-    ch.ball.visible = gear !== 'blaster'; // the blaster keeps its snow in the tank
+    ch.ball.visible = !NO_HAND_BALL.includes(gear); // the blaster keeps its snow in the tank
   }
 }
 
