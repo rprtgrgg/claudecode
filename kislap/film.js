@@ -96,7 +96,7 @@ function stamp(x, w, h, look, ev) {
     const b = 6.2*u; x.fillStyle = '#0a0a0b'; x.fillRect(0,0,w,b); x.fillRect(0,h-b*1.5,w,b*1.5); x.fillRect(0,0,2.4*u,h); x.fillRect(w-2.4*u,0,2.4*u,h);
     x.fillStyle = '#f1efe9'; x.textAlign = 'left'; fit(x, ev.name, '600 $ '+F, 3.9*u, 62*u); x.fillText(ev.name, 4*u, h-b*.52); x.textAlign = 'right'; x.font = `500 ${3.2*u}px ${F}`; x.fillStyle = '#aaa79f'; x.fillText(`${dd}.${mm}.${yy}`, w-4*u, h-b*.54); by = 1.5*u; bx = w-4*u;
   } else if (id === 'dream') {
-    x.shadowColor = 'rgba(190,40,120,.55)'; x.shadowBlur = 3*u; x.fillStyle = '#fff'; x.textAlign = 'center'; fit(x, ev.name, '$ Shrikhand, "Brush Script MT", cursive', 8.4*u, 88*u); x.fillText(ev.name, w/2, h-9.5*u);
+    x.shadowColor = 'rgba(190,40,120,.55)'; x.shadowBlur = 3*u; x.fillStyle = '#fff'; x.textAlign = 'center'; fit(x, ev.name, '600 $ Fredoka, Figtree, system-ui, sans-serif', 8.2*u, 88*u); x.fillText(ev.name, w/2, h-9.5*u);
     x.font = `600 ${3.4*u}px ${F}`; x.fillText(long, w/2, h-4.6*u);
   } else {
     x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 1.6*u; x.fillStyle = '#fff'; x.textAlign = 'left'; const z = fit(x, ev.name, '700 $ '+F, 4.9*u, 60*u); x.fillText(ev.name, 5*u, base);
@@ -118,10 +118,10 @@ function develop(film, src, look, ev, w=1200, h=1600, opt={}) {
 }
 /* Printable table card, 1240 x 1860. Without a link the QR area says so instead of showing a fake code. */
 function tableCard(c, ev, url, shots, open) {
-  c.width = 1240; c.height = 1860; const x = c.getContext('2d'), F = 'Figtree, system-ui, sans-serif', S = 'Shrikhand, "Brush Script MT", cursive';
+  c.width = 1240; c.height = 1860; const x = c.getContext('2d'), F = 'Figtree, system-ui, sans-serif', S = 'Fredoka, Figtree, system-ui, sans-serif';
   x.fillStyle = '#2a34dc'; x.fillRect(0,0,1240,1860); x.fillStyle = '#ff5f9e'; x.beginPath(); x.moveTo(0,1395); x.bezierCurveTo(320,1290,820,1500,1240,1350); x.lineTo(1240,1860); x.lineTo(0,1860); x.fill();
   x.textAlign = 'center'; x.fillStyle = '#fff'; fit(x, ev.name, '700 $ '+F, 62, 1060); x.fillText(ev.name, 620, 132);
-  x.fillStyle = '#ffe94a'; x.font = '400 150px '+S; x.fillText('Scan. Shoot.', 620, 312); x.font = '400 104px '+S; x.fillText(open==='now' ? 'See it tonight.' : 'See it tomorrow.', 620, 436);
+  x.fillStyle = '#ffe94a'; x.font = '700 156px '+S; x.fillText('Scan. Shoot.', 620, 312); x.font = '700 108px '+S; x.fillText(open==='now' ? 'See it tonight.' : 'See it tomorrow.', 620, 436);
   const q = 830, qx = (1240-q)/2, qy = 510; x.fillStyle = '#fff'; x.beginPath(); x.roundRect(qx-32, qy-32, q+64, q+64, 56); x.fill();
   if (url && window.qrcode) { const r = qrcode(0, 'M'); r.addData(url); r.make(); const n = r.getModuleCount(), k = q/n; x.fillStyle = '#0c0d22'; for (let i=0;i<n;i++) for (let j=0;j<n;j++) if (r.isDark(i,j)) x.fillRect(qx+j*k, qy+i*k, k+.6, k+.6); }
   else { x.fillStyle = '#8a8fb8'; x.font = '600 52px '+F; x.fillText('QR code goes here', 620, qy+q/2+16); }
