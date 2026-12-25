@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Kislap party camera</title><link rel="artifact-thumbnail" href="thumb.jpg"><meta name="description" content="A party camera with film looks. Scan, shoot, see it tomorrow."><meta property="og:title" content="Kislap party camera"><meta property="og:description" content="Scan, shoot, see it tomorrow. A party camera with 8 film looks, right in your browser."><meta property="og:image" content="https://rprtgrgg.github.io/claudecode/kislap/thumb.jpg"><meta property="og:url" content="https://rprtgrgg.github.io/claudecode/kislap/"><meta name="theme-color" content="#2a34dc">
+<meta name="claude:search" content="A party camera that runs in the browser. Guests take a limited roll of photos with film looks such as cinematic, 90s film, old photo, black and white and VHS, and the album stays locked until the next morning. The host sets the event name, date and supplier logo printed on every photo, and makes a QR table card. Photos from every guest land in one shared album that updates live and opens for everyone at once. Blue and pink disposable camera style. Also known as a disposable camera app or event photo app.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Cormorant+Garamond:ital,wght@1,500&family=Figtree:wght@400;500;600;700;800&family=Shrikhand&family=VT323&display=swap">
+<style>
+:root{color-scheme:dark;--blue:#2a34dc;--deep:#1b2099;--pink:#ff5f9e;--lemon:#ffe94a;--ink:#0c0d22;--paper:#fff;--soft:#cdd2ff}
+*{box-sizing:border-box;min-width:0}html,body{height:100%;overflow:clip}
+body{margin:0;background:var(--blue);color:var(--paper);font:16px/1.45 Figtree,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0;touch-action:manipulation}
+h2{font:400 34px/1.05 Shrikhand,"Brush Script MT",cursive;margin:0}p{margin:0}
+:focus-visible{outline:3px solid var(--lemon);outline-offset:3px}
+.btn{min-height:46px;padding:0 20px;border-radius:23px;background:var(--lemon);color:var(--ink);font-weight:700}.btn.two{background:#ffffff24;color:#fff}.btn.bad{background:#ffffff14;color:#ffd3e3}
+.icon{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:#ffffff20;flex:none}.icon svg{width:24px;height:24px}
+svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#app{height:100%;overflow:clip;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);position:relative}
+#cam{height:100%;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;gap:10px;padding:10px 0 14px;max-width:560px;width:100%;margin:auto;position:relative}
+.top{display:flex;align-items:center;gap:8px;padding:0 16px}.top b{font:400 27px/1 Shrikhand,"Brush Script MT",cursive;color:var(--lemon);flex:none}
+#evb{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:42px;padding:0 14px;border-radius:21px;background:#ffffff1f;font-weight:600;font-size:15px}
+#evb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#evb svg{width:17px;height:17px;flex:none;opacity:.85}
+.stage{container-type:size;display:grid;place-items:center;padding:0 12px;min-height:0}
+.body{position:relative;width:min(100%,(100cqh - 98px)*.75 + 18px);background:linear-gradient(160deg,#23253a,#0b0c17 45%);border-radius:26px;padding:0 9px;box-shadow:0 14px 30px #0a0d5a80,inset 0 1px 0 #ffffff40}
+.view{position:relative;aspect-ratio:3/4;border-radius:18px;overflow:hidden;background:#000;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.view canvas{position:absolute;inset:0;width:100%;height:100%}
+.bar{display:flex;align-items:center;justify-content:space-between;height:46px;padding:0 6px}#dial{white-space:nowrap;display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+#dial i{font-style:normal;display:block;height:26px;min-width:30px;padding:0 5px;border-radius:13px;background:var(--lemon);color:var(--ink);overflow:hidden;text-align:center;line-height:26px;font-weight:800;font-variant-numeric:tabular-nums}
+#dial i span{display:block}#dial i.roll span{animation:roll .35s cubic-bezier(.3,1.4,.5,1)}@keyframes roll{from{transform:translateY(-100%)}}
+#live{height:44px;padding:0 6px;font-weight:600;font-size:15px;color:var(--lemon)}#stop{height:44px;padding:0 6px;font-weight:600;font-size:15px;display:flex;gap:7px;align-items:center}.eye{width:44px;height:20px;border-radius:7px;background:linear-gradient(120deg,#5b6076,#23253a 45%,#8a90a8 50%,#2d3046);box-shadow:inset 0 0 0 2px #00000080}#stop::before{content:"";width:9px;height:9px;border-radius:50%;background:#ff3b5c}
+#hint{min-height:46px;display:grid;place-items:center;padding:5px 10px;font-size:15px;font-weight:600;text-align:center;line-height:1.3;color:#e6e8ff}
+#big{position:absolute;inset:0;display:grid;place-items:center;z-index:2;font:400 clamp(34px,11cqw,54px)/1 Shrikhand,"Brush Script MT",cursive;text-shadow:0 3px 22px #0009;text-align:center;opacity:0;pointer-events:none}#big.on{animation:big .9s both}@keyframes big{0%{opacity:0;transform:scale(.86)}18%{opacity:1;transform:none}60%{opacity:1}100%{opacity:0;transform:scale(1.04)}}
+#zap{position:absolute;inset:0;background:#fff;opacity:0;z-index:3;pointer-events:none}#zap.on{animation:zap .42s ease-out}@keyframes zap{0%{opacity:1}100%{opacity:0}}
+#fly{position:absolute;z-index:6;border-radius:12px;pointer-events:none;box-shadow:0 10px 30px #0008}
+</style>
+<div id="app"><main id="cam">
+<header class="top"><b>Kislap</b><button id="evb" aria-label="Event setup"><span id="evn">Mia's 18th Birthday</span><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></button><claude-people></claude-people><claude-share></claude-share></header>
+<div class="stage"><div class="body"><div class="bar"><div id="dial"><i><span id="left">12</span></i><span id="unit">shots left</span></div><span class="eye" id="eye"></span><button id="stop" hidden>Stop camera</button><button id="live" hidden>Try live view</button></div>
+<div class="view" id="view"><canvas id="gl" width="720" height="960" role="img" aria-label="Camera view"></canvas><canvas id="ov" width="720" height="960" aria-hidden="true"></canvas><div id="big" aria-hidden="true"></div><div id="zap"></div></div>
+<p id="hint" role="status">Tap the pink button to start</p></div></div>
+<style>
+.looks{display:flex;align-items:flex-start;gap:10px;overflow-x:auto;padding:4px calc(50% - 32px);scroll-snap-type:x proximity;scrollbar-width:none}.looks::-webkit-scrollbar{display:none}
+.looks button{flex:none;width:64px;scroll-snap-align:center;font-size:13px;font-weight:600;line-height:1.15;color:var(--soft);text-align:center}.looks img{display:block;width:58px;height:70px;object-fit:cover;border-radius:13px;margin:3px auto 5px;background:var(--deep);transition:transform .2s}
+.looks [aria-checked=true]{color:var(--lemon)}.looks [aria-checked=true] img{outline:3px solid var(--lemon);outline-offset:2px;transform:translateY(-2px)}
+.ctl{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 26px}.ctl>:last-child{justify-self:end}
+#alb{position:relative;width:52px;height:62px;border-radius:12px;background:#6b2a1c;box-shadow:0 0 0 2.5px #fff,5px 4px 0 1px #ffffff55;overflow:visible;display:grid;place-items:center}#alb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:12px}#alb svg{width:24px;height:24px;color:#ffc9a8}#alb em{position:absolute;right:-9px;top:-9px;min-width:25px;height:25px;border-radius:13px;background:var(--pink);color:var(--ink);font:800 13px/25px Figtree,sans-serif;padding:0 6px}
+#alb.bump{animation:bump .4s}@keyframes bump{40%{transform:scale(1.18)}}
+#shut{width:84px;height:84px;border-radius:50%;background:radial-gradient(circle at 38% 30%,#ff9cc3,var(--pink) 45%,#ef3f86);box-shadow:0 0 0 5px var(--blue),0 0 0 9px #fff,0 10px 20px 4px #0a0d5a99,inset 0 -5px 10px #b81d5c80;transition:transform .09s;margin:9px}#shut:active{transform:scale(.9)}#shut:disabled{filter:grayscale(1) brightness(.75)}
+.pair{display:flex;gap:8px}.shw{position:relative;display:grid}#snap{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:0;cursor:pointer;border-radius:50%}#snap:not(.on){pointer-events:none}.looks button{white-space:nowrap}
+@media(max-height:800px){#cam{gap:6px;padding:8px 0 8px}#shut{width:70px;height:70px;margin:9px}.looks img{height:58px;width:50px}.looks button{width:60px}#alb{width:46px;height:55px}}
+@media(max-height:660px){.eye{display:none}#hint{font-size:14px;min-height:38px;padding:3px 4px}.bar{height:40px}#shut{width:62px;height:62px}.looks img{height:48px;width:44px}.stage{container-type:size}.body{width:min(100%,(100cqh - 82px)*.75 + 18px)}}
+</style>
+<div class="looks" id="looks" role="radiogroup" aria-label="Film look"></div>
+<div class="ctl"><button id="alb" aria-label="Open the album"></button><div class="shw"><button id="shut" aria-label="Open camera"></button><input type="file" id="snap" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true"></div><div class="pair"><button class="icon" id="flip" aria-label="Switch front and back camera" hidden><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/></svg></button><button class="icon" id="pick" aria-label="Use a photo from this phone"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-4 3 2 4-5 5 6"/></svg></button></div></div>
+<input type="file" id="file" accept="image/*" hidden>
+</main>
+<style>
+.pane{position:absolute;inset:0;z-index:10;background:var(--deep);display:flex;flex-direction:column;transform:translateY(102%);visibility:hidden;transition:transform .34s cubic-bezier(.2,.8,.2,1),visibility 0s .34s}.pane.on{transform:none;visibility:visible;transition:transform .34s cubic-bezier(.2,.8,.2,1)}
+.pane>header{display:flex;align-items:flex-start;gap:12px;padding:18px 16px 14px}.pane>header>div{flex:1}.pane>header p{color:var(--soft);margin-top:7px;font-size:15.5px}
+.wrap{flex:1;overflow-y:auto;padding:4px 16px 40px;overscroll-behavior:contain}
+.lock{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;justify-content:space-between;background:var(--pink);color:var(--ink);border-radius:22px;padding:18px 20px;margin-bottom:16px}.lock strong{display:block;font-size:clamp(34px,11vw,46px);line-height:1;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.lock p{font-weight:600;margin-top:5px}.lock .btn{background:var(--ink);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:12px}
+.tile{position:relative;aspect-ratio:3/4;border-radius:14px;overflow:hidden;background:#4d1d12;display:block;width:100%}
+.tile.neg{background:repeating-linear-gradient(90deg,#2a0f08 0 9px,#4d1d12 9px 20px) top/100% 13px no-repeat,repeating-linear-gradient(90deg,#2a0f08 0 9px,#4d1d12 9px 20px) bottom/100% 13px no-repeat,radial-gradient(circle at 40% 35%,#a24a28,#5e2415 70%)}.tile.neg span{position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:22px;color:#ffb28a}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}.tile.dev img{animation:dev 1.7s both}.tile.dev{animation:pop .5s both}@keyframes dev{0%{filter:brightness(3.2) sepia(1) blur(9px)}45%{filter:brightness(1.9) sepia(.7) blur(3px)}100%{filter:none}}@keyframes pop{from{transform:scale(.86) rotate(-2deg)}}
+.cell small{display:block;margin:7px 2px 4px;font-size:14px;font-weight:600;color:var(--soft)}
+.st{margin:0 0 14px;font-weight:600;color:var(--lemon)}#lo{margin-bottom:16px}.tile.miss::after{content:"Still loading";position:absolute;inset:0;display:grid;place-items:center;color:#ffb28a;font-weight:700}.note{color:var(--soft);font-size:14.5px;margin:14px 0 0}
+@media(min-width:900px){#app{grid-template-columns:minmax(0,1fr) minmax(380px,1fr)}#album{position:relative;transform:none;visibility:visible}#album .x{display:none}.grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}#set{left:50%}#alb{pointer-events:none}}
+</style>
+<section class="pane" id="album" aria-label="Album"><header><div><h2 id="ah">Developing</h2><p id="as"></p></div><button class="icon x" data-close aria-label="Back to camera"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+<div class="wrap"><div class="lock" id="lock"><div><strong id="count">00:00:00</strong><p id="when"></p></div><button class="btn" id="open">Open it now (demo)</button></div><p class="note st" id="st" role="status" hidden></p><button class="btn two" id="lo" hidden></button><div class="grid" id="grid"></div><p class="note" id="an"></p></div></section>
+<style>
+form{display:grid;gap:18px;max-width:640px}label,.lab{display:grid;gap:7px;font-weight:600;font-size:15px}
+form input:not([type=checkbox]):not([type=file]),select{height:50px;width:100%;border-radius:14px;border:2px solid #ffffff40;background:#ffffff14;padding:0 14px;font-size:16px;color:#fff;color-scheme:dark}select option{color:#000}
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.line{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:46px}.line input{width:26px;height:26px;accent-color:var(--lemon)}
+.logo{display:flex;gap:10px;align-items:center;flex-wrap:wrap}#lp{height:46px;max-width:130px;object-fit:contain;background:#ffffff20;border-radius:10px;padding:6px}
+.cardbox{display:grid;grid-template-columns:minmax(120px,190px) 1fr;gap:16px;align-items:start;background:#ffffff12;border-radius:22px;padding:16px}.cardbox canvas,.cardbox img{width:100%;display:block;border-radius:10px;box-shadow:0 8px 24px #0007}.cardbox h3{margin:0 0 6px;font-size:19px}.cardbox p{font-size:15px;color:var(--soft);margin-bottom:12px}
+@media(max-width:480px){.cardbox{grid-template-columns:112px 1fr}}
+</style>
+<section class="pane" id="set" aria-label="Event setup"><header><div><h2>Your event</h2><p>This is the host's side. Guests only see the camera.</p></div><button class="icon" data-close aria-label="Back to camera"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+<div class="wrap"><form id="form" autocomplete="off">
+<label>Event name<input id="f-name" maxlength="42"></label>
+<div class="duo"><label>Event date<input id="f-date" type="date"></label><label>Shots per guest<select id="f-shots"><option>8</option><option>12</option><option>16</option><option>24</option></select></label></div>
+<label>Album opens<select id="f-open"><option value="next">The next morning at 9 AM</option><option value="now">Right away</option></select></label>
+<label>Supplier name on every photo<input id="f-brand" maxlength="32"></label>
+<div class="lab">Supplier logo (replaces the name)<div class="logo"><img id="lp" alt="Supplier logo" hidden><button type="button" class="btn two" id="lgb">Choose a logo</button><button type="button" class="btn bad" id="lx" hidden>Remove logo</button></div><input type="file" id="lf" accept="image/*" hidden></div>
+<label class="line">Show sample guest photos in the album<input id="f-sample" type="checkbox"></label>
+<div class="cardbox"><div id="qc"></div><div><h3>Table card</h3><p id="qp"></p><label>Event link<input id="f-link" inputmode="url" placeholder="https://"></label><p></p><button type="button" class="btn" id="qs" hidden>Save card</button></div></div>
+<div><button type="button" class="btn two" id="again" hidden>Lock the album again</button> <button type="button" class="btn bad" id="reset">Erase all photos and start again</button></div></form></div></section>
+<style>
+dialog{border:0;padding:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;background:#0a0b1cf5;color:#fff}dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.lt,.lb{display:flex;align-items:center;gap:12px;padding:14px 16px;justify-content:space-between}.lt p{font-weight:700}.lt small{display:block;font-weight:500;color:var(--soft);font-size:14px}.li{display:grid;place-items:center;padding:0 16px;min-height:0;height:100%}.li img{max-width:100%;max-height:100%;border-radius:6px;box-shadow:0 20px 60px #000}.lb{justify-content:center;flex-wrap:wrap}
+#toast{position:fixed;left:50%;top:70px;transform:translate(-50%,-20px);opacity:0;background:#fff;color:var(--ink);font-weight:700;padding:11px 20px;border-radius:22px;z-index:40;transition:.25s;pointer-events:none;width:max-content;max-width:88%;text-align:center}#toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+<dialog id="lb" aria-label="Photo"><div class="lt"><p><span id="ln"></span><small id="li2"></small></p><button class="icon" id="lc" aria-label="Close photo"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="li"><img id="lim" alt=""></div><div class="lb"><button class="icon" id="lpv" aria-label="Previous photo"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><button class="btn" id="ls">Save photo</button><button class="btn bad" id="ld">Remove</button><button class="icon" id="lnx" aria-label="Next photo"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></dialog>
+<style>
+#who,#nocam{width:min(92vw,430px);height:max-content;max-height:94%;overflow:auto;margin:auto;border-radius:28px;background:var(--blue);padding:26px 22px;box-shadow:0 30px 80px #000a}.go{display:grid;place-items:center;text-decoration:none}#who[open],#nocam[open]{display:block}#who::backdrop,#nocam::backdrop{background:#0a0b1ccc}.in{display:grid;gap:14px}.in p{color:#e6e8ff}.lk{background:#ffffff1c;border-radius:14px;padding:12px 14px;overflow-wrap:anywhere;font-weight:600;font-size:15px;user-select:all;-webkit-user-select:all}#who form{gap:16px}#who p{color:#e6e8ff}
+</style>
+<dialog id="who" aria-labelledby="wh"><form id="wf"><h2 id="wh">Who's taking photos?</h2><label>Your name<input id="w-name" maxlength="24" autocomplete="given-name" enterkeyhint="go"></label><p id="wp"></p><button class="btn" id="wb">Open my camera</button></form></dialog>
+<dialog id="nocam" class="card" aria-labelledby="nh"><div class="in"><h2 id="nh">Open this in Chrome</h2><p id="np"></p><div class="lk" id="nl"></div><a class="btn go" id="na" target="_blank" rel="noopener">Open my live camera</a><button class="btn two" id="nc">Copy the link</button><button class="btn two" id="ng">Use a photo I already have</button><button class="btn bad" id="nx">Close</button></div></dialog>
+<div id="toast" role="status"></div></div>
+<script src="film.js"></script><script src="samples.js"></script><script src="qrcode.js"></script>
+<script>{
+const $=i=>document.getElementById(i),on=(e,t,f,o)=>e.addEventListener(t,f,o),inClaude=!!window.claude,PUB='https://rprtgrgg.github.io/claudecode/kislap/',inApp=/FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|TikTok|musical_ly|; wv\)/i.test(navigator.userAgent),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const pad=n=>String(n).padStart(2,'0'),iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,day=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+/* ---------- event settings, remembered on this phone ---------- */
+const DEF={name:"Mia's 18th Birthday",date:iso(new Date()),brand:'Sample Photobooth Co.',shots:12,open:'next',sample:true,link:inClaude?PUB:location.href.split('#')[0],look:'cine',logo:'',used:0,opened:false,roll:1};
+let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem('kislap.event')||'{}')}}catch(e){}
+if(!S.link||/^https:\/\/claude\.ai\/artifact/.test(S.link))S.link=DEF.link;const keep=()=>{try{localStorage.setItem('kislap.event',JSON.stringify(S))}catch(e){}};
+let logo=null;const setLogo=u=>new Promise(r=>{if(!u){logo=null;return r()}const i=new Image;i.onload=()=>{logo=i;r()};i.onerror=()=>{logo=null;r()};i.src=u});
+const ev=()=>({name:S.name||'Your event',date:day(S.date||iso(new Date())),brand:S.brand,logo,time:new Date()});
+const opensAt=()=>{const d=day(S.date||iso(new Date()));return S.open==='now'?new Date(0):new Date(d.getFullYear(),d.getMonth(),d.getDate()+1,9)};
+const isOpen=()=>S.opened||Date.now()>=opensAt();
+/* ---------- who is taking photos on this device ---------- */
+let ME={id:'',name:''};try{ME={...ME,...JSON.parse(localStorage.getItem('kislap.me')||'{}')}}catch(e){}
+const keepMe=()=>{try{localStorage.setItem('kislap.me',JSON.stringify(ME))}catch(e){}};if(!ME.id){ME.id='g'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);keepMe()}
+/* ---------- photos waiting on this device ----------
+   state: wait = on its way to the shared album, sent = stored there, local = stays on this device */
+const DB=new Promise(r=>{try{const q=indexedDB.open('kislap',1);q.onupgradeneeded=()=>q.result.createObjectStore('shots',{keyPath:'id'});q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}});
+const store=async(m,f)=>{const d=await DB;if(!d)return null;return new Promise(r=>{try{const q=f(d.transaction('shots',m).objectStore('shots'));q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}})};
+let shots=[],cloud=[],guests=[];const real=()=>{const c=new Set(cloud.map(p=>p.id));return cloud.concat(shots.filter(p=>!c.has(p.id))).sort((a,b)=>b.at-a.at)};const all=()=>real().concat(S.sample?guests:[]);
+/* ---------- the shared album ---------- */
+let db,assets,raw=[],host=true,evTimer=0,evChain=Promise.resolve(),sending=false,fails=0,trouble='',told=false;
+const EVK=['name','date','brand','shots','open','sample','link','logo','opened','roll'];
+function saveEvent(wait=500){keep();if(!db||!host)return;clearTimeout(evTimer);evTimer=setTimeout(()=>{evTimer=0;const d={};EVK.forEach(k=>d[k]=S[k]);evChain=evChain.then(()=>db.doc('event/main').set(d)).catch(e=>toast(e.code==='invalid_argument'?'Only the host can change the event.':'That change is not saved yet. Check your connection.'))},wait)}
+async function applyEvent(d){if(evTimer)return;const was=isOpen(),old=JSON.stringify([S.name,S.date,S.brand,S.logo]);if(d.roll!==undefined&&d.roll!==S.roll){S.used=0;shots=shots.filter(p=>p.state==='local');store('readwrite',o=>o.clear());shots.forEach(p=>store('readwrite',o=>o.put(rec(p))))}
+ EVK.forEach(k=>{if(d[k]!==undefined)S[k]=d[k]});cloud=raw.filter(p=>p.roll===S.roll);S.used=Math.max(S.used,cloud.filter(p=>p.guest===ME.id).length);keep();const fresh=old!==JSON.stringify([S.name,S.date,S.brand,S.logo]);if(fresh)await setLogo(S.logo);dirty=true;paintStamp();sync();if($('set').classList.contains('on'))fill();
+ const now=isOpen();drawAlbum(!was&&now);if(!was&&now&&booted){chime();if(!$('album').classList.contains('on')&&innerWidth<900)toast('The album is open! Tap it to see everyone\u2019s photos.')}if(fresh)sampleShots()}
+const rec=p=>({id:p.id,look:p.look,at:p.at,roll:p.roll,state:p.state,blob:p.blob});
+async function send(){if(sending||!db||!assets)return;sending=true;status();let p;try{while(p=shots.find(p=>p.state==='wait')){if(!p.asset)p.asset=(await assets.upload(p.blob,{type:'image/jpeg'})).id;
+  await db.doc('photos/'+p.id).set({asset:p.asset,look:p.look,at:p.at,guest:ME.id,by:ME.name||'Guest',roll:p.roll});p.state='sent';const id=p.id;store('readwrite',o=>o.delete(id));fails=0;trouble='';status();if(!told){told=true;toast('Saved to the shared album')}}}
+ catch(e){fails++;const full=/quota/.test(e.code||'');trouble=full?'The shared album is full. Ask the host to erase old photos.':'Waiting for a connection. Your photos are safe on this device.';if(!full&&fails<8)setTimeout(send,Math.min(30000,1500*2**fails))}sending=false;status()}
+function status(){const n=shots.filter(p=>p.state==='wait').length,l=shots.filter(p=>p.state==='local').length,e=$('st');e.hidden=!n;e.textContent=n?(trouble||`Saving ${n} photo${n>1?'s':''} to the shared album\u2026`):'';$('lo').hidden=!(l&&db&&assets);$('lo').textContent=`Add ${l} photo${l>1?'s':''} from this phone to the shared album`}
+async function connect(){if(!inClaude){db=assets=null;return}const get=n=>Promise.race([claude.use(n).catch(()=>null),new Promise(r=>setTimeout(()=>r(null),75000))]);
+ get('user').then(async u=>{try{if(u&&(await u.canEdit())===false){host=false;$('evb').disabled=true;$('evb').querySelector('svg').style.display='none'}}catch(e){}});
+ [db,assets]=await Promise.all([get('db'),get('assets')]);if(!db||!assets)shots.forEach(p=>{if(p.state==='wait')p.state='local'});if(!db){drawAlbum();return}
+ const dead=()=>{trouble='The shared album is out of reach. Reload the page to reconnect.';toast(trouble)};
+ db.doc('event/main').onSnapshot(x=>{if(x.exists){if(!x.metadata.hasPendingWrites)applyEvent(x.data())}else if(!x.metadata.fromCache&&S.opened&&!evTimer){S.opened=false;keep();sync();drawAlbum()}},dead);const seen=new Map;
+ db.collection('photos').orderBy('at','desc').limit(600).onSnapshot(x=>{raw=x.docs.filter(d=>d.exists).map(d=>{const v=d.data();let p=seen.get(d.id);if(!p){const m=shots.find(q=>q.id===d.id);p={id:d.id,url:m?m.url:'/_blob/'+String(v.asset).replace(/[^\w-]/g,''),blob:m?.blob};seen.set(d.id,p)}p.asset=v.asset;p.look=String(v.look);p.at=+v.at||0;p.guest=String(v.guest);p.by=String(v.by||'Guest').slice(0,24);p.roll=v.roll;return p});cloud=raw.filter(p=>p.roll===S.roll);
+  const c=new Set(cloud.map(p=>p.id));shots=shots.filter(p=>!(p.state==='sent'&&c.has(p.id)));S.used=Math.max(S.used,real().filter(p=>p.guest===ME.id&&p.state!=='local').length);sync();drawAlbum()},dead);status();send()}
+on(window,'online',()=>{fails=0;send()});on($('lo'),'click',()=>{shots.forEach(p=>{if(p.state==='local'){p.state='wait';p.roll=S.roll}});fails=0;status();send()});
+/* ---------- camera engine ---------- */
+let film,src=null,mode='sample',look=LOOKS.find(l=>l.id===S.look)||LOOKS[0],stream=null,face='environment',noLive=!navigator.mediaDevices?.getUserMedia,busy=false;
+const video=document.createElement('video');video.playsInline=true;video.muted=true;video.setAttribute('playsinline','');
+try{film=new Film($('gl'))}catch(e){$('hint').textContent='This browser cannot run the film looks. Try Chrome or Safari.';$('shut').disabled=true}
+const ovx=$('ov').getContext('2d');const paintStamp=()=>{ovx.clearRect(0,0,720,960);stamp(ovx,720,960,look,ev())};
+let last=0,dirty=true;const camOn=()=>!document.hidden&&!(document.querySelector('.pane.on')&&innerWidth<900)&&!$('lb').open&&!$('nocam').open;
+function tick(t){requestAnimationFrame(tick);if(!film||!src||!camOn())return;const live=mode==='live';if(!dirty&&(live?t-last<30:still||t-last<85))return;last=t;film.draw(src,look,{time:still?1:t/1000,mirror:live&&face==='user',upload:live||dirty});dirty=false}
+const left=()=>Math.max(0,S.shots-S.used);
+function say(m){const h=$('hint');h.textContent=m||(innerHeight<661?`${look.name}. Swipe to change.`:`${look.name}. Swipe for more looks.`)}
+function sync(){const n=left(),b=$('shut');$('left').textContent=n;$('evn').textContent=S.name||'Your event';b.disabled=!film||n<1;$('flip').hidden=mode!=='live';$('pick').hidden=mode==='live';$('live').hidden=!(noLive&&mode==='sample'&&navigator.mediaDevices?.getUserMedia);$('stop').hidden=mode==='sample';$('eye').hidden=mode!=='sample'||!$('live').hidden;$('unit').textContent=n===1?'shot left':'shots left';$('stop').textContent=mode==='live'?'Stop camera':'Cancel';
+ b.setAttribute('aria-label',mode==='sample'?'Open camera':mode==='live'?'Take photo':'Keep this photo');
+ say(n<1?(isOpen()?'Your roll is finished. Open the album!':'Your roll is finished. Come back when the album opens.'):mode==='sample'?(ready||'Tap the pink button to start'):mode==='still'?'Swipe for looks, then tap to keep it':'');
+ const c=all().length,a=isOpen()&&real()[0];$('alb').innerHTML=(a?`<img alt="" src="${a.url}">`:'<svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>')+`<em>${c}</em>`;$('alb').setAttribute('aria-label',`Open the album, ${c} photos`)}
+function pickLook(l,show=true){look=l;S.look=l.id;keep();dirty=true;paintStamp();if(show&&mode!=='sample')sync();document.querySelectorAll('#looks button').forEach(b=>{const o=b.dataset.id===l.id;b.setAttribute('aria-checked',o);b.tabIndex=o?0:-1;if(o){const p=$('looks');p.scrollTo({left:b.offsetLeft-p.offsetLeft-p.clientWidth/2+32,behavior:show&&!still?'smooth':'auto'})}});
+ if(show){const b=$('big');b.textContent=l.name;b.classList.remove('on');void b.offsetWidth;b.classList.add('on');click(1900,.02,.05)}}
+function thumbs(){if(!film||!src)return;const c=film.c,w=c.width,h=c.height;c.width=116;c.height=140;LOOKS.forEach(l=>{film.draw(src,l,{time:2,mirror:mode==='live'&&face==='user'});const i=document.querySelector(`#looks [data-id=${l.id}] img`);if(i)i.src=c.toDataURL('image/jpeg',.8)});c.width=w;c.height=h;dirty=true}
+$('looks').innerHTML=LOOKS.map(l=>`<button role="radio" data-id="${l.id}" aria-checked="false"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">${l.name}</button>`).join('');
+on($('looks'),'click',e=>{const b=e.target.closest('button');if(b)pickLook(LOOKS.find(l=>l.id===b.dataset.id))});
+const step=d=>pickLook(LOOKS[(LOOKS.indexOf(look)+d+LOOKS.length)%LOOKS.length]);
+on(document,'keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;if($('lb').open){if(e.key==='ArrowRight')go(1);if(e.key==='ArrowLeft')go(-1);return}if(document.querySelector('.pane.on')){if(e.key==='Escape')close();return}if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1)});
+let sx=null,sy;on($('view'),'pointerdown',e=>{sx=e.clientX;sy=e.clientY});on(window,'pointerup',e=>{if(sx===null)return;const d=e.clientX-sx;if(Math.abs(d)>36&&Math.abs(d)>Math.abs(e.clientY-sy))step(d<0?1:-1);sx=null});
+/* ---------- sound ---------- */
+let ac;const audio=()=>{try{ac=ac||new(window.AudioContext||webkitAudioContext);if(ac.state==='suspended')ac.resume()}catch(e){}return ac};
+function click(f,len,vol,at=0){const a=audio();if(!a||a.state!=='running')return;const n=a.sampleRate*len|0,b=a.createBuffer(1,n,a.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/n*6);const s=a.createBufferSource(),q=a.createBiquadFilter(),g=a.createGain();q.type='bandpass';q.frequency.value=f;q.Q.value=1.2;g.gain.value=vol;s.buffer=b;s.connect(q).connect(g).connect(a.destination);s.start(a.currentTime+at)}
+function shutter(){audio();click(2600,.035,.9);click(1200,.05,.7,.055);for(let i=0;i<9;i++)click(3400+i*90,.014,.22,.30+i*.045)}
+/* ---------- opening the camera ---------- */
+/* Live view where the browser allows it. Where it does not (inside the Claude app), the phone's own camera opens instead. */
+let ready='';try{if(sessionStorage.getItem('kislap.asked')){ready='Camera allowed? Tap the pink button';sessionStorage.removeItem('kislap.asked')}}catch(e){}
+try{if((inClaude||inApp)&&localStorage.getItem('kislap.nolive'))noLive=true}catch(e){}
+async function startCam(){if(noLive)return phoneCam();busy=true;ready='';say('Opening your camera\u2026');const t=performance.now();try{sessionStorage.setItem('kislap.asked','1')}catch(e){}
+ try{await getStream();mode='live';src=video;dirty=true;sync();setTimeout(thumbs,500)}
+ catch(e){busy=false;stopTracks();if(performance.now()-t<700||e.name==='NotFoundError'){noLive=inClaude||inApp;try{if(noLive)localStorage.setItem('kislap.nolive','1')}catch(x){}sync();phoneCam()}else{sync();say('Tap the pink button once more, or use the photo button')}try{if(noLive)sessionStorage.removeItem('kislap.asked')}catch(x){}return}
+ try{sessionStorage.removeItem('kislap.asked')}catch(e){}busy=false}
+on($('live'),'click',()=>{noLive=false;try{localStorage.removeItem('kislap.nolive')}catch(e){}sync();if(!ME.name)return askName();startCam()});
+function askName(){$('w-name').value=ME.name;$('wp').textContent=db===null?'Your photos stay on this phone.':`Your photos go to the shared album for ${S.name||'this event'}. Everyone there sees them when it opens.`;$('who').showModal()}
+on($('wf'),'submit',e=>{e.preventDefault();ME.name=$('w-name').value.trim()||'Guest';keepMe();$('who').close();sync();startCam()});
+async function getStream(){stopTracks();stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:face},width:{ideal:1920},height:{ideal:1440}}});video.srcObject=stream;await video.play();const s=stream.getVideoTracks()[0]?.getSettings?.();if(s?.facingMode)face=s.facingMode==='user'?'user':'environment';stream.getVideoTracks()[0].addEventListener('ended',()=>mode==='live'&&toSample())}
+function stopTracks(){stream?.getTracks().forEach(t=>t.stop());stream=null}
+function toSample(){stopTracks();mode='sample';src=scene;dirty=true;sync();thumbs()}
+const phoneCam=()=>{const c=inClaude,w=c||inApp,u=c?PUB:location.href.split('#')[0];$('nh').textContent=w?'Open this in Chrome':'Your camera is blocked';
+ $('np').textContent=c?'The Claude app does not let pages use the camera. In your browser, your camera works live with every film look.':w?'This app does not let pages use the camera. In Chrome or Safari, your camera works live with every film look.':'Tap the icon beside the web address, open Permissions, allow Camera, then reload this page.';
+ for(const i of['nl','nc','na'])$(i).hidden=!w;$('nl').textContent=u;$('na').href=!c&&/Android/i.test(navigator.userAgent)?`intent://${u.replace(/^https?:\/\//,'')}#Intent;scheme=https;package=com.android.chrome;end`:u;$('nocam').showModal()};
+on($('nx'),'click',()=>$('nocam').close());on($('ng'),'click',()=>{$('nocam').close();$('file').click()});on($('nc'),'click',async()=>{try{await navigator.clipboard.writeText($('nl').textContent);$('nc').textContent='Copied. Now paste it in Chrome';setTimeout(()=>$('nc').textContent='Copy the link',4000)}catch(e){toast('Press and hold the link above to copy it.')}});
+on($('flip'),'click',async()=>{if(busy)return;busy=true;const was=face;face=face==='user'?'environment':'user';try{await getStream()}catch(e){face=was;try{await getStream()}catch(x){toSample();toast('The camera stopped. Tap the shutter to open it again.')}}busy=false;dirty=true;setTimeout(thumbs,400)});
+on($('stop'),'click',toSample);on($('pick'),'click',()=>$('file').click());on($('snap'),'click',()=>audio());
+for(const id of['snap','file'])on($(id),'change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const i=new Image,u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,2000/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');c.width=i.naturalWidth*k|0;c.height=i.naturalHeight*k|0;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);stopTracks();src=c;mode='still';dirty=true;sync();thumbs()};i.onerror=()=>toast('That file could not be opened as a photo.');i.src=u});
+on(document,'visibilitychange',()=>{if(document.hidden&&mode==='live')toSample()});
+/* ---------- taking a photo ---------- */
+on($('shut'),'click',async()=>{if(busy||left()<1)return;audio();if(mode==='sample')return ME.name?startCam():askName();busy=true;shutter();navigator.vibrate?.(18);
+ const z=$('zap');z.classList.remove('on');void z.offsetWidth;z.classList.add('on');
+ const out=develop(film,src,look,ev(),1200,1600,{time:performance.now()/1000,mirror:false});dirty=true;if(!out){busy=false;return}
+ const blob=await new Promise(r=>out.toBlob(r,'image/jpeg',.87)),now=Date.now(),s={id:ME.id+'-'+now,at:now,look:look.id,blob,guest:ME.id,roll:S.roll,state:db===null||assets===null?'local':'wait'};s.url=URL.createObjectURL(blob);shots.push(s);S.used++;keep();store('readwrite',o=>o.put(rec(s)));
+ fly(out);const i=$('left').parentElement;i.classList.remove('roll');void i.offsetWidth;i.classList.add('roll');if(mode==='still')toSample();else sync();drawAlbum();status();send();busy=false});
+function fly(c){if(still)return;const a=$('view').getBoundingClientRect(),b=$('alb').getBoundingClientRect(),p=$('app').getBoundingClientRect(),f=document.createElement('canvas');f.id='fly';f.width=300;f.height=400;f.getContext('2d').drawImage(c,0,0,300,400);Object.assign(f.style,{left:a.left-p.left+'px',top:a.top-p.top+'px',width:a.width+'px',height:a.height+'px',transformOrigin:'0 0'});$('app').append(f);
+ f.animate([{transform:'none'},{transform:'translate(0,-10px) scale(.94)',offset:.3},{transform:`translate(${b.left-a.left}px,${b.top-a.top}px) scale(${b.width/a.width},${b.height/a.height})`,opacity:.7}],{duration:620,easing:'cubic-bezier(.5,0,.2,1)'}).onfinish=()=>{f.remove();$('alb').classList.remove('bump');void $('alb').offsetWidth;$('alb').classList.add('bump')}}
+/* ---------- album ---------- */
+const nameOf=p=>p.sample?'Sample guest':p.guest===ME.id||!p.guest?'You':p.by||'Guest',lookName=id=>LOOKS.find(l=>l.id===id)?.name||'';
+let booted=false;const cells=new Map;
+function drawAlbum(anim){const o=isOpen(),L=all(),n=L.length,at=opensAt(),people=new Set(real().map(p=>p.guest||ME.id)).size;$('lock').hidden=o;$('ah').textContent=o?(n?(S.opened||new Date().getHours()>11?'The album is open':'Good morning!'):'The album'):'Developing';
+ $('as').textContent=o?(n?`${n} photo${n>1?'s':''} from ${S.name}`+(people>1?`, taken by ${people} guests`:''):'No photos yet. Take the first one.'):`${n} photo${n===1?'':'s'} on the roll. Nobody can peek until it opens.`;
+ $('when').textContent='Opens '+at.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})+' at 9 AM';$('open').hidden=!host;$('again').hidden=!S.opened;
+ const g=$('grid'),live=new Set;L.forEach((p,i)=>{const key=(o?'o':'n')+p.id;live.add(key);let k=cells.get(key);const fresh=!k;
+  if(fresh){k=document.createElement('div');k.className='cell';const b=document.createElement('button');b.className='tile'+(o?'':' neg');k.append(b);if(o){const m=new Image;let tries=0;m.onerror=()=>{b.classList.add('miss');if(tries++<4)setTimeout(()=>{m.src=p.url+(p.url[0]==='/'?'?r='+tries:'')},1500*tries)};m.onload=()=>b.classList.remove('miss');m.src=p.url;m.alt=`${lookName(p.look)} photo by ${nameOf(p)}`;b.append(m);b.onclick=()=>show(all().findIndex(q=>q.id===p.id));const s=document.createElement('small');s.textContent=`${nameOf(p)}, ${lookName(p.look).replace(/^[A-Z](?=[a-z])/,c=>c.toLowerCase())}`;k.append(s)}else{b.disabled=true;b.append(document.createElement('span'));b.setAttribute('aria-label','Photo still developing')}cells.set(key,k)}
+  const b=k.firstChild;if(!o)b.firstChild.textContent=n-i;else if(anim||(fresh&&booted&&!p.sample)){b.classList.remove('dev');void b.offsetWidth;const d=anim?Math.min(i,14)*.13+'s':'0s';b.style.animationDelay=b.firstChild.style.animationDelay=d;b.classList.add('dev')}
+  if(g.children[i]!==k)g.insertBefore(k,g.children[i]||null)});for(const[key,k]of cells)if(!live.has(key)){k.remove();cells.delete(key)}
+ $('an').textContent=(S.sample&&guests.length?'Photos marked \u201cSample guest\u201d are 3D sample scenes. ':'')+(db?'Every other photo is real, and shared with everyone who has this event open.':db===null?'Your own photos stay on this phone.':'');status()}
+setInterval(()=>{if(isOpen()){if(!$('lock').hidden){drawAlbum(true);sync()}return}const s=Math.max(0,(opensAt()-Date.now())/1000|0);$('count').textContent=`${pad(s/3600|0)}:${pad((s/60|0)%60)}:${pad(s%60)}`},500);
+on($('open'),'click',()=>{S.opened=true;saveEvent(0);chime();drawAlbum(true);sync()});on($('again'),'click',()=>{S.opened=false;saveEvent(0);drawAlbum();sync();toast(isOpen()?'It opens by itself because the date has passed.':'Locked again')});
+function chime(){const a=audio();if(!a)return;[523,659,784,1047,1319].forEach((f,i)=>{const o=a.createOscillator(),g=a.createGain(),t=a.currentTime+i*.11;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.16,t+.01);g.gain.exponentialRampToValueAtTime(.001,t+1.1);o.connect(g).connect(a.destination);o.start(t);o.stop(t+1.2)})}
+const openPane=i=>{$(i).classList.add('on');if(i==='album')drawAlbum();else fill();$(i).querySelector('[data-close]').focus({preventScroll:true})},close=()=>{document.querySelectorAll('.pane.on').forEach(p=>p.classList.remove('on'));dirty=true;paintStamp();sync()};
+on($('alb'),'click',()=>openPane('album'));on($('evb'),'click',()=>openPane('set'));document.querySelectorAll('[data-close]').forEach(b=>on(b,'click',close));
+/* ---------- one photo, large ---------- */
+let cur='',armed=0;function show(i){const L=all();if(!L.length)return $('lb').close();i=(i+L.length)%L.length;const p=L[i];cur=p.id;$('lim').src=p.url;$('lim').alt=`${lookName(p.look)} photo by ${nameOf(p)}`;$('ln').textContent=lookName(p.look);$('li2').textContent=`${nameOf(p)}, ${i+1} of ${L.length}`;$('ld').hidden=!!p.sample||!(host||p.guest===ME.id||!p.guest);$('ld').textContent='Remove';armed=0;if(!$('lb').open)$('lb').showModal()}
+const idx=()=>Math.max(0,all().findIndex(p=>p.id===cur));const go=d=>show(idx()+d);on($('lpv'),'click',()=>go(-1));on($('lnx'),'click',()=>go(1));on($('lc'),'click',()=>$('lb').close());let lx=null;on($('lim'),'pointerdown',e=>lx=e.clientX);on($('lim'),'pointerup',e=>{if(lx!==null&&Math.abs(e.clientX-lx)>40)go(e.clientX<lx?1:-1);lx=null});$('lim').draggable=false;
+on($('ld'),'click',()=>{if(!armed){armed=1;$('ld').textContent='Tap again to remove';return}const i=idx(),p=all()[i];shots=shots.filter(s=>s.id!==p.id);cloud=cloud.filter(s=>s.id!==p.id);raw=raw.filter(s=>s.id!==p.id);store('readwrite',o=>o.delete(p.id));if(db&&p.asset){db.doc('photos/'+p.id).delete().then(()=>assets?.delete(p.asset)).catch(e=>{if(e.code!=='not_uploader')toast('That photo could not be removed. Try again.')})}drawAlbum();sync();show(i)});
+let saver=null;if(inClaude){$('ls').hidden=true;claude.use('downloads').then(d=>{saver=d;$('ls').hidden=!d;if(cardUrl)$('qs').hidden=!d})}
+async function save(blob,filename){if(inClaude){try{await saver.save({filename,data:blob});toast('Photo saved')}catch(e){if(e.code!=='declined')toast('Saving is not available here. Press and hold the photo instead.')}return}const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+on($('ls'),'click',async()=>{const i=idx(),p=all()[i];let b=p.blob;try{b=b||(p.canvas?await toBlob(p.canvas):await(await fetch(p.url)).blob())}catch(e){return toast('Press and hold the photo to save it.')}save(b,`kislap-${i+1}-${p.look}.jpg`)});const toBlob=c=>new Promise(r=>c.toBlob(r,'image/jpeg',.92));
+/* ---------- event setup ---------- */
+function fill(){for(const k of['name','date','shots','open','brand','link']){const e=$('f-'+k);if(document.activeElement!==e)e.value=S[k]}$('f-sample').checked=S.sample;$('lp').hidden=$('lx').hidden=!S.logo;if(S.logo)$('lp').src=S.logo;drawCard()}
+let ct;on($('form'),'input',e=>{const k=e.target.id.slice(2);if(!(k in S)||e.target.type==='file')return;S[k]=e.target.type==='checkbox'?e.target.checked:k==='shots'?+e.target.value:e.target.value;if(k==='date'||k==='open')S.opened=false;saveEvent();dirty=true;paintStamp();sync();drawAlbum();clearTimeout(ct);ct=setTimeout(()=>{drawCard();sampleShots()},500)});on($('form'),'submit',e=>e.preventDefault());
+on($('lx'),'click',async()=>{S.logo='';await setLogo('');saveEvent(0);fill();sampleShots()});on($('lf'),'change',e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const i=new Image,u=URL.createObjectURL(f);i.onload=async()=>{let z=480,c;do{const k=Math.min(1,z/Math.max(i.naturalWidth,i.naturalHeight));c=document.createElement('canvas');c.width=Math.max(1,i.naturalWidth*k|0);c.height=Math.max(1,i.naturalHeight*k|0);c.getContext('2d').drawImage(i,0,0,c.width,c.height);S.logo=c.toDataURL('image/png');z*=.7}while(S.logo.length>150000&&z>60);URL.revokeObjectURL(u);await setLogo(S.logo);saveEvent(0);fill();sampleShots()};i.onerror=()=>toast('That logo could not be opened. Try a PNG or JPG.');i.src=u});
+on($('lgb'),'click',()=>$('lf').click());
+let rs=0;const RT='Erase all photos and start again';on($('reset'),'click',async()=>{if(!rs){rs=1;$('reset').textContent='Tap again to erase everyone\u2019s photos';setTimeout(()=>{rs=0;$('reset').textContent=RT},6000);return}rs=0;$('reset').textContent=RT;const gone=raw.slice();shots=[];cloud=[];raw=[];S.used=0;S.opened=false;S.roll=Date.now();saveEvent(0);store('readwrite',o=>o.clear());sync();drawAlbum();toast('Fresh roll loaded');
+ for(const p of gone)try{await db.doc('photos/'+p.id).delete();await assets?.delete(p.asset)}catch(e){}});
+/* ---------- QR table card ---------- */
+let cardUrl='';async function drawCard(){const u=S.link.trim(),ok=/^https?:\/\/[^\s]+\.[^\s]+/i.test(u)&&window.qrcode;const c=document.createElement('canvas');tableCard(c,ev(),ok?u:'',S.shots,S.open);cardUrl=ok?c:'';$('qc').textContent='';$('qc').append(c);$('qs').hidden=!ok||(inClaude&&!saver);$('qp').textContent=ok?'Print one for each table. Guests scan it to open the camera.':'Paste the event link and the QR code appears on the card.'}
+on($('qs'),'click',async()=>save(await toBlob(cardUrl),'kislap-table-card.jpg'));
+let tt;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
+/* ---------- sample guest photos: 3D scenes through the same looks ---------- */
+let scene=null,imgs=[];const PLAN=[[1,'film'],[2,'cine'],[3,'flash'],[4,'vhs'],[5,'old'],[6,'dream'],[7,'bw'],[0,'film']];
+let gen=0;async function sampleShots(){if(!film||!imgs.length)return;const G=[],me=++gen;for(const [i,l] of PLAN){const im=imgs[i];if(!im)continue;const lk=LOOKS.find(x=>x.id===l),c=develop(film,im,lk,ev(),720,960,{time:3+i});G.push({sample:1,id:`sample${gen}-${i}`,at:0,look:l,canvas:c,url:c.toDataURL('image/jpeg',.86)});await new Promise(r=>setTimeout(r));if(me!==gen)return}guests=G;dirty=true;drawAlbum();sync()}
+(async()=>{await setLogo(S.logo);sync();drawAlbum();imgs=await Promise.all((window.SAMPLES||[]).map(u=>new Promise(r=>{const i=new Image;i.onload=()=>r(i);i.onerror=()=>r(null);i.src=u})));scene=imgs[0];src=src||scene;requestAnimationFrame(tick);pickLook(look,false);
+ const saved=await store('readonly',o=>o.getAll());if(saved)shots=saved.filter(s=>s.blob).map(s=>({...s,id:String(s.id),at:s.at||+s.id||0,guest:ME.id,state:s.state||'local',url:URL.createObjectURL(s.blob)}));thumbs();sync();connect();
+ try{await Promise.race([Promise.all(['700 30px Caveat','500 30px Caveat','500 30px Figtree','600 30px Figtree','italic 500 30px "Cormorant Garamond"','400 30px VT323','400 30px Shrikhand','700 30px Figtree'].map(f=>document.fonts.load(f))),new Promise(r=>setTimeout(r,4000))])}catch(e){}
+ paintStamp();await sampleShots();drawCard();booted=true})();
+}</script></body></html>
