@@ -51,7 +51,7 @@ const KMsg = (() => {
   /* ---------- recording ---------- */
   let vm, stream, face = 'user', rec, T = {}, opening = 0;
   const halt = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
-  function openRec() { if (!X.ME.name && !X.inClaude) return X.askName(openRec, `Only the host${X.S.msg_for ? ` and ${X.S.msg_for}` : ' and the celebrant'} can watch your message.`); X.stopPhoto(); vm ??= Object.assign(dlg('vm', 'kv', 'Video message'), {oncancel: e => { e.preventDefault(); closeRec(); }, onclose: tidy}); if (!vm.open) vm.showModal(); mine && mine.state !== 'draft' ? review(mine, true) : live(); }
+  function openRec() { if (X.needAsk() && !X.inClaude) return X.askName(openRec, `Only the host${X.S.msg_for ? ` and ${X.S.msg_for}` : ' and the celebrant'} can watch your message.`); X.stopPhoto(); vm ??= Object.assign(dlg('vm', 'kv', 'Video message'), {oncancel: e => { e.preventDefault(); closeRec(); }, onclose: tidy}); if (!vm.open) vm.showModal(); mine && mine.state !== 'draft' ? review(mine, true) : live(); }
   const tidy = () => { opening++; clearInterval(T.iv); if (rec && rec.state !== 'inactive') { rec.onstop = null; try { rec.stop(); } catch (e) {} } rec = null; halt(); vm.querySelectorAll('video').forEach(v => { v.pause(); v.srcObject = null; if (v.src) URL.revokeObjectURL(v.src); }); vm.innerHTML = ''; pill(); };
   function closeRec() { if (vm?.open) vm.close(); }
   const frame = (head, sub, body, foot) => { vm.innerHTML = `<header><div><h2>${esc(head)}</h2><p>${esc(sub)}</p></div><button class="icon" data-x aria-label="Close">${I.x}</button></header>${body}<footer>${foot}</footer>`; vm.querySelector('[data-x]').onclick = closeRec; };
