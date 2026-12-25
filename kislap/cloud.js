@@ -13,6 +13,13 @@ class Cloud {
     return r.json();
   }
   url(file, small) { return `${KAPI}/storage/v1/object/public/kislap/${file}${small ? '_s' : ''}.jpg`; }
+  file(name, bucket) { return `${KAPI}/storage/v1/object/public/${bucket}/${name}`; }
+  /* a video message comes back in the same small pieces it was sent in */
+  async clip(m, bucket) {
+    const out = new Array(m.parts); let i = 0;
+    const work = async () => { while (i < m.parts) { const k = i++; for (let t = 0; ; t++) try { const c = new AbortController, z = setTimeout(() => c.abort(), 60000), r = await fetch(this.file(`${m.file}_${String(k).padStart(2, '0')}`, bucket), {signal: c.signal}); if (!r.ok) throw new Error('piece ' + r.status); out[k] = await r.blob(); clearTimeout(z); break; } catch (e) { if (t > 3) throw e; await new Promise(r => setTimeout(r, 700 * 2 ** t)); } } };
+    await Promise.all([work(), work(), work()]); return new Blob(out, {type: m.mime});
+  }
   event() { return this.rpc('k_event', {p_key: this.key}); }
   state() { return this.rpc('k_state', {}); }
   host(set) { return this.rpc('k_host', {p_key: this.key, p_set: set}); }
@@ -25,8 +32,8 @@ class Cloud {
     for (const id of r.gone) this.items.delete(id);
     this.rev = r.rev; return [...this.items.values()];
   }
-  async put(name, blob) {
-    const r = await this.call('/storage/v1/object/kislap/' + name, {method: 'POST', headers: {'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=31536000'}, body: blob}, 90000);
+  async put(name, blob, bucket = 'kislap', type = 'image/jpeg') {
+    const r = await this.call(`/storage/v1/object/${bucket}/${name}`, {method: 'POST', headers: {'Content-Type': type, 'Cache-Control': 'max-age=31536000'}, body: blob}, 90000);
     if (r.ok) return; const e = await r.json().catch(() => ({}));
     if (String(e.statusCode) === '409' || /duplicate|exists/i.test(e.error || '')) return;   // it arrived on an earlier try
     throw Object.assign(new Error('upload ' + r.status), {status: r.status});
@@ -40,7 +47,7 @@ class Cloud {
     return r.file;
   }
   async remove(id, me) { const r = await this.rpc('k_remove', {p_id: id, p_key: this.key, p_secret: me.key}); if (r.error) throw Object.assign(new Error(r.error), {code: r.error}); this.items.delete(id); await this.drop(r.files); }
-  async drop(files) { for (let i = 0; i < files.length; i += 200) await this.call('/storage/v1/object/kislap', {method: 'DELETE', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prefixes: files.slice(i, i + 200)})}, 30000).catch(() => {}); }
+  async drop(files, bucket = 'kislap') { for (let i = 0; i < files.length; i += 200) await this.call('/storage/v1/object/' + bucket, {method: 'DELETE', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({prefixes: files.slice(i, i + 200)})}, 30000).catch(() => {}); }
 }
 async function small(blob, w = 420) {
   const u = URL.createObjectURL(blob), i = new Image; i.src = u; await i.decode();

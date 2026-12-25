@@ -39,7 +39,7 @@ const KShow = (() => {
   async function wind(s, bg) { const done = put(s, bg), a = an(s, [{transform: 'translateY(100%)'}, {transform: 'none'}], {duration: 620, easing: 'cubic-bezier(.6,0,.15,1)'}); await a.finished.catch(() => {}); done(); }
   const names = {
     async wait(id) {
-      const s = el('sc wait', `<div class="ray" style="--r:#fff"></div><div style="position:relative">${LOGO(C.crm)}<h1>${esc(I.name || 'Welcome')}</h1><p>Scan the code and take your photos.<br>No app to download.</p><div class="n"><b>0</b><span></span></div></div><div class="qr" style="position:relative">${qr(I.link)}Scan to join</div>${brand()}`);
+      const s = el('sc wait', `<div class="ray" style="--r:#fff"></div><div style="position:relative">${LOGO(C.crm)}<h1>${esc(I.name || 'Welcome')}</h1><p>Scan the code and take your photos.<br>${I.msg ? 'Leave a video message too.' : 'No app to download.'}</p><div class="n"><b>0</b><span></span></div></div><div class="qr" style="position:relative">${qr(I.link)}Scan to join</div>${brand()}`);
       await wind(s, `radial-gradient(circle at 60% 40%,#ff7fb3,${C.pink} 45%,#ee2f7b)`); let last = -1, nm = I.name;
       while (id === run && !I.isOpen()) { const n = I.count(); if (n !== last) { const b = s.querySelector('.n'); b.firstChild.textContent = n; b.lastChild.textContent = (n === 1 ? 'photo' : 'photos') + ' so far'; if (last >= 0) an(b, [{transform: 'scale(1.16)'}, {transform: 'none'}], {duration: 500}); last = n; } if (nm !== I.name) { nm = I.name; s.querySelector('h1').textContent = nm; } await wait(700); }
     },
