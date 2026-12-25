@@ -121,7 +121,7 @@ function tableCard(c, ev, url, shots, open) {
   c.width = 1240; c.height = 1860; const x = c.getContext('2d'), F = 'Figtree, system-ui, sans-serif', S = 'Fredoka, Figtree, system-ui, sans-serif';
   x.fillStyle = '#2a34dc'; x.fillRect(0,0,1240,1860); x.fillStyle = '#ff5f9e'; x.beginPath(); x.moveTo(0,1395); x.bezierCurveTo(320,1290,820,1500,1240,1350); x.lineTo(1240,1860); x.lineTo(0,1860); x.fill();
   x.textAlign = 'center'; x.fillStyle = '#fff'; fit(x, ev.name, '700 $ '+F, 62, 1060); x.fillText(ev.name, 620, 132);
-  x.fillStyle = '#ffe94a'; x.font = '700 156px '+S; x.fillText('Scan. Shoot.', 620, 312); x.font = '700 108px '+S; x.fillText(open==='now' ? 'See it tonight.' : 'See it tomorrow.', 620, 436);
+  x.fillStyle = '#ffe94a'; x.font = '700 156px '+S; x.fillText('Scan. Shoot.', 620, 312); x.font = '700 108px '+S; x.fillText(open==='now' ? 'See it tonight.' : open==='host' ? 'See it together.' : 'See it tomorrow.', 620, 436);
   const q = 830, qx = (1240-q)/2, qy = 510; x.fillStyle = '#fff'; x.beginPath(); x.roundRect(qx-32, qy-32, q+64, q+64, 56); x.fill();
   if (url && window.qrcode) { const r = qrcode(0, 'M'); r.addData(url); r.make(); const n = r.getModuleCount(), k = q/n; x.fillStyle = '#0c0d22'; for (let i=0;i<n;i++) for (let j=0;j<n;j++) if (r.isDark(i,j)) x.fillRect(qx+j*k, qy+i*k, k+.6, k+.6); }
   else { x.fillStyle = '#8a8fb8'; x.font = '600 52px '+F; x.fillText('QR code goes here', 620, qy+q/2+16); }
