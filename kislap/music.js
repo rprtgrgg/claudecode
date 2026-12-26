@@ -63,7 +63,9 @@ const KMusic = (() => {
       if (run !== this.run || !this.on) { d.el.pause(); return; } this.miss = 0; this.stuck = this.blocked = false; this.fade(d, 1, rise); const next = () => { if (run === this.run && this.on) this.play(this.i + 1, 1.6); }; d.el.ontimeupdate = () => { if (d.el.duration - d.el.currentTime < 2.8) { d.el.ontimeupdate = null; next(); } }; d.el.onended = next; }
     stop(s = 1.2) { this.on = false; this.run = (this.run || 0) + 1; this.stuck = false; if (this.c) for (const d of this.decks) { this.fade(d, 0, s); d.el.ontimeupdate = null; setTimeout(() => { if (!this.on) d.el.pause(); }, s * 1000 + 100); } }
     close() { this.stop(.4); setTimeout(() => this.c?.close?.().catch(() => {}), 700); }
-    level(v) { this.vol = v; if (this.c) this.out.gain.setTargetAtTime(this.muted ? 0 : v, this.c.currentTime, .05); }
+    level(v, s = .05) { this.vol = v; if (this.c) this.out.gain.setTargetAtTime(this.muted ? 0 : v * (this.low ?? 1), this.c.currentTime, s); }
+    /* step back while someone in a video speaks */
+    dip(v) { this.low = v; this.level(this.vol, v < 1 ? .18 : .5); }
     mute(m) { this.muted = m; this.level(this.vol); }
     /* seconds until a good moment for the next picture, and the length of one beat */
     until(min) { const s = this.now, el = this.decks[this.k].el; return s && !el.paused ? ahead(s, el.currentTime, min) : ahead(null, (performance.now() - this.t0) / 1000, min); }
