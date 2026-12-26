@@ -40,13 +40,17 @@ function form() {
   M.innerHTML = `<button class="back" id="bk">${BACK}Your events</button><h1>New event</h1><p class="soft" style="margin:8px 0 22px">The host can change all of this later.</p><form id="nf" novalidate autocomplete="off">
 <label>Event name<input id="name" maxlength="42" placeholder="Mia\u2019s 18th Birthday" required></label>
 <div class="duo"><label>Event date<input id="date" type="date" value="${iso}" min="${iso}" required></label><label>Shots per guest<select id="shots"><option>8</option><option selected>12</option><option>16</option><option>24</option></select></label></div>
+<label>Kind of event<select id="kind">${KMusic.kinds()}</select></label>
+<div class="lab"><label for="music">Music for the slideshow and video</label><div class="mus"><select id="music">${KMusic.options()}</select><button type="button" class="btn two sm" id="ear">Listen</button></div></div><p id="earp" class="soft" role="status" style="margin:-6px 0 0;font-size:14.5px" hidden></p>
 <label>Album opens<select id="open"><option value="next">Host opens it, or 9 AM next day</option><option value="now">Right away</option></select></label>
 <div class="duo"><label>Video messages<select id="msg_secs"><option value="0">Off</option><option value="30">Up to 30 seconds</option><option value="60" selected>Up to 1 minute</option><option value="120">Up to 2 minutes</option></select></label><label>Messages are for<input id="msg_for" maxlength="24" placeholder="Celebrant\u2019s name"></label></div>
 <label>Your business name, printed on every photo<input id="brand" maxlength="32" value="${esc(mem.get('kislap.org.brand'))}"></label>
 <div class="lab">Your logo (replaces the name)<div class="lgo"><img id="lp" alt="Your logo" hidden><button type="button" class="btn two sm" id="lb">Choose a logo</button><button type="button" class="btn bad sm" id="lx" hidden>Remove logo</button></div><input type="file" id="lf" accept="image/*" hidden></div>
 <label>Delete all photos and videos<select id="keep"><option value="7">7 days after the event</option><option value="30" selected>30 days after the event</option><option value="60">60 days after the event</option><option value="90">90 days after the event</option></select><small>Guests see this date. The host can save everything before then.</small></label>
 <div><button class="btn" id="go">Create event</button></div></form>`;
-  const paint = () => { $('lp').hidden = $('lx').hidden = !logo; if (logo) $('lp').src = logo; }; paint(); $('bk').onclick = events; $('name').focus(); top0();
+  const paint = () => { $('lp').hidden = $('lx').hidden = !logo; if (logo) $('lp').src = logo; }; paint(); $('bk').onclick = () => { KMusic.hush(); events(); }; $('name').focus(); top0();
+  /* the kind of event follows the name until it is chosen by hand */
+  let chosen = false; const ear = m => { $('earp').textContent = m; $('earp').hidden = !m; }; $('kind').value = 'birthday'; $('name').addEventListener('input', () => { if (!chosen && $('name').value.trim()) $('kind').value = KMusic.guess($('name').value); }); $('kind').onchange = () => { chosen = true; KMusic.hush(); ear(''); }; $('music').onchange = () => { KMusic.hush(); ear(''); }; $('ear').onclick = () => KMusic.listen($('ear'), {name: $('name').value, kind: $('kind').value, music: $('music').value}, ear);
   $('lb').onclick = () => $('lf').click(); $('lx').onclick = () => { logo = ''; paint(); };
   $('lf').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const i = new Image, u = URL.createObjectURL(f); i.onerror = () => toast('That logo could not be opened. Try a PNG or JPG.');
     i.onload = () => { let z = 480, c; do { const k = Math.min(1, z / Math.max(i.naturalWidth, i.naturalHeight)); c = document.createElement('canvas'); c.width = Math.max(1, i.naturalWidth * k | 0); c.height = Math.max(1, i.naturalHeight * k | 0); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); logo = c.toDataURL('image/png'); z *= .7; } while (logo.length > 150000 && z > 60); URL.revokeObjectURL(u); paint(); }; i.src = u; };
@@ -54,7 +58,7 @@ function form() {
   $('nf').onsubmit = async e => {
     e.preventDefault(); const bad = k => { $(k).setAttribute('aria-invalid', 'true'); $(k).focus(); }; ['name', 'date'].forEach(k => $(k).removeAttribute('aria-invalid'));
     if (!$('name').value.trim()) { toast('Give the event a name.'); return bad('name'); } if (!$('date').value) { toast('Choose the event date.'); return bad('date'); }
-    const s = {logo}; for (const k of ['name', 'date', 'shots', 'open', 'msg_secs', 'msg_for', 'brand', 'keep']) s[k] = $(k).value; $('go').disabled = true; $('go').textContent = 'Creating\u2026';
+    const s = {logo}; for (const k of ['name', 'date', 'shots', 'open', 'msg_secs', 'msg_for', 'brand', 'keep', 'kind', 'music']) s[k] = $(k).value; KMusic.hush(); $('go').disabled = true; $('go').textContent = 'Creating\u2026';
     try { const r = await api('k_new_event', {p_org: KEY, p_set: s}); if (r.error) { toast({no_name: 'Give the event a name.', bad_date: 'That date is not possible. Choose today or later.', too_many: 'You have too many events. Delete an old one first.'}[r.error] || 'This organizer link no longer works.'); if (r.error === 'bad_date') bad('date'); }
       else { mem.set('kislap.org.brand', s.brand.trim()); mem.set('kislap.org.logo', logo); await load(r.slug); toast('Your event is ready'); return; } } catch (x) { toast('No connection. The event was not created, try again.'); }
     $('go').disabled = false; $('go').textContent = 'Create event';
@@ -67,7 +71,7 @@ async function details(e) {
 <div class="sheet"><div class="cd"><canvas id="card" role="img" aria-label="Table card with the QR code"></canvas><button class="btn" id="sc">Save table card</button><button class="btn two" id="sq">Save QR code only</button><p class="soft" style="font-size:14.5px">Print one card for each table. Guests scan it to open the camera.</p></div><div>
 ${box('host', 'Host', 'Opens the album, changes the settings, removes photos and saves everything. Send it only to the host.', 'Private', `<a class="btn sm" style="display:inline-grid;place-items:center;text-decoration:none" href="${esc(L.host)}" target="_blank" rel="noopener">Open as host</a>`)}
 ${box('guest', 'Guests', 'The same link as the QR code. Use it for group chats and invitations.', 'For everyone')}
-${box('screen', 'Big screen', 'Open it on the laptop connected to the projector or LED wall. It shows the QR code, then plays the photos when the host opens the album.', 'For the venue')}
+${box('screen', 'Big screen', 'Open it on the laptop connected to the projector or LED wall. It shows the QR code, then plays the photos with music when the host opens the album. Click the screen once when you set it up, so the browser allows sound.', 'For the venue')}
 ${e.msg_secs ? box('gift', 'Celebrant', `Every video message${e.msg_for ? ` for ${esc(e.msg_for)}` : ''}, one after the other. Send it after the party.`, 'Private') : ''}
 </div></div><div class="end"><p class="soft">Everything in this event is deleted on ${gone(e)}. The host can change that date.</p><button class="btn bad sm" id="dl">Delete this event now</button></div>`;
   $('bk').onclick = () => load(); top0();

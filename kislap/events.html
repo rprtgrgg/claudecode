@@ -19,7 +19,7 @@ main{padding-top:26px;padding-bottom:60px}.soft{color:var(--soft)}.head{display:
 form{display:grid;gap:18px;max-width:640px}label,.lab{display:grid;gap:7px;font-weight:600;font-size:15px;align-content:start}label small,.lab small{font-weight:500;color:var(--soft);font-size:14px}
 input:not([type=file]),select{height:50px;width:100%;border-radius:14px;border:2px solid #ffffff40;background:#ffffff14;padding:0 14px;font-size:16px;color:#fff;color-scheme:dark}select option{color:#000}input[aria-invalid=true]{border-color:var(--pink)}
 .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}@media(max-width:480px){.duo{grid-template-columns:1fr}h1{font-size:30px}.ev{grid-template-columns:56px 1fr}.ev>svg{display:none}}
-.lgo{display:flex;gap:10px;align-items:center;flex-wrap:wrap}#lp{height:46px;max-width:150px;object-fit:contain;background:#ffffff20;border-radius:10px;padding:6px}
+.mus{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.mus .btn{height:50px;min-width:84px}.lgo{display:flex;gap:10px;align-items:center;flex-wrap:wrap}#lp{height:46px;max-width:150px;object-fit:contain;background:#ffffff20;border-radius:10px;padding:6px}
 .back{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:600;color:var(--soft);margin:-12px 0 8px}.back svg{width:20px;height:20px}
 .sheet{display:grid;grid-template-columns:minmax(0,250px) minmax(0,1fr);gap:26px;margin-top:20px;align-items:start}@media(max-width:640px){.sheet{grid-template-columns:1fr}.cd canvas{max-width:230px}}
 .cd{display:grid;gap:12px}.cd canvas{width:100%;display:block;border-radius:12px;box-shadow:0 10px 30px #0006}.row{display:flex;gap:10px;flex-wrap:wrap}
@@ -33,5 +33,5 @@ dialog{border:0;border-radius:26px;background:var(--blue);color:#fff;padding:26p
 <main id="main" aria-live="polite"><p class="soft">Loading your events…</p></main>
 <dialog id="del" aria-labelledby="dh"><h2 id="dh">Delete this event?</h2><p id="dp"></p><div class="row"><button class="btn red" id="dy">Delete everything</button><button class="btn two" id="dn">Keep it</button></div></dialog>
 <div id="toast" role="status"></div>
-<script src="film.js"></script><script src="qrcode.js"></script><script src="cloud.js"></script><script src="events.js"></script>
+<script src="film.js"></script><script src="qrcode.js"></script><script src="cloud.js"></script><script src="music.js"></script><script src="events.js"></script>
 </body></html>
