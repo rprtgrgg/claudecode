@@ -1,6 +1,6 @@
 // Car rental system demo. All state lives in `db`; every screen is redrawn from it.
 {
-const $=(s,r=document)=>r.querySelector(s), KEY='carrental-demo-v3'+(window.BOOK_ONLY?'-book':'');
+const $=(s,r=document)=>r.querySelector(s), KEY='carrental-demo-v4'+(window.BOOK_ONLY?'-book':'');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const peso=n=>(n<0?'−':'')+'₱'+Math.abs(Math.round(n)).toLocaleString('en-US');
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -18,7 +18,8 @@ const CATS=['Gas','Car wash','Toll and parking','Maintenance','Tires','Repair','
 const TRIP=['Gas','Toll and parking']; // on a partner's car these come off before the split; other costs are charged to the owner
 const COLORS=['#141414','#0a5cff','#0e7c66','#b3261e','#6d3bd1','#a8480b'];
 const ONLY=!!window.BOOK_ONLY; // true on the separate page that renters open
-const KAMLON={name:'Kamlon Car Rental Services',place:'Sto. Tomas, Batangas',logo:true,color:'#141414',acc:'#d9ae09',tint:'#806100',owners:true};
+const RULES={down:30,self:"Driver's license, Second valid ID",drv:'Valid ID',office:'',gcash:''};
+const KAMLON={...RULES,office:'San Vicente, Sto. Tomas, Batangas (near Highland Residences entrance)',gcash:'0900 555 0100',name:'Kamlon Car Rental Services',place:'Sto. Tomas, Batangas',logo:true,color:'#141414',acc:'#d9ae09',tint:'#806100',owners:true};
 function seed(){
   const T=today(),D=n=>add(T,n);
   const owners=[{id:'o1',name:'Rodel Magsino',where:'Dubai',share:70},{id:'o2',name:'Liza Dimaano',where:'Lipa City',share:70}];
@@ -51,7 +52,10 @@ function seed(){
       pays:car==='hiace'&&s===-2?[{amt:12800,date:D(-2),how:'Cash'},{amt:10000,date:D(0),how:'GCash'}]:paid?[{amt:paid+(car==='hiace'&&s===-23?900:0),date:D(rel?s:-1-(r+d)%6),how:r%2?'GCash':'Cash'}]:[],dep:{amt:rel||o.today?(c.rate>3000?5000:3000):0,state:ret&&!o.held?'settled':rel||o.today?'held':'none',less:0},released:rel,returned:ret,cancelled:false,paidOut:old&&ret&&!!c.owner};
   });
   bookings.push({id:'b'+(++n),no:'CR-'+n,car:'vioss',renter:'Karen Lopez',phone:'0900 555 0177',start:D(11),end:D(14),rate:1900,driver:0,gas:0,addons:[],pays:[],dep:{amt:3000,state:'none',less:0},released:false,returned:false,cancelled:false,paidOut:false,pending:true,place:'SM Lipa'});
-  const payouts=owners.map(o=>({owner:o.id,name:o.name,date:D(-29),amt:bookings.filter(b=>b.paidOut&&cars.find(c=>c.id===b.car).owner===o.id).reduce((t,b)=>t+(total(b)-direct(b))*o.share/100,0)})).filter(p=>p.amt);
+  const last=bookings.at(-1);delete last.place;Object.assign(last,{how:'delivery',addr:'SM Lipa',docs:[{n:"Driver's license",ok:1},{n:'Second valid ID',ok:1}],down:1710,claim:{amt:1710,how:'GCash'}});
+  bookings.push({...last,id:'b'+(++n),no:'CR-'+n,car:'viosr',renter:'Miguel Torres',phone:'0900 555 0139',start:D(9),end:D(12),how:'office',addr:'',docs:[{n:"Driver's license",ok:1},{n:'Second valid ID',ok:0}],claim:null,addons:[],pays:[],dep:{...last.dep}});
+  const dv=(c,s,addr,amt)=>{const b=bookings.find(b=>b.car===c&&b.start===D(s));b.how='delivery';b.addr=addr;b.addons.push({k:'delivery',label:'Delivery to '+addr,amt,date:b.start})};dv('mirage',0,'Tanauan City',400);dv('vioss',1,'Lipa City',500);dv('urvan',2,'Batangas Pier',900);
+  const payouts=owners.map(o=>({owner:o.id,name:o.name,date:D(-29),amt:bookings.filter(b=>b.paidOut&&cars.find(c=>c.id===b.car).owner===o.id).reduce((t,b)=>t+(base(b)-direct(b))*o.share/100,0)})).filter(p=>p.amt);
   const ex=[['hiace',-48,'Loan payment',26500],['hiace',-18,'Loan payment',26500],['hiace',-9,'Repair',18500],['hiace',-37,'Car wash',350],['hiace',-3,'Car wash',350],['viosr',-46,'Loan payment',13800],['viosr',-16,'Loan payment',13800],['vioss',-28,'Maintenance',4200],['vioss',-2,'Car wash',200],['xpander',-31,'Maintenance',3600],['xpander',-13,'Car wash',250],['xpander',0,'Car wash',250],['xpander',-5,'Toll and parking',420],['avanza',-20,'Tires',9600],['avanza',-6,'Car wash',250],['urvan',-12,'Maintenance',5200],['urvan',-4,'Car wash',350],['mirage',-14,'Maintenance',3400],['innova',-10,'Car wash',300],['innova',-3,'Maintenance',4100]];
   return{brand:{...KAMLON},owners,cars,bookings,notes:[],expenses:ex.map(e=>({id:uid(),car:e[0],date:D(e[1]),cat:e[2],amt:e[3],note:'',paidOut:false})),payouts};
 }
@@ -64,7 +68,12 @@ const total=b=>nights(b)*b.rate+b.addons.reduce((s,a)=>s+a.amt,0);
 const paid=b=>b.pays.reduce((s,p)=>s+p.amt,0);
 const bal=b=>b.cancelled?0:total(b)-paid(b);
 const direct=b=>nights(b)*b.driver+b.gas;
-const status=b=>b.cancelled?'Cancelled':b.pending?'Requested':b.returned?'Returned':b.released?(b.end<today()?'Late':'Out'):'Reserved';
+// a booking only reaches the calendar once its documents and downpayment are in
+const docsFor=drv=>(drv?db.brand.drv:db.brand.self).split(',').map(x=>x.trim()).filter(Boolean);
+const deliv=b=>b.addons.filter(a=>a.k==='delivery').reduce((s,a)=>s+a.amt,0), base=b=>total(b)-deliv(b); // the delivery fee is not shared with the car's owner
+const downOf=t=>Math.round(t*db.brand.down/100);
+const need=b=>[(b.docs||[]).some(d=>!d.ok)&&'documents',!b.claim&&paid(b)<(b.down||0)&&'downpayment'].filter(Boolean);
+const status=b=>b.cancelled?'Cancelled':b.pending?(need(b).length?'Waiting':'Requested'):b.returned?'Returned':b.released?(b.end<today()?'Late':'Out'):'Reserved';
 const last=b=>b.end>b.start?b.end:add(b.start,1);
 // a car still out past its due date blocks every day until it is actually back
 const busyTo=b=>status(b)==='Late'?add(today(),1):last(b);
@@ -76,12 +85,12 @@ function span(per=ui.per,at=ui.at){
   return{a,b,to:b>T?T:b};
 }
 function calc(c,a,b){
-  const o=own(c.owner),sh=o?o.share/100:0,inr=d=>d>=a&&d<=b;let rent=0,driver=0,gas=0,days=0;
+  const o=own(c.owner),sh=o?o.share/100:0,inr=d=>d>=a&&d<=b;let rent=0,driver=0,gas=0,days=0,dl=0;
   for(const k of db.bookings){if(k.car!==c.id||!k.released||k.cancelled||k.start>b)continue;
     for(let i=0,n=nights(k);i<n;i++)if(inr(add(k.start,i))){rent+=k.rate;driver+=k.driver;days++}
-    if(inr(k.start))gas+=k.gas;for(const x of k.addons)if(inr(x.date||k.end))rent+=x.amt}
+    if(inr(k.start))gas+=k.gas;for(const x of k.addons)if(inr(x.date||k.end)){rent+=x.amt;if(x.k==='delivery')dl+=x.amt}}
   const ex=db.expenses.filter(e=>e.car===c.id&&inr(e.date)),trip=ex.filter(e=>!o||TRIP.includes(e.cat)),charged=ex.filter(e=>o&&!TRIP.includes(e.cat)).reduce((s,e)=>s+e.amt,0);
-  const cost=driver+gas+trip.reduce((s,e)=>s+e.amt,0),ownerCut=(rent-cost)*sh;
+  const cost=driver+gas+trip.reduce((s,e)=>s+e.amt,0),ownerCut=(rent-dl-cost)*sh;
   return{c,o,rent,driver,gas,trip,charged,cost,ownerCut,days,profit:rent-cost-ownerCut};
 }
 const calcAll=(a,b)=>db.cars.map(c=>calc(c,a,b));
@@ -89,16 +98,16 @@ const profitOn=(a,b)=>calcAll(a,b).reduce((s,x)=>s+x.profit,0);
 function ownerDue(o){
   const ids=db.cars.filter(c=>c.owner===o.id).map(c=>c.id),mine=db.bookings.filter(b=>ids.includes(b.car)&&b.released&&!b.cancelled&&!b.paidOut);
   const ready=mine.filter(b=>b.returned&&bal(b)<=0),wait=mine.length-ready.length,ex=db.expenses.filter(e=>ids.includes(e.car)&&!e.paidOut);
-  const trip=ex.filter(e=>TRIP.includes(e.cat)).reduce((s,e)=>s+e.amt,0),net=ready.reduce((s,b)=>s+total(b)-direct(b),0)-trip,cut=net*o.share/100,rest=ex.filter(e=>!TRIP.includes(e.cat)),less=rest.reduce((s,e)=>s+e.amt,0);
+  const trip=ex.filter(e=>TRIP.includes(e.cat)).reduce((s,e)=>s+e.amt,0),net=ready.reduce((s,b)=>s+base(b)-direct(b),0)-trip,cut=net*o.share/100,rest=ex.filter(e=>!TRIP.includes(e.cat)),less=rest.reduce((s,e)=>s+e.amt,0);
   return{ready,wait,ex,rest,trip,net,cut,less,due:cut-less};
 }
 function attention(){
   const T=today(),a=[];
   for(const b of db.bookings){ if(b.cancelled)continue; const c=car(b.car),s=status(b),n=`${c.name}, ${b.renter}`;
-    if(b.pending){a.push([.5,'New booking request',n,'','Review',b.id]);continue}
+    if(b.pending){const w=need(b);a.push(w.length?[.6,'Waiting for '+w.join(' and '),n,'','Follow up',b.id]:[.5,'New booking request',n,'','Review',b.id]);continue}
     if(s==='Late')a.push([0,'Late return',n,`Due back ${nice(b.end)}, ${pl(diff(b.end,T),'day')} late`,'Return',b.id,1]);
     else if(s==='Out'&&b.end===T)a.push([1,'Back today',n,'Check the car, then settle the deposit','Return',b.id]);
-    else if(s==='Reserved'&&b.start<=T)a.push([1,'Going out today',n,`Balance ${peso(bal(b))}`,'Release',b.id]);
+    else if(s==='Reserved'&&b.start<=T)a.push([1,b.how==='delivery'?'Deliver today':'Going out today',b.how==='delivery'?n+', '+b.addr:n,`Balance ${peso(bal(b))}`,'Release',b.id]);
     if(b.returned&&bal(b)>0)a.push([2,'Unpaid '+peso(bal(b)),n,`Returned ${nice(b.end)}`,'Collect',b.id,1]);
     if(b.returned&&b.dep.state==='held')a.push([3,'Deposit to settle '+peso(b.dep.amt),n,`Car back ${nice(b.end)}`,'Settle',b.id]);
   }
@@ -206,7 +215,7 @@ home(){
   <p class="m" style="margin-top:44px">Demo. Names and figures are samples.</p>`;
 },
 bookings(){
-  const F=['All','Requested','Out','Reserved','Late','Unpaid','Returned','Cancelled'],ok=b=>ui.filter==='All'?!b.cancelled:ui.filter==='Unpaid'?b.released&&bal(b)>0:status(b)===ui.filter;
+  const F=['All','Requested','Waiting','Out','Reserved','Late','Unpaid','Returned','Cancelled'],ok=b=>ui.filter==='All'?!b.cancelled:ui.filter==='Unpaid'?b.released&&bal(b)>0:status(b)===ui.filter;
   const q=(ui.q||'').toLowerCase(),ls=db.bookings.filter(ok).filter(b=>!q||(b.renter+b.no+b.phone+car(b.car).name).toLowerCase().includes(q)).sort((a,b)=>b.start.localeCompare(a.start));
   return`<div class="pt"><h1>Bookings</h1><button class="btn t sp" data-go="book">Renter page</button><button class="btn" data-act="new">New</button></div>
   <input id="q" type="search" placeholder="Search renter, car or number" aria-label="Search bookings" value="${esc(ui.q||'')}" >
@@ -235,17 +244,18 @@ owners(){
   ${db.payouts.length?`<section class="card" style="margin-top:16px"><h2>Paid out</h2>${db.payouts.map(p=>`<div class="li"><div><b>${esc(p.name)}</b><br><small>${nice(p.date)}</small></div><b>${peso(p.amt)}</b></div>`).join('')}</section>`:''}`;
 },
 book(){ // what a renter sees: only free cars and prices, never other renters
-  if(ui.sent){const b=bk(ui.sent);if(b)return`<div style="text-align:center;padding:40px 0"><div style="max-width:380px;margin:auto">${carSvg(car(b.car).type,car(b.car).color)}</div><h1 class="lead" style="margin:20px auto 12px">Request sent</h1><p class="m" style="font-size:18px">${esc(car(b.car).name)}, ${nice(b.start)} to ${nice(b.end)}. ${esc(db.brand.name)} will confirm with you.</p><div class="acts" style="max-width:420px;margin:28px auto 0">${ONLY?'':'<button class="btn" data-act="seereq">See it in the app</button>'}<button class="btn q" data-act="again">Book another</button></div>${ONLY?'<p class="m" style="margin-top:28px">Sample page. Nothing was sent.</p>':''}</div>`}
+  if(ui.sent){const b=bk(ui.sent);if(b)return`<div style="text-align:center;padding:40px 0"><div style="max-width:380px;margin:auto">${carSvg(car(b.car).type,car(b.car).color)}</div><h1 class="lead" style="margin:20px auto 12px">Request sent</h1><p class="m" style="font-size:18px">${esc(car(b.car).name)}, ${nice(b.start)} to ${nice(b.end)}. ${esc(db.brand.name)} will check your documents and downpayment, then confirm. Your dates are not booked until then.</p><div class="acts" style="max-width:420px;margin:28px auto 0">${ONLY?'':'<button class="btn" data-act="seereq">See it in the app</button>'}<button class="btn q" data-act="again">Book another</button></div>${ONLY?'<p class="m" style="margin-top:28px">Sample page. Nothing was sent.</p>':''}</div>`}
   const r=ui.req,foot=ONLY?'<p class="m" style="margin-top:44px">Sample page. Requests are not sent yet.</p>':'',n=r.end?diff(r.start,r.end):0;
-  if(r.step===2&&n>0)return`<p class="st3">Step 2 of 3</p><h1 class="lead" style="margin-top:4px">Choose your car</h1><div class="row" style="margin:12px 0 34px;flex-wrap:wrap;gap:4px 14px"><span style="font-size:18px">${nice(r.start)} to ${nice(r.end)}, ${pl(n,'day')}, ${r.drv?'with driver':'self-drive'}</span><button class="btn t" style="padding:0" data-act="redate">Change</button></div><div id="offers">${offers()}</div>${foot}`;
+  if(r.step===2&&n>0)return`<p class="st3">Step 2 of 4</p><h1 class="lead" style="margin-top:4px">Choose your car</h1><div class="row" style="margin:12px 0 34px;flex-wrap:wrap;gap:4px 14px"><span style="font-size:18px">${nice(r.start)} to ${nice(r.end)}, ${pl(n,'day')}, ${r.drv?'with driver':'self-drive'}</span><button class="btn t" style="padding:0" data-act="redate">Change</button></div><div id="offers">${offers()}</div>${foot}`;
+  const c=car(r.car);if(r.step>2&&n>0&&c)return(r.step===3?stepDetails:stepDocs)(r,c,n)+foot;
   const f=n?free(r.start,r.end).length:0,o=n&&!f?nextOpen(r.start,n,1):'';
-  return`<p class="st3">Step 1 of 3</p><h1 class="lead" style="margin-top:4px">When do you need a car?</h1>${calendar()}
+  return`<p class="st3">Step 1 of 4</p><h1 class="lead" style="margin-top:4px">When do you need a car?</h1>${calendar()}
   <div class="two3" role="group" aria-label="Driver"><button data-drv="0" aria-pressed="${!r.drv}">Self-drive</button><button data-drv="1" aria-pressed="${r.drv}">With driver</button></div>
   <p style="margin-bottom:14px;font-size:17px;min-height:26px" aria-live="polite">${!r.start?'<span class="m" style="font-size:17px">Tap your pickup date.</span>':!r.end?`Pickup ${nice(r.start)}. <span class="m" style="font-size:17px">Now tap your return date.</span>`:f?`${nice(r.start)} to ${nice(r.end)}, ${pl(n,'day')}`:`<span class="neg">No cars are free for all of those days.</span>`}</p>
   ${n&&!f?(o?`<button class="btn q big3" data-open="${o}">Try ${nice(o)} to ${nice(add(o,n))}</button>`:''):`<button class="btn big3" data-act="tocars" ${f?'':'disabled'}>${f?`See ${pl(f,'available car')}`:'See available cars'}</button>`}${foot}`;
 },
 ownerview(){ // what a partner owner sees: only their cars, their share, no renter details
-  const o=own(ui.oid),cs=db.cars.filter(c=>c.owner===o.id),ids=cs.map(c=>c.id),d=ownerDue(o),cut=b=>(total(b)-direct(b))*o.share/100;
+  const o=own(ui.oid),cs=db.cars.filter(c=>c.owner===o.id),ids=cs.map(c=>c.id),d=ownerDue(o),cut=b=>(base(b)-direct(b))*o.share/100;
   const bs=db.bookings.filter(b=>ids.includes(b.car)&&!b.cancelled&&!b.pending),up=bs.filter(b=>!b.returned),got=db.payouts.filter(p=>p.owner===o.id||p.name===o.name);
   const L=[...up].sort((a,b)=>a.start.localeCompare(b.start)).concat(bs.filter(b=>b.returned&&!b.paidOut).sort((a,b)=>b.start.localeCompare(a.start)));
   return`<section class="hero" style="padding-top:16px"><div><p style="font-size:17px">${esc(o.name)}, your next payout</p><div class="big2">${peso(d.due)}</div><p class="say">Your ${o.share}% from ${pl(d.ready.length,'finished booking')}${d.less?`, less ${peso(d.less)} in car costs`:''}.</p>
@@ -260,11 +270,13 @@ ownerview(){ // what a partner owner sees: only their cars, their share, no rent
 setup(){
   return`<div class="pt"><h1>Setup</h1></div><div class="two" style="margin-top:0"><section class="card"><h2 style="margin-bottom:14px">This business</h2><label for="bname">Business name</label><input id="bname" value="${esc(db.brand.name)}" maxlength="50"><p class="m" style="margin-top:18px;font-weight:500">Color</p><div class="cols">${COLORS.map((c,i)=>`<button style="background:${c};color:${c}" data-color="${c}" aria-pressed="${db.brand.color===c}" aria-label="Color ${i+1}"></button>`).join('')}</div>
   <label class="sw" style="margin-top:16px" for="sown">Uses partner owners<input type="checkbox" id="sown" ${db.brand.owners?'checked':''}></label><p class="m">Turn this off for a client who owns every car.</p></section>
+  <section class="card"><h2 style="margin-bottom:14px">Booking rules</h2><div class="f"><label>Downpayment, %<input id="s_down" inputmode="numeric" value="${esc(db.brand.down)}"></label><label>GCash number<input id="s_gcash" value="${esc(db.brand.gcash)}"></label><label class="w">Documents for self-drive<input id="s_self" value="${esc(db.brand.self)}"></label><label class="w">Documents with driver<input id="s_drv" value="${esc(db.brand.drv)}"></label><label class="w">Office for pickup<input id="s_office" value="${esc(db.brand.office)}"></label></div><p class="m" style="margin-top:12px">Separate documents with commas. A booking goes on the calendar only when these are complete.</p></section>
   <section class="card"><h2 style="margin-bottom:8px">Start another business</h2><p class="m">Clears the cars, bookings and owners so you can set up a new client from zero. The sample data can always be brought back.</p><div class="acts"><button class="btn q" data-act="blank">Start blank</button><button class="btn q" data-act="reset">Bring back sample</button></div><p class="m" style="margin-top:20px">This demo saves only on this phone or computer. The real version would have a login and share data between devices.</p></section></div>`;
 }};
 const nextOpen=(from,n,min)=>{for(let i=0;i<90;i++){const s=add(from,i);if(db.cars.filter(c=>!clash(c.id,s,add(s,n)).length).length>=min)return s}return''};
-const defReq=()=>({step:1,start:'',end:'',mon:today().slice(0,8)+'01',drv:false,name:'',phone:'',place:'',car:''});
-const free=(s,e)=>db.cars.filter(c=>!clash(c.id,s,e).length&&(ui.req.drv||!c.driverOnly));
+const defReq=()=>({step:1,start:'',end:'',mon:today().slice(0,8)+'01',drv:false,name:'',phone:'',how:'office',addr:'',docs:{},rec:'',car:''});
+const held=(id,s,e,skip)=>db.bookings.filter(b=>b.car===id&&b.id!==skip&&b.pending&&!b.cancelled&&!need(b).length&&b.start<e&&s<b.end);
+const free=(s,e)=>db.cars.filter(c=>!clash(c.id,s,e).length&&!held(c.id,s,e).length&&(ui.req.drv||!c.driverOnly));
 function calendar(){ // tap a pickup day, then a return day; days with every car out are crossed off
   const r=ui.req,m=dt(r.mon),T=today(),len=new Date(m.getFullYear(),m.getMonth()+1,0).getDate(),lead=m.getDay(),this0=r.mon.slice(0,7)<=T.slice(0,7);
   return`<div class="cal"><div class="hd"><h2>${m.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</h2><span class="sp"></span><button class="ic" data-mon="-1" aria-label="Previous month" ${this0?'disabled style="opacity:.25"':''}>‹</button><button class="ic" data-mon="1" aria-label="Next month">›</button></div>
@@ -275,10 +287,22 @@ function offers(){
   const n=diff(r.start,r.end),f=free(r.start,r.end).sort((a,b)=>a.rate-b.rate);
   return f.length?`<div class="cars">${f.map(c=>{const p=priceOf(c,r.drv);return`<div class="offer">${carSvg(c.type,c.color)}<div class="row"><h2>${esc(c.name)}</h2><b class="sp" style="font-size:19px;font-weight:600">${peso(p*n)}</b></div><div class="row"><small>${{sedan:'Sedan',hatch:'Hatchback',mpv:'MPV',suv:'SUV',van:'Van'}[c.type]} ${esc(c.year)}${c.driverOnly?', with driver only':''}</small><small class="sp">${pl(n,'day')} at ${peso(p)}</small></div><button class="btn q" data-req="${c.id}">Request this car</button></div>`}).join('')}</div>`:(o=>`<p style="font-size:18px">No cars are free on these dates.</p>${o?`<button class="btn q" style="margin-top:14px" data-open="${o}">Try ${nice(o)} to ${nice(add(o,n))}</button>`:''}`)(nextOpen(r.start,n,1));
 }
-function reqForm(id){
-  const r=ui.req,c=car(id),n=diff(r.start,r.end),drv=r.drv||c.driverOnly,t=n*priceOf(c,r.drv);r.car=id;
-  sheet('Your details',`<p class="m" style="margin:0 0 8px">Step 3 of 3</p><div class="row" style="margin-bottom:6px"><span style="width:104px;flex:none">${carSvg(c.type,c.color)}</span><b style="font-weight:600;font-size:18px">${esc(c.name)}</b></div><div class="sum" style="margin-bottom:16px"><div><span>${nice(r.start)} to ${nice(r.end)}${drv?', with driver':''}</span><b>${peso(t)}</b></div><div><span>Refundable deposit, at pickup</span><span>${peso(c.rate>3000?5000:3000)}</span></div></div><div class="f"><label class="w">Your name<input id="r_name" autocomplete="off" value="${esc(r.name)}"></label><label class="w">Mobile<input id="r_phone" inputmode="tel" autocomplete="off" placeholder="0900 000 0000" value="${esc(r.phone)}"></label><label class="w">Pickup place<input id="r_place" autocomplete="off" value="${esc(r.place)}"></label></div><p class="neg" id="r_err" role="alert" style="margin-top:8px"></p><button class="btn" style="width:100%;margin-top:14px" data-act="sendreq">Send request</button><p class="m" style="text-align:center;margin-top:10px">No payment now.</p>`);
-  ui.form='req';
+const reqTotal=(r,c,n)=>n*priceOf(c,r.drv), reqDocs=(r,c)=>docsFor(r.drv||c.driverOnly);
+const reqHead=(r,c,n,k,t)=>`<div class="form3"><p class="st3">Step ${k} of 4</p><h1 class="lead" style="margin-top:4px;font-size:clamp(34px,6vw,48px)">${t}</h1><div class="row" style="margin-top:18px"><span style="width:112px;flex:none">${carSvg(c.type,c.color)}</span><div><b style="font-weight:600;font-size:18px">${esc(c.name)}</b><br><small>${nice(r.start)} to ${nice(r.end)}<br>${r.drv||c.driverOnly?'With driver':'Self-drive'}</small></div><button class="btn t sp" style="padding:0;flex:none" data-act="${k===3?'recar':'redetail'}">Change</button></div>`;
+function stepDetails(r,c,n){
+  return reqHead(r,c,n,3,'Your details')+`<h2>How will you get the car?</h2><div class="two3" style="margin:0" role="group" aria-label="Pickup or delivery"><button data-how="office" aria-pressed="${r.how==='office'}">Pick up at office</button><button data-how="delivery" aria-pressed="${r.how==='delivery'}">Deliver to me</button></div>
+  ${r.how==='office'?`<p class="m" style="margin-top:14px">${esc(db.brand.office||'The office address will be sent to you.')}</p>`:`<div class="f" style="margin-top:14px"><label class="w">Delivery address<input id="r_addr" autocomplete="off" placeholder="House, street, city" value="${esc(r.addr)}"></label></div><p class="m" style="margin-top:10px">Delivery has an extra charge based on your location. ${esc(db.brand.name)} will confirm it with you.</p>`}
+  <h2>Who is renting?</h2><div class="f"><label class="w">Your name<input id="r_name" autocomplete="off" value="${esc(r.name)}"></label><label class="w">Mobile<input id="r_phone" inputmode="tel" autocomplete="off" placeholder="0900 000 0000" value="${esc(r.phone)}"></label></div>
+  <p class="neg" id="r_err" role="alert" style="margin-top:10px"></p><button class="btn big3" style="margin-top:14px" data-act="todocs">Continue</button></div>`;
+}
+function stepDocs(r,c,n){
+  const t=reqTotal(r,c,n),d=downOf(t),ds=reqDocs(r,c),all=ds.every(x=>r.docs[x])&&(!d||r.rec),up=(k,l,v,sub='')=>`<label class="up ${v?'ok':''}"><i class="tick" style="font-style:normal">✓</i><span>${esc(l)}<small>${v?esc(v):sub}</small></span><b>${v?'Replace':'Add photo'}</b><input type="file" accept="image/*,.pdf" data-up="${esc(k)}" aria-label="Add ${esc(l)}"></label>`;
+  return reqHead(r,c,n,4,'Documents and downpayment')+`<h2>Your documents</h2>${ds.map(x=>up('d:'+x,x,r.docs[x])).join('')}
+  ${d?`<h2>Your downpayment</h2><div class="pay3"><small>${db.brand.down}% of ${peso(t)}</small><div class="n">${peso(d)}</div><p>Send by GCash to <b style="font-weight:600">${esc(db.brand.gcash||'the number you will receive')}</b></p><small>Sample number. Please don't send money.</small></div><div style="margin-top:12px">${up('rec','GCash receipt',r.rec,'A screenshot is fine')}</div>`:''}
+  <div class="sum" style="margin:22px 0 6px"><div><span>Rental, ${pl(n,'day')}</span><span>${peso(t)}</span></div><div><span>Downpayment now</span><span>${peso(-d)}</span></div>${r.how==='delivery'?'<div><span>Delivery</span><span class="m">To be confirmed</span></div>':''}<div class="tt"><span>Balance${r.how==='delivery'?', plus delivery':' on pickup'}</span><span>${peso(t-d)}</span></div></div>
+  <p class="m">A refundable ${peso(c.rate>3000?5000:3000)} security deposit is also collected when you get the car.</p>
+  <button class="btn big3" style="margin-top:20px" data-act="sendreq" ${all?'':'disabled'}>Send request</button><p class="m" style="margin-top:14px">Your dates are booked once ${esc(db.brand.name)} confirms your documents and downpayment.</p>
+  <div class="note a" style="margin-top:26px"><b>This is a sample page.</b> Please don't add real IDs. Photos are not saved or sent.<br><button class="btn t" style="padding:0;margin-top:4px" data-act="samples">Use sample files</button></div></div>`;
 }
 const empty=(h,p,b)=>`<section class="card empty">${carSvg('sedan','#b9bdc5')}<h2>${h}</h2><p class="m" style="margin:6px 0 16px">${p}</p>${b}</section>`;
 const IC={home:'M4 11L12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z',bookings:'M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4 11h16M8 3.500v4M16 3.500v4',cars:'M4 16v-3l2-5a2 2 0 0 1 2-1h8a2 2 0 0 1 2 1l2 5v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4.500 12.500h15M6 17v2M18 17v2',expenses:'M6 3.500h12v17l-3-2-3 2-3-2-3 2zM9 8.500h6M9 12.500h6',owners:'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-3.500 2.500-5.500 6-5.500s6 2 6 5.500M16 5a3 3 0 0 1 0 6M17.500 15c2.200.6 3.500 2.300 3.500 5'};
@@ -312,9 +336,12 @@ const carOpts=s=>db.cars.map(c=>`<option value="${c.id}" ${c.id===s?'selected':'
 
 function bookForm(carId,start,keep){
   const c=car(carId)||db.cars[0],f=keep||{f_car:c.id,f_start:start||today(),f_end:add(start||today(),3),f_name:'',f_phone:'',f_drv:false,f_rate:c.rate,f_gas:'',f_dep:c.rate>3000?5000:3000,f_paid:''};
+  if(!keep)ui.fhow='office';
   sheet('New booking',`<div class="f"><label class="w">Car<select id="f_car">${carOpts(f.f_car)}</select></label><label>Pickup<input type="date" id="f_start" value="${f.f_start}"></label><label>Return<input type="date" id="f_end" value="${f.f_end}"></label></div><div id="f_chk"></div>
   <div class="f"><label>Renter's name<input id="f_name" autocomplete="off" value="${esc(f.f_name)}"></label><label>Mobile<input id="f_phone" inputmode="tel" autocomplete="off" placeholder="0900 000 0000" value="${esc(f.f_phone)}"></label><label class="sw w" for="f_drv">With driver<input type="checkbox" id="f_drv" ${f.f_drv?'checked':''}></label>
-  <label>Rate a day<input id="f_rate" inputmode="numeric" value="${esc(f.f_rate)}"></label><label>Gas you pay<input id="f_gas" inputmode="numeric" placeholder="0" value="${esc(f.f_gas)}"></label><label>Deposit<input id="f_dep" inputmode="numeric" value="${esc(f.f_dep)}"></label><label>Paid now<input id="f_paid" inputmode="numeric" placeholder="0" value="${esc(f.f_paid)}"></label></div>
+  <label>Rate a day<input id="f_rate" inputmode="numeric" value="${esc(f.f_rate)}"></label><label>Gas you pay<input id="f_gas" inputmode="numeric" placeholder="0" value="${esc(f.f_gas)}"></label><label>Security deposit<input id="f_dep" inputmode="numeric" value="${esc(f.f_dep)}"></label><label>Downpayment received<input id="f_paid" inputmode="numeric" placeholder="0" value="${esc(f.f_paid)}"></label></div>
+  <div class="two3" style="margin:16px 0 0;max-width:none" role="group" aria-label="Pickup or delivery"><button data-fhow="office" aria-pressed="${ui.fhow==='office'}">Office pickup</button><button data-fhow="delivery" aria-pressed="${ui.fhow==='delivery'}">Delivery</button></div><div class="f" id="f_dl" style="margin-top:14px" ${ui.fhow==='delivery'?'':'hidden'}><label>Deliver to<input id="f_addr" autocomplete="off" value="${esc(f.f_addr||'')}"></label><label>Delivery fee<input id="f_fee" inputmode="numeric" placeholder="0" value="${esc(f.f_fee||'')}"></label></div>
+  <label class="sw" for="f_docs" style="margin-top:12px"><span>Documents received<small id="f_dn" style="display:block"></small></span><input type="checkbox" id="f_docs" ${f.f_docs?'checked':''}></label>
   <div class="note sum" id="f_sum"></div><button class="btn" style="width:100%" id="f_ok" data-act="savebk">Save booking</button><p class="m neg" id="f_err" role="alert" style="margin-top:8px"></p>`);
   ui.form='book';if(!keep)onCar();checkForm();
 }
@@ -326,28 +353,32 @@ function checkForm(){
     h=`<div class="note b" role="alert"><b class="neg">${esc(c.name)} is already booked</b><br>${x.map(b=>`${esc(b.renter)}, ${nice(b.start)} to ${nice(b.end)}${status(b)==='Late'?' (not back yet)':''}`).join('<br>')}<br>${free.length?'<span style="display:block;margin-top:10px">Free on these dates:</span>'+free.map(k=>`<button class="chip" data-pick="${k.id}">${esc(k.name)}, ${peso(k.rate)}</button>`).join(''):'No other car is free on these dates.'}</div>`}
   else h=`<div class="note a"><b>${esc(c.name)} is free</b> for these dates.</div>`;
   $('#f_chk').innerHTML=h;
-  const n=ok?diff(s,e):0,r=num('f_rate'),t=n*r,p=num('f_paid');
-  $('#f_sum').innerHTML=`<div><span>${pl(n,'day')} at ${peso(r)}</span><span>${peso(t)}</span></div><div><span>Paid now</span><span>${peso(-p)}</span></div><div class="tt"><span>Balance</span><span>${peso(t-p)}</span></div>`;
-  $('#f_ok').disabled=!ok||x.length>0;
+  const n=ok?diff(s,e):0,r=num('f_rate'),fee=ui.fhow==='delivery'?num('f_fee'):0,t=n*r,p=num('f_paid'),dn=downOf(t),docs=$('#f_docs').checked,w=[!docs&&'documents',p<dn&&'the downpayment'].filter(Boolean);
+  if(ok&&!x.length){const q=held(c.id,s,e)[0];if(q)$('#f_chk').innerHTML+=`<p class="m" style="margin:-6px 0 14px">${esc(q.renter)} has a request for this car on these dates.</p>`}
+  $('#f_dn').textContent=docsFor($('#f_drv').checked).join(', ');
+  $('#f_sum').innerHTML=`<div><span>${pl(n,'day')} at ${peso(r)}</span><span>${peso(t)}</span></div>${fee?`<div><span>Delivery</span><span>${peso(fee)}</span></div>`:''}<div><span>Downpayment, ${peso(dn)} needed</span><span>${peso(-p)}</span></div><div class="tt"><span>Balance</span><span>${peso(t+fee-p)}</span></div>${w.length&&ok&&!x.length?`<p class="m" style="margin-top:8px">Still needs ${w.join(' and ')}, so this will be saved as waiting and stay off the calendar.</p>`:''}`;
+  $('#f_ok').disabled=!ok||x.length>0;$('#f_ok').textContent=w.length?'Save as waiting':'Book on the calendar';
 }
 function saveBooking(){
-  const er=!val('f_name')?"Enter the renter's name.":!num('f_rate')?'Enter the rate a day.':num('f_paid')>num('f_rate')*diff(val('f_start'),val('f_end'))?'Paid now is more than the total.':'';
+  const er=!val('f_name')?"Enter the renter's name.":!num('f_rate')?'Enter the rate a day.':ui.fhow==='delivery'&&!val('f_addr')?'Enter where to deliver the car.':num('f_paid')>num('f_rate')*diff(val('f_start'),val('f_end'))+(ui.fhow==='delivery'?num('f_fee'):0)?'The downpayment is more than the total.':'';
   if(er){$('#f_err').textContent=er;return}
   const n=Math.max(100,...db.bookings.map(b=>+b.no.slice(3)))+1,drv=$('#f_drv').checked;
-  const b={id:'b'+uid(),no:'CR-'+n,car:val('f_car'),renter:val('f_name'),phone:val('f_phone'),start:val('f_start'),end:val('f_end'),rate:num('f_rate'),driver:drv?1200:0,gas:num('f_gas'),addons:[],pays:num('f_paid')?[{amt:num('f_paid'),date:today(),how:'Cash'}]:[],dep:{amt:num('f_dep'),state:'none',less:0},released:false,returned:false,cancelled:false,paidOut:false};
+  const b={id:'b'+uid(),no:'CR-'+n,car:val('f_car'),renter:val('f_name'),phone:val('f_phone'),start:val('f_start'),end:val('f_end'),rate:num('f_rate'),driver:drv?1200:0,gas:num('f_gas'),how:ui.fhow,addr:ui.fhow==='delivery'?val('f_addr'):'',docs:docsFor(drv).map(n=>({n,ok:$('#f_docs').checked?1:0})),down:downOf(num('f_rate')*diff(val('f_start'),val('f_end'))),addons:ui.fhow==='delivery'&&num('f_fee')?[{k:'delivery',label:'Delivery to '+val('f_addr'),amt:num('f_fee'),date:val('f_start')}]:[],pays:num('f_paid')?[{amt:num('f_paid'),date:today(),how:'Cash'}]:[],dep:{amt:num('f_dep'),state:'none',less:0},released:false,returned:false,cancelled:false,paidOut:false};
   if(clash(b.car,b.start,b.end).length)return checkForm();
-  change(`${car(b.car).name} booked for ${b.renter}`,()=>db.bookings.push(b));
+  b.pending=need(b).length>0;change(b.pending?`Saved. Waiting for ${need(b).join(' and ')}`:`${car(b.car).name} booked for ${b.renter}`,()=>db.bookings.push(b));
 }
 function bookSheet(id){
   const b=bk(id),c=car(b.car),s=status(b),l=bal(b),live=!b.cancelled&&!b.returned&&!b.pending,ask=b.pending&&!b.cancelled;ui.form=null;
   sheet(b.no,`<div class="row">${`<div style="width:120px;flex:none">${carSvg(c.type,c.color)}</div>`}<div><h3 style="font-size:19px">${esc(b.renter)}</h3><small>${esc(b.phone)}</small><br>${pill(b)}</div></div>
   <div class="sum" style="margin:18px 0"><div><span>${esc(c.name)}, ${nice(b.start)} to ${nice(b.end)}</span></div><div><span>${pl(nights(b),'day')} at ${peso(b.rate)}${b.driver?', with driver':''}</span><span>${peso(nights(b)*b.rate)}</span></div>${b.addons.map(a=>`<div><span>${esc(a.label)}</span><span>${peso(a.amt)}</span></div>`).join('')}${b.pays.map(p=>`<div><span>Paid ${nice(p.date)}, ${esc(p.how)}</span><span>${peso(-p.amt)}</span></div>`).join('')}<div class="tt"><span>${l<0?'To refund':'Balance'}</span><span class="${l>0&&b.released?'neg':''}">${peso(Math.abs(l))}</span></div></div>
-  <div class="row"><span>Deposit</span><b class="sp">${b.dep.amt?peso(b.dep.amt)+(b.dep.state==='held'?', held':b.dep.state==='settled'?(b.dep.less?`, ${peso(b.dep.less)} deducted`:', returned'):', due at pickup'):'None'}</b></div>
-  ${ask?`<p class="m" style="margin-top:10px">Sent from your booking page${b.place?`. Pickup: ${esc(b.place)}`:''}. The car stays open until you accept.</p><div class="acts"><button class="btn" data-accept="${id}">Accept</button><button class="btn r" data-decline="${id}">Decline</button></div>`:''}
+  <div class="row" style="align-items:start;margin-bottom:8px"><span style="flex:none">${b.how==='delivery'?'Deliver to':'Pickup'}</span><b class="sp r" style="font-weight:500">${b.how==='delivery'?esc(b.addr):'At the office'}</b></div><div class="row"><span>Security deposit</span><b class="sp">${b.dep.amt?peso(b.dep.amt)+(b.dep.state==='held'?', held':b.dep.state==='settled'?(b.dep.less?`, ${peso(b.dep.less)} deducted`:', returned'):', due when the car goes out'):'None'}</b></div>
+  ${ask?`<h3 style="margin-top:22px">Before it goes on the calendar</h3><div style="margin-top:6px">${(b.docs||[]).map((d,i)=>`<button class="up ${d.ok?'ok':''}" data-doc="${id}|${i}"><i class="tick" style="font-style:normal">✓</i><span>${esc(d.n)}</span><b>${d.ok?'Received':'Mark received'}</b></button>`).join('')}${b.down?`<button class="up ${need(b).includes('downpayment')?'':'ok'}" data-dp="${id}" ${need(b).includes('downpayment')?'':'disabled'}><i class="tick" style="font-style:normal">✓</i><span>Downpayment, ${peso(b.down)}<small>${b.claim?'GCash receipt attached':paid(b)>=b.down?'Paid':paid(b)?peso(paid(b))+' paid so far':''}</small></span><b>${need(b).includes('downpayment')?'Mark received':'Received'}</b></button>`:''}</div>
+  ${b.how==='delivery'&&!deliv(b)?`<div class="f" style="margin-top:16px"><label class="w">Delivery fee to ${esc(b.addr)}<input id="q_fee" inputmode="numeric" placeholder="0"></label></div>`:''}
+  <div class="acts"><button class="btn" data-accept="${id}" ${need(b).length?'disabled':''}>Confirm booking</button>${need(b).length?`<button class="btn q" data-nudge="${id}">Copy follow-up</button>`:''}<button class="btn r" data-decline="${id}">Decline</button></div>${held(b.car,b.start,b.end,id).length?`<p class="m" style="margin-top:12px">${esc(held(b.car,b.start,b.end,id)[0].renter)} also has a complete request for this car on these dates.</p>`:''}`:''}
   ${live&&!b.released?`<div class="acts"><button class="btn" data-rel="${id}">Release car</button><button class="btn r" data-cancel="${id}">Cancel booking</button></div>`:''}
   ${live&&b.released?`<div class="acts"><button class="btn" data-ret="${id}">Car is back</button></div>`:''}
   ${l>0&&!ask?`<div class="note"><b>Collect payment</b><div class="f" style="margin-top:8px"><label>Amount<input id="p_amt" inputmode="numeric" value="${l}"></label><label>Paid by<select id="p_how"><option>GCash</option><option>Cash</option><option>Bank transfer</option><option>Maya</option></select></label></div><button class="btn" data-pay="${id}">Record payment</button> <button class="btn t" data-remind="${id}">Copy reminder</button></div>`:''}
-  ${b.returned&&b.dep.state==='held'?`<div class="note a"><b>Settle the deposit</b><div class="f" style="margin-top:8px"><label>Deduct<input id="d_less" inputmode="numeric" placeholder="0"></label><label>Reason<input id="d_why" placeholder="Scratch, gas, late"></label></div><button class="btn" data-settle="${id}">Settle deposit</button></div>`:''}
+  ${b.returned&&b.dep.state==='held'?`<div class="note a"><b>Settle the security deposit</b><div class="f" style="margin-top:8px"><label>Deduct<input id="d_less" inputmode="numeric" placeholder="0"></label><label>Reason<input id="d_why" placeholder="Scratch, gas, late"></label></div><button class="btn" data-settle="${id}">Settle deposit</button></div>`:''}
   ${live?`<details><summary>Extend the rental</summary><div><div class="f"><label class="w">New return date<input type="date" id="x_end" value="${add(b.end<today()?today():b.end,1)}"></label></div><p class="neg" id="x_err" role="alert"></p><button class="btn q" data-ext="${id}">Extend</button></div></details>`:''}
   ${!b.cancelled&&!ask?`<details><summary>Add a charge</summary><div><div class="f"><label>What for<input id="a_lab" placeholder="Late return, car wash"></label><label>Amount<input id="a_amt" inputmode="numeric" placeholder="0"></label></div><button class="btn q" data-addon="${id}">Add charge</button></div></details>`:''}`);
 }
@@ -362,7 +393,7 @@ const expForm=id=>sheet('Add expense',`<div class="f"><label class="w">Car<selec
 const ownForm=()=>sheet('Add an owner',`<div class="f"><label class="w">Name<input id="o_name" autocomplete="off"></label><label>Where they are<input id="o_where" placeholder="Dubai"></label><label>Their share, %<input id="o_share" inputmode="numeric" value="70"></label></div><p class="neg" id="o_err" role="alert"></p><button class="btn" style="width:100%;margin-top:16px" data-act="saveown">Save owner</button>`);
 function statement(id){
   const o=own(id),d=ownerDue(o),L=[`${db.brand.name}`,`Owner statement for ${o.name}`,`As of ${nice(today())}, ${dt(today()).getFullYear()}`,''];
-  d.ready.forEach(b=>L.push(`${car(b.car).name}, ${nice(b.start)} to ${nice(b.end)}: ${peso(total(b))}${direct(b)?` less driver and gas ${peso(direct(b))}`:''}`));
+  d.ready.forEach(b=>L.push(`${car(b.car).name}, ${nice(b.start)} to ${nice(b.end)}: ${peso(base(b))}${direct(b)?` less driver and gas ${peso(direct(b))}`:''}`));
   if(d.trip)L.push(`Gas and tolls: ${peso(-d.trip)}`);L.push('',`Net rental: ${peso(d.net)}`,`Your ${o.share}% share: ${peso(d.cut)}`);if(d.rest.length){L.push('','Car costs paid for you:');d.rest.forEach(e=>L.push(`${car(e.car).name}, ${e.cat}, ${nice(e.date)}: ${peso(e.amt)}`))}
   L.push('',`Total to you: ${peso(d.due)}`);
   textSheet('Owner statement',L.join('\n'));
@@ -370,7 +401,12 @@ function statement(id){
 function textSheet(t,s,btn='Copy for Messenger or Viber'){sheet(t,`<textarea id="txt" readonly aria-label="${esc(t)}">${esc(s)}</textarea><button class="btn" style="width:100%;margin-top:14px" data-act="copy">${btn}</button>`)}
 
 /* ---------- actions ---------- */
+const keepReq=()=>{for(const k of['name','phone','addr'])if($('#r_'+k))ui.req[k]=val('r_'+k)};
 const ACT={
+ recar(){keepReq();ui.req.step=2;draw();scrollTo(0,0)},
+ redetail(){ui.req.step=3;draw();scrollTo(0,0)},
+ samples(){const r=ui.req;reqDocs(r,car(r.car)).forEach(x=>r.docs[x]='Sample file');r.rec='Sample receipt';const y=scrollY;draw();scrollTo(0,y)},
+ todocs(){keepReq();const r=ui.req,e=r.how==='delivery'&&!r.addr?'Enter the delivery address.':!r.name||r.phone.replace(/\D/g,'').length<7?'Enter your name and mobile number.':'';if(e){$('#r_err').textContent=e;return}r.step=4;draw();scrollTo(0,0)},
  tocars(){ui.req.step=2;draw();scrollTo(0,0)},
  redate(){ui.req.step=1;draw();scrollTo(0,0)},
  note:saveNote,
@@ -379,8 +415,8 @@ const ACT={
  back(){go(ui.view==='ownerview'?'owners':'bookings')},
  seereq(){ui.filter='Requested';ui.q='';go('bookings')},
  again(){ui.sent='';ui.req=defReq();draw();scrollTo(0,0)},
- sendreq(){const r=ui.req,c=car(r.car);if(!val('r_name')||val('r_phone').replace(/\D/g,'').length<7){$('#r_err').textContent='Enter your name and mobile number.';return}
-  const n=Math.max(100,...db.bookings.map(b=>+b.no.slice(3)))+1,b={id:'b'+uid(),no:'CR-'+n,car:c.id,renter:val('r_name'),phone:val('r_phone'),place:val('r_place'),start:r.start,end:r.end,rate:priceOf(c,r.drv),driver:r.drv||c.driverOnly?1200:0,gas:0,addons:[],pays:[],dep:{amt:c.rate>3000?5000:3000,state:'none',less:0},released:false,returned:false,cancelled:false,paidOut:false,pending:true};
+ sendreq(){const r=ui.req,c=car(r.car),n=diff(r.start,r.end),t=reqTotal(r,c,n),d=downOf(t),drv=r.drv||c.driverOnly;if(!free(r.start,r.end).includes(c)){r.step=2;draw();return toast('That car was just taken')}
+  const no=Math.max(100,...db.bookings.map(b=>+b.no.slice(3)))+1,b={id:'b'+uid(),no:'CR-'+no,car:c.id,renter:r.name,phone:r.phone,how:r.how,addr:r.how==='delivery'?r.addr:'',docs:reqDocs(r,c).map(n=>({n,ok:1})),down:d,claim:d?{amt:d,how:'GCash'}:null,start:r.start,end:r.end,rate:priceOf(c,r.drv),driver:drv?1200:0,gas:0,addons:[],pays:[],dep:{amt:c.rate>3000?5000:3000,state:'none',less:0},released:false,returned:false,cancelled:false,paidOut:false,pending:true};
   db.bookings.push(b);save();ui.sent=b.id;ui.req=defReq();close();draw();scrollTo(0,0)},
  all(){ui.all=!ui.all;draw()},
  new:()=>db.cars.length?bookForm():carForm(),close,carform:carForm,exp:()=>expForm(),owner:ownForm,savebk:saveBooking,
@@ -388,7 +424,7 @@ const ACT={
  savecar(){if(!val('n_name')||!num('n_rate')){$('#n_err').textContent='Enter the model and the rate a day.';return}const c={id:'c'+uid(),name:val('n_name'),year:val('n_year'),type:val('n_type'),color:val('n_col'),plate:val('n_plate')||'No plate yet',rate:num('n_rate'),owner:val('n_own'),papers:{Registration:'',Insurance:'','Next service':''}};change(c.name+' added',()=>db.cars.push(c))},
  saveexp(){if(!num('e_amt')||!val('e_date')){$('#e_err').textContent='Enter the amount and the date.';return}const e={id:uid(),car:val('e_car'),date:val('e_date'),cat:val('e_cat'),amt:num('e_amt'),note:val('e_note'),paidOut:false};change(`${e.cat} ${peso(e.amt)} added to ${car(e.car).name}`,()=>db.expenses.push(e))},
  saveown(){const s=num('o_share');if(!val('o_name')||s<1||s>100){$('#o_err').textContent='Enter a name and a share from 1 to 100.';return}const o={id:'o'+uid(),name:val('o_name'),where:val('o_where'),share:s};change(o.name+' added',()=>db.owners.push(o))},
- blank(){change('Cleared for a new client',()=>{db={brand:{name:'New Car Rental',place:'',color:'#0a5cff',owners:db.brand.owners},owners:[],cars:[],bookings:[],expenses:[],notes:[],payouts:[]}})},
+ blank(){change('Cleared for a new client',()=>{db={brand:{...RULES,name:'New Car Rental',place:'',color:'#0a5cff',owners:db.brand.owners},owners:[],cars:[],bookings:[],expenses:[],notes:[],payouts:[]}})},
  reset(){change('Sample data is back',()=>{db=seed()})},
  copy(){const t=$('#txt');navigator.clipboard?.writeText(t.value).then(()=>toast('Copied'),()=>{t.focus();t.select();toast('Press and hold to copy')})}
 };
@@ -397,12 +433,19 @@ document.addEventListener('click',e=>{
   if(d.act)ACT[d.act]();
   else if(d.go)go(d.go);
   else if(d.oview)go('ownerview',d.oview);
-  else if(d.req)reqForm(d.req);
+  else if(d.req){ui.req.car=d.req;ui.req.docs={};ui.req.step=3;draw();scrollTo(0,0)}
+  else if(d.how){keepReq();ui.req.how=d.how;const y=scrollY;draw();scrollTo(0,y)}
+  else if(d.fhow){ui.fhow=d.fhow;document.querySelectorAll('[data-fhow]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.fhow===d.fhow));$('#f_dl').hidden=d.fhow!=='delivery';checkForm()}
+  else if(d.doc){const[i,k]=d.doc.split('|'),x=bk(i);change(x.docs[k].ok?'Marked as missing':x.docs[k].n+' received',()=>{x.docs[k].ok=x.docs[k].ok?0:1},1);bookSheet(i)}
+  else if(d.dp){const x=bk(d.dp);change('Downpayment recorded',()=>{x.claim={amt:x.down-paid(x),how:'GCash'}},1);bookSheet(d.dp)}
+  else if(d.nudge){const x=bk(d.nudge),w=need(x),ms=x.docs.filter(k=>!k.ok).map(k=>k.n);textSheet('Follow-up message',`Hi ${x.renter}, thank you for choosing ${db.brand.name}. To book the ${car(x.car).name} for ${nice(x.start)} to ${nice(x.end)}, I still need:\n${ms.map(m=>'- '+m).join('\n')}${ms.length&&w.includes('downpayment')?'\n':''}${w.includes('downpayment')?`- Downpayment of ${peso(x.down-paid(x))}`:''}\n\nYour dates will be booked once these are complete. Thank you!`)}
   else if(d.open){const r=ui.req,n=diff(r.start,r.end);r.start=d.open;r.end=add(d.open,n);r.mon=d.open.slice(0,8)+'01';draw()}
   else if(d.cal){const r=ui.req;if(!r.start||r.end||d.cal<=r.start){r.start=d.cal;r.end=''}else r.end=d.cal;draw();$(`[data-cal="${d.cal}"]`)?.focus({preventScroll:true})}
   else if(d.mon){const r=ui.req,m=dt(r.mon);r.mon=iso(new Date(m.getFullYear(),m.getMonth()+ +d.mon,1));draw()}
   else if(d.drv){ui.req.drv=d.drv==='1';draw()}
-  else if(d.accept){const x=bk(d.accept),k=clash(x.car,x.start,x.end,x.id);if(k.length)return toast(`${car(x.car).name} is already booked by ${k[0].renter} on those dates`);change('Request accepted',()=>{x.pending=false},1);textSheet('Confirmation for the renter',`Hi ${x.renter}, your booking with ${db.brand.name} is confirmed. ${car(x.car).name}, ${nice(x.start)} to ${nice(x.end)}. Total is ${peso(total(x))}, plus a ${peso(x.dep.amt)} refundable deposit at pickup.${x.place?` Pickup: ${x.place}.`:''} Thank you!`)}
+  else if(d.accept){const x=bk(d.accept),k=clash(x.car,x.start,x.end,x.id),fee=num('q_fee');if(k.length)return toast(`${car(x.car).name} is already booked by ${k[0].renter} on those dates`);if(need(x).length)return;
+    change('Booked on the calendar',()=>{x.pending=false;if(x.how==='delivery'&&fee)x.addons.push({k:'delivery',label:'Delivery to '+x.addr,amt:fee,date:x.start});if(x.claim){x.pays.push({amt:x.claim.amt,date:today(),how:x.claim.how});x.claim=null}},1);
+    textSheet('Confirmation for the renter',`Hi ${x.renter}, your booking with ${db.brand.name} is confirmed.\n\n${car(x.car).name}, ${nice(x.start)} to ${nice(x.end)}\n${x.how==='delivery'?`Delivery to ${x.addr}${deliv(x)?`: ${peso(deliv(x))}`:''}`:`Pickup at our office: ${db.brand.office||'address to follow'}`}\nTotal: ${peso(total(x))}\nPaid: ${peso(paid(x))}\nBalance: ${peso(bal(x))}\nRefundable security deposit: ${peso(x.dep.amt)}\n\nThank you!`)}
   else if(d.decline)change('Request declined',()=>{bk(d.decline).cancelled=true});
   else if(d.per){ui.per=d.per;ui.allact=false;draw()}
   else if(d.step){const{a,b}=span();ui.at=+d.step<0?add(a,-1):add(b,1);if(ui.at>today())ui.at=today();draw()}
@@ -432,12 +475,14 @@ function onCar(){const c=car(val('f_car')),d=$('#f_drv');if(c.driverOnly)d.check
 document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='bname'){db.brand.name=t.value;save();mark()}
   if(t.id==='note'){ui.note=t.value;preview()}
+  if(t.id.startsWith('s_')){const k=t.id.slice(2);db.brand[k]=k==='down'?Math.min(100,Math.max(0,Number(t.value)||0)):t.value;save()}
   if(t.id==='q'){ui.q=t.value;const p=t.selectionStart;draw();const n=$('#q');n.focus();n.setSelectionRange(p,p)}
-  if(t.id.startsWith('r_')){const r=ui.req,k=t.id.slice(2);r[k]=t.type==='checkbox'?t.checked:t.value;if(k==='start'&&t.value&&r.end<=t.value){r.end=add(t.value,3);$('#r_end').value=r.end}if(['start','end','drv'].includes(k))$('#offers').innerHTML=offers()}
+  if(t.id.startsWith('r_')){if($('#r_err'))$('#r_err').textContent='';const r=ui.req,k=t.id.slice(2);r[k]=t.type==='checkbox'?t.checked:t.value;if(k==='start'&&t.value&&r.end<=t.value){r.end=add(t.value,3);$('#r_end').value=r.end}}
   if(ui.form==='book'&&t.id.startsWith('f_')){if(t.id==='f_car'||t.id==='f_drv')onCar();if(t.id==='f_start'&&t.value&&val('f_end')<=t.value)$('#f_end').value=add(t.value,1);checkForm()}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='note'){e.preventDefault();saveNote()}});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
+  if(d.up){const n=t.files[0]?.name;if(n){if(d.up==='rec')ui.req.rec=n;else ui.req.docs[d.up.slice(2)]=n;const y=scrollY;draw();scrollTo(0,y)}return}
   if(t.id==='sown'){db.brand.owners=t.checked;save();draw();$('#sown').focus()}
   if(d.paper){const[c,k]=d.paper.split('|');change(k+' date saved',()=>{car(c).papers[k]=t.value},1)}
   if(d.rate&&num(t.id))change('Rate saved',()=>{car(d.rate).rate=num(t.id)},1);
@@ -445,6 +490,6 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
 });
 // keep the open screen and a half-typed booking when a new version of the page loads
 const snap=()=>{const f={};if(ui.form==='book')for(const i of dlg.querySelectorAll('[id^=f_]'))if('value'in i&&i.tagName!=='BUTTON')f[i.id]=i.type==='checkbox'?i.checked:i.value;return{ui:{...ui},f}};
-const start=s=>{if(s?.ui)ui={...ui,...s.ui};else route();const f=s?.f,rq=ui.form==='req';ui.form=null;draw();if(rq&&car(ui.req.car))reqForm(ui.req.car);if(f?.f_car&&car(f.f_car))bookForm(f.f_car,f.f_start,f)};
+const start=s=>{if(s?.ui)ui={...ui,...s.ui};else route();const f=s?.f;ui.form=null;draw();if(f?.f_car&&car(f.f_car))bookForm(f.f_car,f.f_start,f)};
 const hot=window.claude?.hot;hot?.snapshot?.(snap);if(hot?.ready)hot.ready(start);else start(hot?.data);
 }

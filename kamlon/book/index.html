@@ -80,6 +80,10 @@ main>.card,main>.two{margin-top:64px}main>.pt+*{margin-top:0}main>.chips+.card{m
 .cal .g .mid{background:var(--wash);border-radius:0}.cal .g .a,.cal .g .z{color:#fff;font-weight:600}.cal .g .a::before,.cal .g .z::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:24px;background:var(--brand)}
 .cal .g .a.rg{background:linear-gradient(90deg,transparent 50%,var(--wash) 50%);border-radius:0}.cal .g .z{background:linear-gradient(90deg,var(--wash) 50%,transparent 50%);border-radius:0}
 .two3{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:460px;margin-bottom:22px}.two3 button{min-height:52px;border-radius:16px;background:var(--soft);text-align:center;font-weight:500}.two3 [aria-pressed=true]{background:var(--card);box-shadow:inset 0 0 0 2px var(--ink);font-weight:600}
+.form3{max-width:460px}.form3 h2{margin:34px 0 10px}.form3 .f+.f{margin-top:14px}
+.up{display:flex;align-items:center;gap:14px;min-height:64px;border-top:1px solid var(--line);color:var(--ink);font-size:16px;cursor:pointer;width:100%}.up:last-of-type{border-bottom:1px solid var(--line)}.up span{flex:1}.up small{display:block}.up b{color:var(--tint);font-weight:500}.up.ok b{color:var(--mute)}.up input{position:absolute;opacity:0;width:1px!important;height:1px;min-height:0!important;padding:0!important}.up:focus-within{outline:3px solid color-mix(in srgb,var(--tint) 60%,transparent);border-radius:8px}
+.tick{width:26px;height:26px;border-radius:13px;border:2px solid var(--own);flex:none!important;display:grid;place-items:center;font-size:14px;color:transparent}.ok .tick{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+.pay3{background:var(--soft);border-radius:20px;padding:20px}.pay3 .n{font-size:38px;margin:2px 0 8px}
 .big3{width:100%;max-width:460px;min-height:56px;border-radius:28px;font-size:17px}
 #back{display:none;padding:0 16px;font-size:15px}.pub #nav,.pub #gear{display:none}.pub #back{display:inline-flex}.pub main{padding-bottom:60px}
 .lane span.bk{line-height:36px}.lane>i{display:block}
@@ -101,7 +105,7 @@ dialog[open]{animation:up .34s cubic-bezier(.2,.8,.2,1)}@keyframes up{from{trans
 </style>
 <main id="main"></main>
 <style>
-dialog{border:0;padding:0;background:var(--card);color:var(--ink);border-radius:26px;width:min(560px,calc(100vw - 24px));max-height:min(88dvh,860px);overflow:auto;overscroll-behavior:contain}
+[hidden]{display:none!important}dialog{border:0;padding:0;background:var(--card);color:var(--ink);border-radius:26px;width:min(560px,calc(100vw - 24px));max-height:min(88dvh,860px);overflow:auto;overscroll-behavior:contain}
 dialog::backdrop{background:#0004}
 .sh{padding:0 22px 22px}.sh .top{position:sticky;top:0;background:var(--card);z-index:2;display:flex;align-items:center;gap:10px;padding:18px 0 12px}
 .sh .x{width:44px;height:44px;border-radius:22px;color:var(--mute);display:grid;place-items:center;font-size:18px;margin-left:auto;flex:none}
