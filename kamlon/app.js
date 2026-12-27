@@ -1,6 +1,6 @@
 // Car rental system demo. All state lives in `db`; every screen is redrawn from it.
 {
-const $=(s,r=document)=>r.querySelector(s), KEY='carrental-demo-v5'+(window.BOOK_ONLY?'-book':'');
+const $=(s,r=document)=>r.querySelector(s), KEY='carrental-demo-v6'+(window.BOOK_ONLY?'-book':'');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const peso=n=>(n<0?'−':'')+'₱'+Math.abs(Math.round(n)).toLocaleString('en-US');
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -33,15 +33,15 @@ function seed(){
   const T=today(),D=n=>add(T,n);
   const owners=[{id:'o1',name:'Rodel Magsino',where:'Dubai',share:70},{id:'o2',name:'Liza Dimaano',where:'Lipa City',share:70}];
   const cars=[
-   ['vioss','Vios Silver','2022','sedan','#c9ccd1','NKA 1001',1900,0,95,210,38],
-   ['viosr','Vios Red','2023','sedan','#b3201f','NKA 1002',1900,0,24,160,80],
-   ['xpander','Xpander','2023','mpv','#2c2e33','NKA 1003',2800,0,130,190,46],
+   ['vioss','Vios Silver','2023','sedan','#c9ccd1','NKA 1001',1900,0,95,210,38],
+   ['viosr','Vios Red','2024','sedan','#b3201f','NKA 1002',1900,0,24,160,80],
+   ['xpander','Xpander','2020','mpv','#2c2e33','NKA 1003',2800,0,130,190,46],
    ['avanza','Avanza','2022','mpv','#31564a','NKA 1004',2500,0,75,240,-4],
-   ['urvan','Urvan','2021','van','#e6e8ea','NKA 1005',4000,0,180,140,65],
+   ['urvan','Urvan','2024','van','#e6e8ea','NKA 1005',4000,0,180,140,65],
    ['hiace','Hiace','2021','van','#f1f1ee','NKA 1006',4500,0,160,12,100],
-   ['mirage','Mirage','2020','hatch','#7f1d2d','NKA 1007',1700,'o1',220,90,70],
-   ['innova','Innova','2019','mpv','#8d99a8','NKA 1008',3200,'o2',120,200,44]
-  ].map(c=>({id:c[0],name:c[1],year:c[2],type:c[3],color:c[4],plate:c[5],rate:c[6],owner:c[7]||'',driverOnly:c[0]==='hiace',papers:{Registration:D(c[8]),Insurance:D(c[9]),'Next service':D(c[10])}}));
+   ['mirage','Mirage','2019','hatch','#7f1d2d','NKA 1007',1700,'o1',220,90,70],
+   ['innova','Innova','2021','mpv','#8d99a8','NKA 1008',3200,'o2',120,200,44]
+  ].map(c=>({id:c[0],name:c[1],year:c[2],type:c[3],color:c[4],plate:c[5],rate:c[6],owner:c[7]||'',photo:'cars/'+({vioss:'vios-silver',viosr:'vios-red'}[c[0]]||c[0])+'.webp',driverOnly:c[0]==='hiace',papers:{Registration:D(c[8]),Insurance:D(c[9]),'Next service':D(c[10])}}));
   const R=['Marco Villanueva','Aileen Castillo','Carlo Mendoza','Dennis Aquino','Ella Santos','Francis Ramos','Grace Bautista','Hannah Cruz','Ian Navarro','Joy Fernandez'].map((n,i)=>({name:n,phone:'0900 555 01'+[42,87,13,65,29,71,36,58,94,20][i]}));
   // car, start, days, renter, [driver, gas, unpaid, deposit state, extra]
   const raw=[
@@ -203,6 +203,9 @@ function carSvg(t,col){const[b,w1,w2,wx,tx,ly]=BODY[t]||BODY.sedan,g='g'+(++gid)
  <path d="M${7+hx} ${32.500+ly}C${11+hx} ${30+ly} ${16+hx} ${29+ly} ${22+hx} ${28.800+ly}L${19+hx} ${32+ly}Z" fill="#fffbe8" stroke="#0004" stroke-width=".4"/><path d="M${143.200+tx} ${30+ly}L${135+tx} ${29+ly}L${137+tx} ${32.500+ly}L${144.300+tx} ${34+ly}Z" fill="#e03127"/><path d="M${8+hx} 40.500h9" stroke="#0007" stroke-width="1.600" stroke-linecap="round"/>
  ${wx.map(x=>`<path d="M${x-12.300} 46A12.300 12.300 0 0 1 ${x+12.300} 46Z" fill="#0d0e10"/><circle cx="${x}" cy="${wy}" r="10" fill="#17181a"/><circle cx="${x}" cy="${wy}" r="7" fill="#d5d8dc"/><circle cx="${x}" cy="${wy}" r="6" fill="#2a2c30"/>${[0,72,144,216,288].map(d=>`<path d="M${x-.9} ${wy}L${x-1.500} ${wy-6.300}H${x+1.500}L${x+.9} ${wy}Z" fill="#d5d8dc" transform="rotate(${d} ${x} ${wy})"/>`).join('')}<circle cx="${x}" cy="${wy}" r="1.500" fill="#8b9097"/>`).join('')}</svg>`}
 const BASE=(document.currentScript?.src||'').replace(/app\.js.*$/,'');
+// the sample car photos are free to use as long as these credits stay
+const CREDITS=[['Vios Silver','Ethan Llamas','2023_Toyota_Vios_1.3_E_in_Silver_Metallic,_front_right.jpg'],['Vios Red','Ethan Llamas','2024_Toyota_Vios_1.3_XLE_in_Super_Red_V,_front_right.jpg'],['Xpander','Andra Febrian','2020_Mitsubishi_Xpander_Ultimate_1.5_(Indonesia)_front_view.jpg'],['Avanza','Andra Febrian','2021_Toyota_Avanza_1.5_G_Toyota_Safety_Sense_(Indonesia)_front_view_03.jpg'],['Urvan','Ethan Llamas','2024_Nissan_Urvan_2.5_Standard_in_Alpine_White,_front_right.jpg'],['Hiace','Ethan Llamas','2021_Toyota_Hiace_2.8_Super_Grandia_Elite_in_Platinum_White_Pearl_Mica,_front_right.jpg'],['Mirage','Mr.choppers','2019_Mitsubishi_Mirage_RF_in_Infrared,_front_right.jpg','3.0'],['Innova','Andra Febrian','2021_Toyota_Kijang_Innova_2.0_G_(Indonesia)_front_view_01.jpg']];
+const credits=()=>db.cars.some(c=>c.photo?.startsWith('cars/'))?`<details class="cred"><summary>Photo credits</summary><div>Sample photos from Wikimedia Commons. Backgrounds removed, plates covered where needed.${CREDITS.map(([c,w,f,v='4.0'])=>`<br><a href="https://commons.wikimedia.org/wiki/File:${encodeURI(f)}" target="_blank" rel="noopener">${c}</a> by ${w}, <a href="https://creativecommons.org/licenses/by-sa/${v}/" target="_blank" rel="noopener">CC BY-SA ${v}</a>`).join('')}</div></details>`:'';
 const pic=c=>c.photo?`<img class="ph ${c.photo.startsWith('data:')?'own':''}" src="${c.photo.startsWith('data:')?c.photo:BASE+c.photo}" alt="${esc(c.name)}">`:carSvg(c.type,c.color);
 const thumb=c=>`<span class="car">${pic(c)}</span>`;
 const pill=b=>{const s=status(b);return`<span class="pill ${s==='Late'?'b':s==='Out'?'a':''}">${s}</span>`};
@@ -275,7 +278,7 @@ partners(){
 book(){ // what a renter sees: only free cars and prices, never other renters
   if(ui.sent){const b=bk(ui.sent);if(b)return`<div style="text-align:center;padding:40px 0"><div style="max-width:380px;margin:auto">${pic(car(b.car))}</div><h1 class="lead" style="margin:20px auto 12px">Request sent</h1><p class="m" style="font-size:18px">${esc(car(b.car).name)}, ${rng(b)}. ${esc(db.brand.name)} will check your documents and downpayment, then confirm. The car is held for you until then.</p><div class="acts" style="max-width:420px;margin:28px auto 0">${ONLY?'':'<button class="btn" data-act="seereq">See it in the app</button>'}<button class="btn q" data-act="again">Book another</button></div>${ONLY?'<p class="m" style="margin-top:28px">Sample page. Nothing was sent.</p>':''}</div>`}
   const r=ui.req,foot=ONLY?'<p class="m" style="margin-top:44px">Sample page. Requests are not sent yet.</p>':'',q=r.start?span2(r.start,r.t,r.hrs):null;
-  if(r.step===2&&q)return`<p class="st3">Step 2 of 4</p><h1 class="lead" style="margin-top:4px">Choose your car</h1><div class="row" style="margin:12px 0 34px;flex-wrap:wrap;gap:4px 14px"><span style="font-size:18px">${rng(q)}<br>${hrsTxt(r.hrs)}, ${r.drv?'with driver':'self-drive'}</span><button class="btn t" style="padding:0" data-act="redate">Change</button></div><div id="offers">${offers()}</div>${foot}`;
+  if(r.step===2&&q)return`<p class="st3">Step 2 of 4</p><h1 class="lead" style="margin-top:4px">Choose your car</h1><div class="row" style="margin:12px 0 34px;flex-wrap:wrap;gap:4px 14px"><span style="font-size:18px">${rng(q)}<br>${hrsTxt(r.hrs)}, ${r.drv?'with driver':'self-drive'}</span><button class="btn t" style="padding:0" data-act="redate">Change</button></div>${db.cars.some(c=>c.photo?.startsWith('cars/'))?'<p class="m" style="margin:-18px 0 22px">Sample photos. The actual car may look different.</p>':''}<div id="offers">${offers()}</div>${credits()}${foot}`;
   const c=car(r.car);if(r.step>2&&q&&c)return(r.step===3?stepDetails:stepDocs)(r,c,q)+foot;
   const past=q&&S(q)<Date.now(),f=q&&!past?free(S(q),E(q)).length:0,o=q&&!past&&!f?nextOpen(r):'',D6=[12,24,36,48,60,72];
   return`<p class="st3">Step 1 of 4</p><h1 class="lead" style="margin-top:4px">When do you need a car?</h1>${calendar()}
@@ -302,7 +305,7 @@ setup(){
   return`<div class="pt"><h1>Setup</h1></div><div class="two" style="margin-top:0"><section class="card"><h2 style="margin-bottom:14px">This business</h2><label for="bname">Business name</label><input id="bname" value="${esc(db.brand.name)}" maxlength="50"><p class="m" style="margin-top:18px;font-weight:500">Color</p><div class="cols">${COLORS.map((c,i)=>`<button style="background:${c};color:${c}" data-color="${c}" aria-pressed="${db.brand.color===c}" aria-label="Color ${i+1}"></button>`).join('')}</div>
   <label class="sw" style="margin-top:16px" for="sown">Uses partner cars<input type="checkbox" id="sown" ${db.brand.owners?'checked':''}></label><p class="m">Turn this off for a client who owns every car.</p></section>
   <section class="card"><h2 style="margin-bottom:14px">Booking rules</h2><div class="f"><label>Downpayment, %<input id="s_down" inputmode="numeric" value="${esc(db.brand.down)}"></label><label>GCash number<input id="s_gcash" value="${esc(db.brand.gcash)}"></label><label>Late fee, per hour<input id="s_late" inputmode="numeric" value="${esc(db.brand.late)}"></label><label>Hours late for a full day<input id="s_lateMax" inputmode="numeric" value="${esc(db.brand.lateMax)}"></label><label class="w">Documents for self-drive<input id="s_self" value="${esc(db.brand.self)}"></label><label class="w">Documents with driver<input id="s_drv" value="${esc(db.brand.drv)}"></label><label class="w">Office for pickup<input id="s_office" value="${esc(db.brand.office)}"></label></div><p class="m" style="margin-top:12px">Separate documents with commas. A booking goes on the calendar only when these are complete.</p></section>
-  <section class="card"><h2 style="margin-bottom:8px">Start another business</h2><p class="m">Clears the cars, bookings and partners so you can set up a new client from zero. The sample data can always be brought back.</p><div class="acts"><button class="btn q" data-act="blank">Start blank</button><button class="btn q" data-act="reset">Bring back sample</button></div><p class="m" style="margin-top:20px">This demo saves only on this phone or computer. The real version would have a login and share data between devices.</p></section></div>`;
+  <section class="card"><h2 style="margin-bottom:8px">Start another business</h2><p class="m">Clears the cars, bookings and partners so you can set up a new client from zero. The sample data can always be brought back.</p><div class="acts"><button class="btn q" data-act="blank">Start blank</button><button class="btn q" data-act="reset">Bring back sample</button></div><p class="m" style="margin-top:20px">This demo saves only on this phone or computer. The real version would have a login and share data between devices.</p></section></div>${credits()}`;
 }};
 const defReq=()=>({step:1,start:'',t:'08:00',hrs:24,mon:today().slice(0,8)+'01',drv:false,name:'',phone:'',how:'office',addr:'',docs:{},rec:'',car:''});
 const free=(s,e)=>db.cars.filter(c=>!clash(c.id,s,e).length&&(ui.req.drv||!c.driverOnly));
