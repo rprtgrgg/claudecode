@@ -27,6 +27,7 @@ const CATS=['Gas','Car wash','Toll and parking','Maintenance','Tires','Repair','
 const TRIP=['Gas','Toll and parking']; // on a partner's car these come off before the split; other costs are charged to the owner
 const COLORS=['#141414','#0a5cff','#0e7c66','#b3261e','#6d3bd1','#a8480b'];
 const ONLY=!!window.BOOK_ONLY; // true on the separate page that renters open
+const LIVE=window.LIVE||null; // set on a page that is connected to a real sheet; without it this is the demo
 const RULES={down:50,late:300,lateMax:6,self:"Driver's license, Second valid ID",drv:'Valid ID',office:'',gcash:''};
 const KAMLON={...RULES,office:'San Vicente, Sto. Tomas, Batangas (near Highland Residences entrance)',gcash:'0900 555 0100',name:'Kamlon Car Rental Services',place:'Sto. Tomas, Batangas',logo:true,color:'#141414',acc:'#d9ae09',tint:'#806100',owners:true};
 function seed(){
@@ -142,8 +143,8 @@ function attention(){
   return a.sort((x,y)=>x[0]-y[0]);
 }
 
-try{db=JSON.parse(localStorage.getItem(KEY));touched=!!db}catch{}
-if(!db?.cars)db=seed();
+if(LIVE)db={brand:{...RULES,name:LIVE.name||'',place:LIVE.place||'',logo:!!LIVE.logo,color:'#141414',owners:false},owners:[],cars:[],bookings:[],expenses:[],notes:[],payouts:[]};
+else{try{db=JSON.parse(localStorage.getItem(KEY));touched=!!db}catch{}if(!db?.cars)db=seed()}
 ui={view:'home',per:'day',at:today(),note:'',filter:'All',from:-3,form:null,req:null};
 
 const WORDS=[[/\b(loan|amorti[sz]ation|monthly)\b/,'Loan payment'],[/\b(gas|fuel|diesel|gasoline)\b/,'Gas'],[/\bwash/,'Car wash'],[/\b(toll|parking|rfid)\b/,'Toll and parking'],[/\b(tires?|tyres?)\b/,'Tires'],[/\b(oil|service|maintenance|brakes?|battery|tune)\b/,'Maintenance'],[/\b(repair|paint|dent|bumper|dealer|aircon)/,'Repair'],[/\binsurance\b/,'Insurance'],[/\b(registration|lto)\b/,'Registration']];
@@ -244,7 +245,7 @@ home(){
   <section class="card" id="percar"><div class="hd"><h2>Profit per car</h2></div>
   ${st.map(x=>`<button class="li" data-car="${x.c.id}">${thumb(x.c)}<div><div class="row"><span>${esc(x.c.name)}</span><b class="sp ${x.profit<0?'neg':''}">${peso(x.profit)}</b></div>${x.rent?`<div class="bar" style="width:${Math.max(4,x.rent/mx*100)}%"><i style="width:${Math.max(0,Math.min(100,x.profit/x.rent*100))}%"></i></div>`:''}<small>${x.rent?`from ${peso(x.rent)} rental`:'No rental'}</small></div></button>`).join('')}</section></div>
   ${board()}
-  <p class="m" style="margin-top:44px">Demo. Names and figures are samples.</p>`;
+  ${LIVE?'':'<p class="m" style="margin-top:44px">Demo. Names and figures are samples.</p>'}`;
 },
 bookings(){
   const F=['All','On hold','Waiting','Out','Reserved','Late','Unpaid','Returned','Cancelled'],ok=b=>ui.filter==='All'?!b.cancelled:ui.filter==='Unpaid'?b.released&&bal(b)>0:status(b)===ui.filter;
@@ -276,8 +277,8 @@ partners(){
   ${db.payouts.length?`<section class="card" style="margin-top:16px"><h2>Paid out</h2>${db.payouts.map(p=>`<div class="li"><div><b>${esc(p.name)}</b><br><small>${nice(p.date)}</small></div><b>${peso(p.amt)}</b></div>`).join('')}</section>`:''}`;
 },
 book(){ // what a renter sees: only free cars and prices, never other renters
-  if(ui.sent){const b=bk(ui.sent);if(b)return`<div style="text-align:center;padding:40px 0"><div style="max-width:380px;margin:auto">${pic(car(b.car))}</div><h1 class="lead" style="margin:20px auto 12px">Request sent</h1><p class="m" style="font-size:18px">${esc(car(b.car).name)}, ${rng(b)}. ${esc(db.brand.name)} will check your documents and downpayment, then confirm. The car is held for you until then.</p><div class="acts" style="max-width:420px;margin:28px auto 0">${ONLY?'':'<button class="btn" data-act="seereq">See it in the app</button>'}<button class="btn q" data-act="again">Book another</button></div>${ONLY?'<p class="m" style="margin-top:28px">Sample page. Nothing was sent.</p>':''}</div>`}
-  const r=ui.req,foot=ONLY?'<p class="m" style="margin-top:44px">Sample page. Requests are not sent yet.</p>':'',q=r.start?span2(r.start,r.t,r.hrs):null;
+  if(ui.sent){const b=bk(ui.sent);if(b)return`<div style="text-align:center;padding:40px 0"><div style="max-width:380px;margin:auto">${pic(car(b.car))}</div><h1 class="lead" style="margin:20px auto 12px">Request sent</h1><p class="m" style="font-size:18px">${esc(car(b.car).name)}, ${rng(b)}. ${esc(db.brand.name)} will check your documents and downpayment, then confirm. The car is held for you until then.</p><div class="acts" style="max-width:420px;margin:28px auto 0">${ONLY?'':'<button class="btn" data-act="seereq">See it in the app</button>'}<button class="btn q" data-act="again">Book another</button></div>${LIVE?`<p style="margin-top:28px">Your booking number is <b>${esc(b.no)}</b>.</p>`:ONLY?'<p class="m" style="margin-top:28px">Sample page. Nothing was sent.</p>':''}</div>`}
+  const r=ui.req,foot=LIVE?LIVE.test?'<p class="m" style="margin-top:44px">Test page. Please use made-up details only.</p>':'':ONLY?'<p class="m" style="margin-top:44px">Sample page. Requests are not sent yet.</p>':'',q=r.start?span2(r.start,r.t,r.hrs):null;
   if(r.step===2&&q)return`<p class="st3">Step 2 of 4</p><h1 class="lead" style="margin-top:4px">Choose your car</h1><div class="row" style="margin:12px 0 34px;flex-wrap:wrap;gap:4px 14px"><span style="font-size:18px">${rng(q)}<br>${hrsTxt(r.hrs)}, ${r.drv?'with driver':'self-drive'}</span><button class="btn t" style="padding:0" data-act="redate">Change</button></div>${db.cars.some(c=>c.photo?.startsWith('cars/'))?'<p class="m" style="margin:-18px 0 22px">Sample photos. The actual car may look different.</p>':''}<div id="offers">${offers()}</div>${credits()}${foot}`;
   const c=car(r.car);if(r.step>2&&q&&c)return(r.step===3?stepDetails:stepDocs)(r,c,q)+foot;
   const past=q&&S(q)<Date.now(),f=q&&!past?free(S(q),E(q)).length:0,o=q&&!past&&!f?nextOpen(r):'',D6=[12,24,36,48,60,72];
@@ -305,7 +306,7 @@ setup(){
   return`<div class="pt"><h1>Setup</h1></div><div class="two" style="margin-top:0"><section class="card"><h2 style="margin-bottom:14px">This business</h2><label for="bname">Business name</label><input id="bname" value="${esc(db.brand.name)}" maxlength="50"><p class="m" style="margin-top:18px;font-weight:500">Color</p><div class="cols">${COLORS.map((c,i)=>`<button style="background:${c};color:${c}" data-color="${c}" aria-pressed="${db.brand.color===c}" aria-label="Color ${i+1}"></button>`).join('')}</div>
   <label class="sw" style="margin-top:16px" for="sown">Uses partner cars<input type="checkbox" id="sown" ${db.brand.owners?'checked':''}></label><p class="m">Turn this off for a client who owns every car.</p></section>
   <section class="card"><h2 style="margin-bottom:14px">Booking rules</h2><div class="f"><label>Downpayment, %<input id="s_down" inputmode="numeric" value="${esc(db.brand.down)}"></label><label>GCash number<input id="s_gcash" value="${esc(db.brand.gcash)}"></label><label>Late fee, per hour<input id="s_late" inputmode="numeric" value="${esc(db.brand.late)}"></label><label>Hours late for a full day<input id="s_lateMax" inputmode="numeric" value="${esc(db.brand.lateMax)}"></label><label class="w">Documents for self-drive<input id="s_self" value="${esc(db.brand.self)}"></label><label class="w">Documents with driver<input id="s_drv" value="${esc(db.brand.drv)}"></label><label class="w">Office for pickup<input id="s_office" value="${esc(db.brand.office)}"></label></div><p class="m" style="margin-top:12px">Separate documents with commas. A booking goes on the calendar only when these are complete.</p></section>
-  <section class="card"><h2 style="margin-bottom:8px">Start another business</h2><p class="m">Clears the cars, bookings and partners so you can set up a new client from zero. The sample data can always be brought back.</p><div class="acts"><button class="btn q" data-act="blank">Start blank</button><button class="btn q" data-act="reset">Bring back sample</button></div><p class="m" style="margin-top:20px">This demo saves only on this phone or computer. The real version would have a login and share data between devices.</p></section></div>${credits()}`;
+  ${LIVE?'<section class="card"><h2 style="margin-bottom:8px">Your data</h2><p class="m">Everything is saved in your own Google Sheet. IDs and receipts are in your Google Drive. Please make changes here in the app, not in the sheet.</p><div class="acts"><button class="btn q" data-act="signout">Sign out</button></div></section>':`<section class="card"><h2 style="margin-bottom:8px">Start another business</h2><p class="m">Clears the cars, bookings and partners so you can set up a new client from zero. The sample data can always be brought back.</p><div class="acts"><button class="btn q" data-act="blank">Start blank</button><button class="btn q" data-act="reset">Bring back sample</button></div><p class="m" style="margin-top:20px">This demo saves only on this phone or computer. The real version would have a login and share data between devices.</p></section>`}</div>${credits()}`;
 }};
 const defReq=()=>({step:1,start:'',t:'08:00',hrs:24,mon:today().slice(0,8)+'01',drv:false,name:'',phone:'',how:'office',addr:'',docs:{},rec:'',car:''});
 const free=(s,e)=>db.cars.filter(c=>!clash(c.id,s,e).length&&(ui.req.drv||!c.driverOnly));
@@ -335,30 +336,83 @@ function stepDetails(r,c,q){
 function stepDocs(r,c,q){
   const t=reqTotal(r,c),d=downOf(t),ds=reqDocs(r,c),all=ds.every(x=>r.docs[x])&&(!d||r.rec),up=(k,l,v,sub='')=>`<label class="up ${v?'ok':''}"><i class="tick" style="font-style:normal">✓</i><span>${esc(l)}<small>${v?esc(v):sub}</small></span><b>${v?'Replace':'Add photo'}</b><input type="file" accept="image/*,.pdf" data-up="${esc(k)}" aria-label="Add ${esc(l)}"></label>`;
   return reqHead(r,c,q,4,'Documents and downpayment')+`<h2>Your documents</h2>${ds.map(x=>up('d:'+x,x,r.docs[x])).join('')}
-  ${d?`<h2>Your downpayment</h2><div class="pay3"><small>${db.brand.down}% of ${peso(t)}</small><div class="n">${peso(d)}</div><p>Send by GCash to <b style="font-weight:600">${esc(db.brand.gcash||'the number you will receive')}</b></p><small>Sample number. Please don't send money.</small></div><div style="margin-top:12px">${up('rec','GCash receipt',r.rec,'A screenshot is fine')}</div>`:''}
+  ${d?`<h2>Your downpayment</h2><div class="pay3"><small>${db.brand.down}% of ${peso(t)}</small><div class="n">${peso(d)}</div><p>Send by GCash to <b style="font-weight:600">${esc(db.brand.gcash||'the number you will receive')}</b></p>${LIVE&&!LIVE.test?'':"<small>Sample number. Please don't send money.</small>"}</div><div style="margin-top:12px">${up('rec','GCash receipt',r.rec,'A screenshot is fine')}</div>`:''}
   <div class="sum" style="margin:22px 0 6px"><div><span>Rental, ${r.hrs} hours</span><span>${peso(t)}</span></div><div><span>Downpayment now</span><span>${peso(-d)}</span></div>${r.how==='delivery'?'<div><span>Delivery</span><span class="m">To be confirmed</span></div>':''}<div class="tt"><span>Balance${r.how==='delivery'?', plus delivery':' on pickup'}</span><span>${peso(t-d)}</span></div></div>
   <p class="m">A refundable ${peso(c.rate>3000?5000:3000)} security deposit is also collected when you get the car.</p><p class="m" style="margin-top:10px">Please return the car by ${wday(q.end)}, ${clock(q.et)}. Late returns are ${lateRule()}.</p>${d?`<p class="m" style="margin-top:10px">${esc(cxRule())}</p>`:''}
-  <button class="btn big3" style="margin-top:20px" data-act="sendreq" ${all?'':'disabled'}>Send request</button><p class="m" style="margin-top:14px">Once you send this, the car is held for you for this time. It is booked when ${esc(db.brand.name)} confirms.</p>
-  <div class="note a" style="margin-top:26px"><b>This is a sample page.</b> Please don't add real IDs. Photos are not saved or sent.<br><button class="btn t" style="padding:0;margin-top:4px" data-act="samples">Use sample files</button></div></div>`;
+  <button class="btn big3" style="margin-top:20px" data-act="sendreq" ${all?'':'disabled'}>Send request</button><p class="m" style="margin-top:14px">${LIVE?'No one else can book this car for the next 15 minutes while you finish. ':''}Once you send this, the car is held for you for this time. It is booked when ${esc(db.brand.name)} confirms.</p>
+  ${LIVE&&!LIVE.test?`<p class="m" style="margin-top:14px">Your documents go only to ${esc(db.brand.name)}, to check and keep a record of this rental.</p>`:`<div class="note a" style="margin-top:26px"><b>This is a ${LIVE?'test':'sample'} page.</b> Please don't add real IDs.${LIVE?'':' Photos are not saved or sent.'}<br><button class="btn t" style="padding:0;margin-top:4px" data-act="samples">Use sample files</button></div>`}</div>`;
 }
 const empty=(h,p,b)=>`<section class="card empty">${carSvg('sedan','#b9bdc5')}<h2>${h}</h2><p class="m" style="margin:6px 0 16px">${p}</p>${b}</section>`;
 const IC={home:'M4 11L12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z',bookings:'M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM4 11h16M8 3.500v4M16 3.500v4',cars:'M4 16v-3l2-5a2 2 0 0 1 2-1h8a2 2 0 0 1 2 1l2 5v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4.500 12.500h15M6 17v2M18 17v2',expenses:'M6 3.500h12v17l-3-2-3 2-3-2-3 2zM9 8.500h6M9 12.500h6',partners:'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-3.500 2.500-5.500 6-5.500s6 2 6 5.500M16 5a3 3 0 0 1 0 6M17.500 15c2.200.6 3.500 2.300 3.500 5'};
-function mark(){const b=db.brand,l=$('#logo');$('#bn').textContent=b.name||'Your business';$('#bs').textContent=b.place||'';l.className=b.logo?'im':'';l.textContent=b.logo?'':(b.name.trim()[0]||'C').toUpperCase()}
+function mark(){const b=db.brand,l=$('#logo');$('#bn').textContent=b.name||'Your business';$('#bs').textContent=sync||b.place||'';l.className=b.logo?'im':'';l.textContent=b.logo?'':(b.name.trim()[0]||'C').toUpperCase()}
 function draw(){
   const b=db.brand;const st=document.documentElement.style;st.setProperty('--brand',b.color);st.setProperty('--acc',b.acc||b.color);st.setProperty('--tint',b.tint||b.color);st.setProperty('--onacc',b.acc?'#141414':'#fff');mark();
   
   if(ONLY)ui.view='book';
-  if(ui.view==='partners'&&!b.owners||!VIEWS[ui.view]||ui.view==='ownerview'&&!own(ui.oid))ui.view='home';
+  if(ready)if(ui.view==='partners'&&!b.owners||!VIEWS[ui.view]||ui.view==='ownerview'&&!own(ui.oid))ui.view='home';
   if(!ui.req?.hrs)ui.req=defReq();
+  if(LIVE&&!ready){document.body.className='pub only';$('#main').innerHTML=ONLY?`<div style="text-align:center;padding:90px 0"><p class="m" style="font-size:18px">${esc(ui.load||'Checking which cars are free')}</p>${ui.load?'<button class="btn" style="margin-top:18px" data-act="reload">Try again</button>':''}</div>`:gate();$('#pw')?.focus();return}
   document.body.className=['book','ownerview'].includes(ui.view)?'pub'+(ONLY?' only':''):'';
   $('#nav').innerHTML=['home','bookings','cars','expenses','partners'].filter(v=>v!=='partners'||b.owners).map(v=>`<button data-go="${v}" ${ui.view===v?'aria-current="page"':''}><svg viewBox="0 0 24 24"><path d="${IC[v]}"/></svg>${v[0].toUpperCase()+v.slice(1)}</button>`).join('');
   $('#main').innerHTML=VIEWS[ui.view]();if($('#note'))preview();
 }
 const hashOf=()=>ui.view==='ownerview'?'partner-'+ui.oid:ui.view;
 function go(v,oid){ui.view=v;if(oid)ui.oid=oid;if(v==='book')ui.sent='';draw();scrollTo(0,0);try{if(location.hash.slice(1)!==hashOf())location.hash=hashOf()}catch{}}
-function route(){if(ONLY)return;const x=location.hash.slice(1);if(!x||x===hashOf())return;if(x.startsWith('partner-')&&own(x.slice(8))){ui.view='ownerview';ui.oid=x.slice(8)}else if(VIEWS[x]&&x!=='ownerview')ui.view=x;else return;close();draw();scrollTo(0,0)}
+function route(){if(ONLY||!ready)return;const x=location.hash.slice(1);if(!x||x===hashOf())return;if(x.startsWith('partner-')&&own(x.slice(8))){ui.view='ownerview';ui.oid=x.slice(8)}else if(VIEWS[x]&&x!=='ownerview')ui.view=x;else return;close();draw();scrollTo(0,0)}
 addEventListener('hashchange',route);
-const save=()=>{touched=true;try{localStorage.setItem(KEY,JSON.stringify(db))}catch{}};
+/* ---------- the connected version: everything is kept in the owner's Google Sheet ---------- */
+const TOK='rental-signin';
+let tok='',ready=!LIVE,snapd={},rev=0,inflight=false,wait=0,retry=0,sync='';
+if(LIVE&&!ONLY)try{tok=localStorage.getItem(TOK)||''}catch{}
+const setTok=t=>{tok=t;try{t?localStorage.setItem(TOK,t):localStorage.removeItem(TOK)}catch{}};
+const api=async(a,o={})=>{const c=new AbortController(),k=setTimeout(()=>c.abort(),6e4);try{const x=await fetch(LIVE.url,{method:'POST',body:JSON.stringify({a,token:tok||undefined,...o}),signal:c.signal});if(!x.ok)throw Error(x.status);return await x.json()}finally{clearTimeout(k)}};
+const COLS=['cars','owners','bookings','expenses','notes','payouts'];
+const flat=d=>{const m={};for(const c of COLS)for(const x of d[c])m[c+'|'+x.id]=JSON.stringify(x);m['brand|brand']=JSON.stringify(d.brand);return m};
+const diffs=()=>{const n=flat(db),ops=[];for(const k in n)if(n[k]!==snapd[k]){const i=k.indexOf('|');ops.push({c:k.slice(0,i),id:k.slice(i+1),v:JSON.parse(n[k])})}for(const k in snapd)if(!(k in n)){const i=k.indexOf('|');ops.push({c:k.slice(0,i),id:k.slice(i+1),del:1})}return{n,ops}};
+const show=t=>{sync=t;$('#bs').textContent=t||db.brand.place||''};
+const queue=()=>{if(!ready)return;show('Saving');clearTimeout(wait);wait=setTimeout(push,500)};
+const signedOut=()=>{setTok('');ready=false;close();draw()};
+async function push(){
+  if(inflight||!ready)return;const{n,ops}=diffs();if(!ops.length)return show('');inflight=true;let j;
+  try{j=await api('sync',{ops})}catch{}
+  inflight=false;
+  if(!j||j.error==='busy'||j.error==='server'){show('Not saved yet. Trying again');clearTimeout(wait);wait=setTimeout(push,Math.min(3e4,3e3*++retry));return}
+  retry=0;if(j.error==='login')return signedOut();
+  if(j.error){show('');await pull(true);close();return toast(j.error==='clash'?`Not saved. ${j.who} already has that car at that time`:'Not saved. Someone is paying for that car right now. Try again in 15 minutes')}
+  const behind=j.was!==rev||j.changed;snapd=n;rev=j.rev;if(diffs().ops.length)return push();show('');if(behind)pull(true)}
+async function pull(force){
+  if(!ready&&!tok||inflight||ready&&!force&&(dlg.open||diffs().ops.length||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)))return;
+  let j;try{j=await api('load',{rev:force?0:rev})}catch{if(!ready){ui.load='Could not connect. Check your internet, then try again.';draw()}return}
+  if(j.error==='login')return signedOut();if(j.error){if(!ready){ui.load='Could not load your bookings. Please try again.';draw()}return}
+  if(j.same||inflight||ready&&!force&&(dlg.open||diffs().ops.length))return;
+  const had=new Set(db.bookings.map(b=>b.id)),fresh=ready?j.db.bookings.filter(b=>b.pending&&!b.cancelled&&!had.has(b.id)):[];
+  db=j.db;db.brand={...RULES,...db.brand};snapd=flat(db);rev=j.rev;const first=!ready;ready=true;undo=null;if(first)route();draw();show(sync&&'');
+  if(fresh.length&&!first)toast(`New booking request from ${fresh.at(-1).renter}`)}
+function gate(){return tok?`<div style="text-align:center;padding:90px 0"><p class="m" style="font-size:18px">${esc(ui.load||'Loading your bookings')}</p>${ui.load?'<button class="btn" style="margin-top:18px" data-act="reload">Try again</button>':''}</div>`:`<form id="signin" class="form3" style="padding-top:40px"><h1 class="lead" style="font-size:42px">Sign in</h1><p class="m" style="margin:10px 0 22px">Use the password you set in your Google Sheet.</p><label>Password<input id="pw" type="password" autocomplete="current-password" required></label><p class="neg" id="pw_err" role="alert" style="margin-top:10px"></p><button class="btn big3" style="margin-top:14px">Sign in</button></form>`}
+document.addEventListener('submit',async e=>{if(e.target.id!=='signin')return;e.preventDefault();const b=e.target.querySelector('button'),er=$('#pw_err');b.disabled=true;b.textContent='Signing in';er.textContent='';let j;try{j=await api('login',{password:$('#pw').value})}catch{}
+  if(j?.ok){setTok(j.token);ui.load='';draw();return pull(true)}
+  b.disabled=false;b.textContent='Sign in';er.textContent={wrong:'That password is not right.',wait:'Too many tries. Please wait 15 minutes.',nopass:'No password yet. In the Google Sheet, choose Rental app, then Set password.'}[j?.error]||'Could not connect. Please try again.'});
+// the renter's page: only which cars exist and when they are busy
+async function avail(){let j;try{j=await api('avail',{hid:ui.req?.hid})}catch{}if(!j?.ok)return false;db.brand={...db.brand,...j.brand};db.cars=j.cars;db.bookings=j.busy.map((b,i)=>({id:'x'+i,...b,addons:[],pays:[]}));ready=true;return true}
+async function openBooking(){ui.load='';if(await avail())draw();else{ui.load='Booking is not available right now. Please try again.';draw()}}
+const fileData=f=>new Promise((ok,no)=>{const raw=()=>{if(f.size>4e6||!/^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/.test(f.type))return no();const x=new FileReader();x.onload=()=>ok(x.result);x.onerror=no;x.readAsDataURL(f)};if(f.type==='application/pdf')return raw();
+  const im=new Image();im.onerror=raw;im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(im.src);ok(c.toDataURL('image/jpeg',.82))};im.src=URL.createObjectURL(f)});
+const sampleFile=t=>{const c=document.createElement('canvas');c.width=640;c.height=400;const g=c.getContext('2d');g.fillStyle='#f5f5f7';g.fillRect(0,0,640,400);g.fillStyle='#1d1d1f';g.font='600 34px sans-serif';g.textAlign='center';g.fillText('SAMPLE',320,180);g.font='26px sans-serif';g.fillText(t,320,230);return c.toDataURL('image/jpeg',.8)};
+const working=(b,t)=>{if(b){b.disabled=true;b.textContent=t}};
+async function holdCar(){const r=ui.req,b=$('[data-act=todocs]');working(b,'Checking the car');let j;try{j=await api('hold',{car:r.car,start:r.start,t:r.t,hrs:r.hrs,hid:r.hid})}catch{}
+  if(j?.ok){r.hid=j.id;r.step=4;draw();return scrollTo(0,0)}
+  if(j?.error==='taken')return taken('That car was just taken. Please choose another');
+  if(j?.error==='time'){r.step=1;draw();return toast('That start time has passed. Please choose a later one')}
+  b.disabled=false;b.textContent='Continue';$('#r_err').textContent='Could not check the car. Please try again.'}
+async function taken(m){await avail();ui.req.step=2;draw();scrollTo(0,0);toast(m)}
+async function sendLive(){const r=ui.req,c=car(r.car),q=span2(r.start,r.t,r.hrs),b=$('[data-act=sendreq]'),docs={};reqDocs(r,c).forEach(x=>docs[x]=r.files?.['d:'+x]);working(b,'Sending');let j;
+  try{j=await api('request',{car:r.car,start:r.start,t:r.t,hrs:r.hrs,drv:r.drv,how:r.how,addr:r.addr,renter:r.name,phone:r.phone,docs,receipt:r.files?.rec,hid:r.hid})}catch{}
+  if(j?.ok){db.bookings.push({id:j.id,no:j.no,car:r.car,...q,addons:[],pays:[]});ui.sent=j.id;ui.req=defReq();draw();return scrollTo(0,0)}
+  if(j?.error==='taken')return taken('That car was just taken. If you already paid, please message us');
+  b.disabled=false;b.textContent='Send request';toast({files:'One of the files could not be read. Please add it again',details:'Please check your name, mobile and address',time:'That start time has passed. Please choose a later one'}[j?.error]||'Not sent. Check your internet, then try again')}
+if(LIVE){addEventListener('beforeunload',e=>{if(!ONLY&&ready&&diffs().ops.length)e.preventDefault()});
+  if(!ONLY){setInterval(()=>{if(!document.hidden)pull()},6e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()})}}
+const save=()=>{if(LIVE)return queue();touched=true;try{localStorage.setItem(KEY,JSON.stringify(db))}catch{}};
 let tt,undo;
 function toast(msg,prev){const t=$('#toast');undo=prev;t.innerHTML=`<span>${esc(msg)}</span>${prev?'<button data-act="undo">Undo</button>':'<span style="width:12px"></span>'}`;try{t.hidePopover()}catch{}t.showPopover();clearTimeout(tt);tt=setTimeout(()=>{try{t.hidePopover()}catch{}},6000)}
 function change(msg,fn,keep){const prev=JSON.stringify(db);fn();save();draw();if(!keep)close();toast(msg,prev)}
@@ -412,7 +466,7 @@ function bookSheet(id){
   sheet(b.no,`<div class="row">${`<div style="width:120px;flex:none">${pic(c)}</div>`}<div><h3 style="font-size:19px">${esc(b.renter)}</h3><small>${esc(b.phone)}</small><br>${pill(b)}</div></div>
   <div class="sum" style="margin:18px 0"><div><span>Start</span><span>${wday(b.start)}, ${clock(b.t)}</span></div><div><span>Return by</span><span class="${s==='Late'?'neg':''}">${wday(b.end)}, ${clock(b.et)}</span></div>${b.back?`<div><span>Came back</span><span>${wday(b.back.d)}, ${clock(b.back.t)}</span></div>`:''}<div style="margin-top:10px"><span>${esc(c.name)}, ${hrsTxt(b.hrs)}${b.driver?', with driver':''}</span><span>${peso(rentOf(b))}</span></div>${b.addons.map(a=>`<div><span>${esc(a.label)}</span><span>${peso(a.amt)}</span></div>`).join('')}${b.pays.map(p=>`<div><span>Paid ${nice(p.date)}, ${esc(p.how)}</span><span>${peso(-p.amt)}</span></div>`).join('')}${b.cx?`${b.cx.kept?`<div class="tt"><span>Downpayment kept</span><span>${peso(b.cx.kept)}</span></div>`:''}<div class="${b.cx.kept?'':'tt'}"><span>${b.cx.sent?'Refunded '+nice(b.cx.sent):'To refund'}</span><b>${peso(b.cx.refund)}</b></div>`:`<div class="tt"><span>${l<0?'To refund':'Balance'}</span><span class="${l>0&&b.released?'neg':''}">${peso(Math.abs(l))}</span></div>`}</div>${b.cx?`<div class="note"><b>Cancelled by ${b.cx.by==='us'?esc(db.brand.name):'the renter'}</b>, ${nice(b.cx.date)}${b.cx.why?`<br>${esc(b.cx.why)}`:''}<br><small>${b.cx.kept?'The kept downpayment counts in your profit.':'Not counted in your sales or profit.'}</small></div><div class="acts" style="margin-bottom:16px">${b.cx.refund&&!b.cx.sent?`<button class="btn" data-refd="${id}">Mark refund as sent</button>`:''}<button class="btn q" data-cxmsg="${id}">Copy message</button></div>`:''}
   <div class="row" style="align-items:start;margin-bottom:8px"><span style="flex:none">${b.how==='delivery'?'Deliver to':'Pickup'}</span><b class="sp r" style="font-weight:500">${b.how==='delivery'?esc(b.addr):'At the office'}</b></div><div class="row"><span>Security deposit</span><b class="sp">${b.dep.amt?peso(b.dep.amt)+(b.dep.state==='held'?', held':b.dep.state==='settled'?(b.dep.less?`, ${peso(b.dep.less)} deducted`:', returned'):', due at handover'):'None'}</b></div>
-  ${ask?`${holds(b)?'<div class="note a"><b>This car is on hold.</b> The downpayment was sent, so no one else can book it for this time.</div>':''}<h3 style="margin-top:22px">${need(b).length?'Still needed to confirm':'Check before you confirm'}</h3><div style="margin-top:6px">${(b.docs||[]).map((d,i)=>`<button class="up ${d.ok?'ok':''}" data-doc="${id}|${i}"><i class="tick" style="font-style:normal">✓</i><span>${esc(d.n)}</span><b>${d.ok?'Received':'Mark received'}</b></button>`).join('')}${b.down?`<button class="up ${need(b).includes('downpayment')?'':'ok'}" data-dp="${id}" ${need(b).includes('downpayment')?'':'disabled'}><i class="tick" style="font-style:normal">✓</i><span>Downpayment, ${peso(b.down)}<small>${b.claim?b.claim.own?'':'GCash receipt attached':paid(b)>=b.down?'Paid':paid(b)?peso(paid(b))+' paid so far':''}</small></span><b>${need(b).includes('downpayment')?'Mark received':'Received'}</b></button>`:''}</div>
+  ${ask?`${holds(b)?'<div class="note a"><b>This car is on hold.</b> The downpayment was sent, so no one else can book it for this time.</div>':''}${/^https:\/\/drive\.google\.com\//.test(b.files||'')?`<a class="btn q" style="margin-top:16px;width:100%;text-decoration:none" href="${esc(b.files)}" target="_blank" rel="noopener">Open IDs and receipt</a>`:''}<h3 style="margin-top:22px">${need(b).length?'Still needed to confirm':'Check before you confirm'}</h3><div style="margin-top:6px">${(b.docs||[]).map((d,i)=>`<button class="up ${d.ok?'ok':''}" data-doc="${id}|${i}"><i class="tick" style="font-style:normal">✓</i><span>${esc(d.n)}</span><b>${d.ok?'Received':'Mark received'}</b></button>`).join('')}${b.down?`<button class="up ${need(b).includes('downpayment')?'':'ok'}" data-dp="${id}" ${need(b).includes('downpayment')?'':'disabled'}><i class="tick" style="font-style:normal">✓</i><span>Downpayment, ${peso(b.down)}<small>${b.claim?b.claim.own?'':'GCash receipt attached':paid(b)>=b.down?'Paid':paid(b)?peso(paid(b))+' paid so far':''}</small></span><b>${need(b).includes('downpayment')?'Mark received':'Received'}</b></button>`:''}</div>
   ${b.how==='delivery'&&!deliv(b)?`<div class="f" style="margin-top:16px"><label class="w">Delivery fee to ${esc(b.addr)}<input id="q_fee" inputmode="numeric" placeholder="0"></label></div>`:''}
   <div class="acts"><button class="btn" data-accept="${id}" ${need(b).length?'disabled':''}>Confirm booking</button>${need(b).length?`<button class="btn q" data-nudge="${id}">Copy follow-up</button>`:''}<button class="btn r" data-decline="${id}">Decline</button></div>${clash(b.car,S(b),E(b),id).length?`<p class="neg" style="margin-top:12px">${esc(clash(b.car,S(b),E(b),id)[0].renter)} already has this car at that time.</p>`:''}`:''}
   ${live&&!b.released?`<div class="note"><b>Release the car</b><div class="f" style="margin-top:8px"><label class="w">Countdown starts at<select id="rl_t" data-id="${id}">${timeOpts(b.t)}</select></label></div><p class="m">Return by <b id="rl_b" style="color:var(--ink)">${relTxt(b,b.t)}</b></p></div><div class="acts"><button class="btn" data-rel="${id}">Release car</button><button class="btn r" data-cancel="${id}">Cancel booking</button></div>`:''}
@@ -460,19 +514,21 @@ function textSheet(t,s,btn='Copy for Messenger or Viber'){sheet(t,`<textarea id=
 /* ---------- actions ---------- */
 const keepReq=()=>{for(const k of['name','phone','addr'])if($('#r_'+k))ui.req[k]=val('r_'+k)};
 const ACT={
+ reload(){ui.load='';draw();ONLY?openBooking():pull(true)},
+ signout(){api('logout').catch(()=>{});signedOut()},
  recar(){keepReq();ui.req.step=2;draw();scrollTo(0,0)},
  redetail(){ui.req.step=3;draw();scrollTo(0,0)},
- samples(){const r=ui.req;reqDocs(r,car(r.car)).forEach(x=>r.docs[x]='Sample file');r.rec='Sample receipt';const y=scrollY;draw();scrollTo(0,y)},
- todocs(){keepReq();const r=ui.req,e=r.how==='delivery'&&!r.addr?'Enter the delivery address.':!r.name||r.phone.replace(/\D/g,'').length<7?'Enter your name and mobile number.':'';if(e){$('#r_err').textContent=e;return}r.step=4;draw();scrollTo(0,0)},
- tocars(){ui.req.step=2;draw();scrollTo(0,0)},
+ samples(){const r=ui.req;r.files={};reqDocs(r,car(r.car)).forEach(x=>{r.docs[x]='Sample file';r.files['d:'+x]=LIVE?sampleFile(x):''});r.rec='Sample receipt';r.files.rec=LIVE?sampleFile('GCash receipt'):'';const y=scrollY;draw();scrollTo(0,y)},
+ todocs(){keepReq();const r=ui.req,e=r.how==='delivery'&&!r.addr?'Enter the delivery address.':!r.name||r.phone.replace(/\D/g,'').length<7?'Enter your name and mobile number.':'';if(e){$('#r_err').textContent=e;return}if(LIVE)return holdCar();r.step=4;draw();scrollTo(0,0)},
+ async tocars(){if(LIVE){working($('[data-act=tocars]'),'Checking which cars are free');await avail()}ui.req.step=2;draw();scrollTo(0,0)},
  redate(){ui.req.step=1;draw();scrollTo(0,0)},
  note:saveNote,
  allact(){ui.allact=!ui.allact;draw()},
  sheet(){const{a,to}=span();textSheet('For your spreadsheet',sheetText(a,to),'Copy, then paste into your spreadsheet')},
  back(){go(ui.view==='ownerview'?'partners':'bookings')},
  seereq(){ui.filter='On hold';ui.q='';go('bookings')},
- again(){ui.sent='';ui.req=defReq();draw();scrollTo(0,0)},
- sendreq(){const r=ui.req,c=car(r.car),q=span2(r.start,r.t,r.hrs),t=reqTotal(r,c),d=downOf(t),drv=r.drv||c.driverOnly;if(S(q)<Date.now()){r.step=1;draw();return toast('That start time has passed. Please choose a later one')}if(!free(S(q),E(q)).includes(c)){r.step=2;draw();return toast('That car was just reserved. Please choose another')}
+ again(){ui.sent='';ui.req=defReq();if(LIVE)avail().then(()=>draw());draw();scrollTo(0,0)},
+ sendreq(){if(LIVE)return sendLive();const r=ui.req,c=car(r.car),q=span2(r.start,r.t,r.hrs),t=reqTotal(r,c),d=downOf(t),drv=r.drv||c.driverOnly;if(S(q)<Date.now()){r.step=1;draw();return toast('That start time has passed. Please choose a later one')}if(!free(S(q),E(q)).includes(c)){r.step=2;draw();return toast('That car was just reserved. Please choose another')}
   const no=Math.max(100,...db.bookings.map(b=>+b.no.slice(3)))+1,b={id:'b'+uid(),no:'CR-'+no,car:c.id,renter:r.name,phone:r.phone,how:r.how,addr:r.how==='delivery'?r.addr:'',docs:reqDocs(r,c).map(n=>({n,ok:1})),down:d,claim:d?{amt:d,how:'GCash'}:null,...q,rate:priceOf(c,r.drv),half:halfOf(c,r.drv),driver:drv?1200:0,gas:0,addons:[],pays:[],dep:{amt:c.rate>3000?5000:3000,state:'none',less:0},released:false,returned:false,cancelled:false,paidOut:false,pending:true};
   db.bookings.push(b);save();ui.sent=b.id;ui.req=defReq();close();draw();scrollTo(0,0)},
  all(){ui.all=!ui.all;draw()},
@@ -488,6 +544,7 @@ const ACT={
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
   if(d.act)ACT[d.act]();
+  else if(d.go==='book'&&LIVE)open(LIVE.book,'_blank','noopener');
   else if(d.go)go(d.go);
   else if(d.oview)go('ownerview',d.oview);
   else if(d.req){ui.req.car=d.req;ui.req.docs={};ui.req.step=3;draw();scrollTo(0,0)}
@@ -532,7 +589,7 @@ document.addEventListener('click',e=>{
   else if(d.delexp)change('Expense deleted',()=>{db.expenses=db.expenses.filter(x=>x.id!==d.delexp)});
   else if(d.expfor)expForm(d.expfor);
   else if(d.stmt)statement(d.stmt);
-  else if(d.payout){const o=own(d.payout),q=ownerDue(o);change(`${peso(q.due)} marked as paid`,()=>{q.ready.forEach(x=>x.paidOut=true);q.ex.forEach(x=>x.paidOut=true);db.payouts.unshift({owner:o.id,name:o.name,amt:q.due,date:today()})})}
+  else if(d.payout){const o=own(d.payout),q=ownerDue(o);change(`${peso(q.due)} marked as paid`,()=>{q.ready.forEach(x=>x.paidOut=true);q.ex.forEach(x=>x.paidOut=true);db.payouts.unshift({id:uid(),owner:o.id,name:o.name,amt:q.due,date:today()})})}
   else if(d.color){const b=db.brand;b.color=d.color;delete b.acc;delete b.tint;if(b.logo&&d.color===KAMLON.color){b.acc=KAMLON.acc;b.tint=KAMLON.tint}save();draw()}
 });
 function onCar(){const c=car(val('f_car')),d=$('#f_drv');if(c.driverOnly)d.checked=true;else if(d.disabled)d.checked=false;d.disabled=!!c.driverOnly;$('#f_rate').value=priceOf(c,d.checked);$('#f_half').value=halfOf(c,d.checked);$('#f_dep').value=c.rate>3000?5000:3000}
@@ -548,8 +605,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='note'
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
   if(d.photo){const f=t.files[0];if(!f)return;const im=new Image();im.onerror=()=>toast('That file could not be opened as a photo');im.onload=()=>{ // every photo is cut to the same 16:10 frame and size
       const W=800,H=500,k=Math.max(W/im.width,H/im.height),c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,W,H);g.drawImage(im,(W-im.width*k)/2,(H-im.height*k)/2,im.width*k,im.height*k);URL.revokeObjectURL(im.src);
-      change('Photo added',()=>{car(d.photo).photo=c.toDataURL('image/jpeg',.82)},1);carSheet(d.photo)};im.src=URL.createObjectURL(f);return}
-  if(d.up){const n=t.files[0]?.name;if(n){if(d.up==='rec')ui.req.rec=n;else ui.req.docs[d.up.slice(2)]=n;const y=scrollY;draw();scrollTo(0,y)}return}
+      change('Photo added',()=>{let u=c.toDataURL('image/jpeg',.82);if(LIVE)for(let k=.8;u.length>48e3&&k>.2;k-=.08){const m=document.createElement('canvas');m.width=640;m.height=400;m.getContext('2d').drawImage(c,0,0,640,400);u=m.toDataURL('image/jpeg',k)}car(d.photo).photo=u},1);carSheet(d.photo)};im.src=URL.createObjectURL(f);return}
+  if(d.up){const f=t.files[0],n=f?.name;if(n&&LIVE){fileData(f).then(u=>{const r=ui.req;(r.files??={})[d.up]=u;if(d.up==='rec')r.rec=n;else r.docs[d.up.slice(2)]=n;const y=scrollY;draw();scrollTo(0,y)},()=>toast('Please use a photo, or a PDF under 4 MB'));return}if(n){if(d.up==='rec')ui.req.rec=n;else ui.req.docs[d.up.slice(2)]=n;const y=scrollY;draw();scrollTo(0,y)}return}
   if(t.id==='sown'){db.brand.owners=t.checked;save();draw();$('#sown').focus()}
   if(d.paper){const[c,k]=d.paper.split('|');change(k+' date saved',()=>{car(c).papers[k]=t.value},1)}
   if(d.rate&&num(t.id))change('Rate saved',()=>{car(d.rate).rate=num(t.id)},1),carSheet(d.rate);
@@ -566,4 +623,5 @@ const snap=()=>{const f={};if(ui.form==='book')for(const i of dlg.querySelectorA
 setInterval(()=>{if(!dlg.open&&['home','bookings','cars'].includes(ui.view)&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))draw()},6e4); // late hours keep counting
 const start=s=>{if(s?.ui)ui={...ui,...s.ui};else route();const f=s?.f;ui.form=null;draw();if(f?.f_car&&car(f.f_car))bookForm(f.f_car,f.f_start,f)};
 const hot=window.claude?.hot;hot?.snapshot?.(snap);if(hot?.ready)hot.ready(start);else start(hot?.data);
+if(LIVE)ONLY?openBooking():tok&&pull(true);
 }
