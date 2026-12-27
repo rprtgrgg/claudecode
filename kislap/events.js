@@ -72,7 +72,7 @@ async function details(e) {
 ${box('host', 'Host', 'Opens the album, changes the settings, removes photos and saves everything. Send it only to the host.', 'Private', `<a class="btn sm" style="display:inline-grid;place-items:center;text-decoration:none" href="${esc(L.host)}" target="_blank" rel="noopener">Open as host</a>`)}
 ${box('guest', 'Guests', 'The same link as the QR code. Use it for group chats and invitations.', 'For everyone')}
 ${box('screen', 'Big screen', 'Open it on the laptop connected to the projector or LED wall. It shows the QR code, then plays the photos with music when the host opens the album. Click the screen once when you set it up, so the browser allows sound.', 'For the venue')}
-${e.msg_secs ? box('gift', 'Celebrant', `Every video message${e.msg_for ? ` for ${esc(e.msg_for)}` : ''}, one after the other. Send it after the party.`, 'Private') : ''}
+${e.msg_secs ? box('gift', 'Celebrant', `The recap${e.msg_for ? ` for ${esc(e.msg_for)}` : ''}: party photos and video messages mixed together. Send it after the party.`, 'Private') : ''}
 </div></div><div class="end"><p class="soft">Everything in this event is deleted on ${gone(e)}. The host can change that date.</p><button class="btn bad sm" id="dl">Delete this event now</button></div>`;
   $('bk').onclick = () => load(); top0();
   M.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { const u = L[b.dataset.copy]; try { await navigator.clipboard.writeText(u); toast('Link copied'); } catch (x) { prompt('Copy this link', u); } });
