@@ -73,11 +73,12 @@ const docsFor=drv=>(drv?db.brand.drv:db.brand.self).split(',').map(x=>x.trim()).
 const deliv=b=>b.addons.filter(a=>a.k==='delivery').reduce((s,a)=>s+a.amt,0), base=b=>total(b)-deliv(b); // the delivery fee is not shared with the car's owner
 const downOf=t=>Math.round(t*db.brand.down/100);
 const need=b=>[(b.docs||[]).some(d=>!d.ok)&&'documents',!b.claim&&paid(b)<(b.down||0)&&'downpayment'].filter(Boolean);
-const status=b=>b.cancelled?'Cancelled':b.pending?(need(b).length?'Waiting':'Requested'):b.returned?'Returned':b.released?(b.end<today()?'Late':'Out'):'Reserved';
+const holds=b=>!!b.pending&&!b.cancelled&&(b.down?!need(b).includes('downpayment'):!need(b).length);
+const status=b=>b.cancelled?'Cancelled':b.pending?(holds(b)?'On hold':'Waiting'):b.returned?'Returned':b.released?(b.end<today()?'Late':'Out'):'Reserved';
 const last=b=>b.end>b.start?b.end:add(b.start,1);
 // a car still out past its due date blocks every day until it is actually back
 const busyTo=b=>status(b)==='Late'?add(today(),1):last(b);
-const clash=(carId,s,e,skip)=>{const e2=e>s?e:add(s,1);return db.bookings.filter(b=>b.car===carId&&b.id!==skip&&!b.cancelled&&!b.pending&&b.start<e2&&s<busyTo(b))};
+const clash=(carId,s,e,skip)=>{const e2=e>s?e:add(s,1);return db.bookings.filter(b=>b.car===carId&&b.id!==skip&&!b.cancelled&&(!b.pending||holds(b))&&b.start<e2&&s<busyTo(b))};
 function span(per=ui.per,at=ui.at){
   const T=today();if(at>T)at=T;let a=at,b=at;
   if(per==='week'){a=add(at,-(dt(at).getDay()+6)%7);b=add(a,6)}
@@ -193,8 +194,8 @@ function board(list=db.cars,priv){
   const T=today(),s=add(T,priv?0:ui.from),D=[...Array(14)].map((_,i)=>add(s,i));
   return`<section class="card"><div class="hd"><h2>${priv?'Next 14 days':'Schedule'}</h2>${priv?'':`<span class="sp"></span><button class="ic" data-shift="-7" aria-label="Earlier">‹</button><button class="btn t td" data-shift="0">Today</button><button class="ic" data-shift="7" aria-label="Later">›</button>`}</div>
   <div class="bd"><span></span><div class="days">${D.map(d=>`<span class="${d===T?'now':''}">${dt(d).toLocaleDateString('en-US',{weekday:'narrow'})}<br>${dt(d).getDate()}</span>`).join('')}</div>
-  ${list.map(c=>`<div class="nm">${esc(c.name)}</div><div class="lane">${priv?'':D.map(d=>`<button data-new="${c.id}|${d}" aria-label="Book ${esc(c.name)} on ${nice(d)}" ${d<T?'disabled':''}></button>`).join('')}${db.bookings.filter(b=>b.car===c.id&&!b.cancelled&&!b.pending&&b.start<=D[13]&&busyTo(b)>s).map(b=>{const a=Math.max(0,diff(s,b.start)),z=Math.min(14,diff(s,busyTo(b))),st=status(b);if(priv)return`<span class="bk ${st==='Reserved'?'rs':st==='Returned'?'dn':''}" style="left:calc(${a/14*100}% + 2px);width:calc(${(z-a)/14*100}% - 4px)">${st==='Late'?'Out':st}</span>`;return`<button class="bk ${{Reserved:'rs',Returned:'dn',Late:'lt'}[st]||''}" style="left:calc(${a/14*100}% + 2px);width:calc(${(z-a)/14*100}% - 4px)" data-bk="${b.id}" aria-label="${esc(b.renter)}, ${st}">${esc(b.renter.split(' ')[0])}</button>`}).join('')}</div>`).join('')}</div>
-  ${priv?'':'<p class="m" style="margin-top:12px">Tap a free day to book it.</p>'}</section>`;
+  ${list.map(c=>`<div class="nm">${esc(c.name)}</div><div class="lane">${priv?'':D.map(d=>`<button data-new="${c.id}|${d}" aria-label="Book ${esc(c.name)} on ${nice(d)}" ${d<T?'disabled':''}></button>`).join('')}${db.bookings.filter(b=>b.car===c.id&&!b.cancelled&&(!b.pending||!priv&&holds(b))&&b.start<=D[13]&&busyTo(b)>s).map(b=>{const a=Math.max(0,diff(s,b.start)),z=Math.min(14,diff(s,busyTo(b))),st=status(b);if(priv)return`<span class="bk ${st==='Reserved'?'rs':st==='Returned'?'dn':''}" style="left:calc(${a/14*100}% + 2px);width:calc(${(z-a)/14*100}% - 4px)">${st==='Late'?'Out':st}</span>`;return`<button class="bk ${{Reserved:'rs',Returned:'dn',Late:'lt','On hold':'ho'}[st]||''}" style="left:calc(${a/14*100}% + 2px);width:calc(${(z-a)/14*100}% - 4px)" data-bk="${b.id}" aria-label="${esc(b.renter)}, ${st}">${esc(b.renter.split(' ')[0])}</button>`}).join('')}</div>`).join('')}</div>
+  ${priv?'':'<p class="m" style="margin-top:12px">Tap a free day to book it. Striped means on hold.</p>'}</section>`;
 }
 const VIEWS={
 home(){
@@ -215,7 +216,7 @@ home(){
   <p class="m" style="margin-top:44px">Demo. Names and figures are samples.</p>`;
 },
 bookings(){
-  const F=['All','Requested','Waiting','Out','Reserved','Late','Unpaid','Returned','Cancelled'],ok=b=>ui.filter==='All'?!b.cancelled:ui.filter==='Unpaid'?b.released&&bal(b)>0:status(b)===ui.filter;
+  const F=['All','On hold','Waiting','Out','Reserved','Late','Unpaid','Returned','Cancelled'],ok=b=>ui.filter==='All'?!b.cancelled:ui.filter==='Unpaid'?b.released&&bal(b)>0:status(b)===ui.filter;
   const q=(ui.q||'').toLowerCase(),ls=db.bookings.filter(ok).filter(b=>!q||(b.renter+b.no+b.phone+car(b.car).name).toLowerCase().includes(q)).sort((a,b)=>b.start.localeCompare(a.start));
   return`<div class="pt"><h1>Bookings</h1><button class="btn t sp" data-go="book">Renter page</button><button class="btn" data-act="new">New</button></div>
   <input id="q" type="search" placeholder="Search renter, car or number" aria-label="Search bookings" value="${esc(ui.q||'')}" >
@@ -244,7 +245,7 @@ owners(){
   ${db.payouts.length?`<section class="card" style="margin-top:16px"><h2>Paid out</h2>${db.payouts.map(p=>`<div class="li"><div><b>${esc(p.name)}</b><br><small>${nice(p.date)}</small></div><b>${peso(p.amt)}</b></div>`).join('')}</section>`:''}`;
 },
 book(){ // what a renter sees: only free cars and prices, never other renters
-  if(ui.sent){const b=bk(ui.sent);if(b)return`<div style="text-align:center;padding:40px 0"><div style="max-width:380px;margin:auto">${carSvg(car(b.car).type,car(b.car).color)}</div><h1 class="lead" style="margin:20px auto 12px">Request sent</h1><p class="m" style="font-size:18px">${esc(car(b.car).name)}, ${nice(b.start)} to ${nice(b.end)}. ${esc(db.brand.name)} will check your documents and downpayment, then confirm. Your dates are not booked until then.</p><div class="acts" style="max-width:420px;margin:28px auto 0">${ONLY?'':'<button class="btn" data-act="seereq">See it in the app</button>'}<button class="btn q" data-act="again">Book another</button></div>${ONLY?'<p class="m" style="margin-top:28px">Sample page. Nothing was sent.</p>':''}</div>`}
+  if(ui.sent){const b=bk(ui.sent);if(b)return`<div style="text-align:center;padding:40px 0"><div style="max-width:380px;margin:auto">${carSvg(car(b.car).type,car(b.car).color)}</div><h1 class="lead" style="margin:20px auto 12px">Request sent</h1><p class="m" style="font-size:18px">${esc(car(b.car).name)}, ${nice(b.start)} to ${nice(b.end)}. ${esc(db.brand.name)} will check your documents and downpayment, then confirm. The car is held for you until then.</p><div class="acts" style="max-width:420px;margin:28px auto 0">${ONLY?'':'<button class="btn" data-act="seereq">See it in the app</button>'}<button class="btn q" data-act="again">Book another</button></div>${ONLY?'<p class="m" style="margin-top:28px">Sample page. Nothing was sent.</p>':''}</div>`}
   const r=ui.req,foot=ONLY?'<p class="m" style="margin-top:44px">Sample page. Requests are not sent yet.</p>':'',n=r.end?diff(r.start,r.end):0;
   if(r.step===2&&n>0)return`<p class="st3">Step 2 of 4</p><h1 class="lead" style="margin-top:4px">Choose your car</h1><div class="row" style="margin:12px 0 34px;flex-wrap:wrap;gap:4px 14px"><span style="font-size:18px">${nice(r.start)} to ${nice(r.end)}, ${pl(n,'day')}, ${r.drv?'with driver':'self-drive'}</span><button class="btn t" style="padding:0" data-act="redate">Change</button></div><div id="offers">${offers()}</div>${foot}`;
   const c=car(r.car);if(r.step>2&&n>0&&c)return(r.step===3?stepDetails:stepDocs)(r,c,n)+foot;
@@ -275,8 +276,7 @@ setup(){
 }};
 const nextOpen=(from,n,min)=>{for(let i=0;i<90;i++){const s=add(from,i);if(db.cars.filter(c=>!clash(c.id,s,add(s,n)).length).length>=min)return s}return''};
 const defReq=()=>({step:1,start:'',end:'',mon:today().slice(0,8)+'01',drv:false,name:'',phone:'',how:'office',addr:'',docs:{},rec:'',car:''});
-const held=(id,s,e,skip)=>db.bookings.filter(b=>b.car===id&&b.id!==skip&&b.pending&&!b.cancelled&&!need(b).length&&b.start<e&&s<b.end);
-const free=(s,e)=>db.cars.filter(c=>!clash(c.id,s,e).length&&!held(c.id,s,e).length&&(ui.req.drv||!c.driverOnly));
+const free=(s,e)=>db.cars.filter(c=>!clash(c.id,s,e).length&&(ui.req.drv||!c.driverOnly));
 function calendar(){ // tap a pickup day, then a return day; days with every car out are crossed off
   const r=ui.req,m=dt(r.mon),T=today(),len=new Date(m.getFullYear(),m.getMonth()+1,0).getDate(),lead=m.getDay(),this0=r.mon.slice(0,7)<=T.slice(0,7);
   return`<div class="cal"><div class="hd"><h2>${m.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</h2><span class="sp"></span><button class="ic" data-mon="-1" aria-label="Previous month" ${this0?'disabled style="opacity:.25"':''}>‹</button><button class="ic" data-mon="1" aria-label="Next month">›</button></div>
@@ -301,7 +301,7 @@ function stepDocs(r,c,n){
   ${d?`<h2>Your downpayment</h2><div class="pay3"><small>${db.brand.down}% of ${peso(t)}</small><div class="n">${peso(d)}</div><p>Send by GCash to <b style="font-weight:600">${esc(db.brand.gcash||'the number you will receive')}</b></p><small>Sample number. Please don't send money.</small></div><div style="margin-top:12px">${up('rec','GCash receipt',r.rec,'A screenshot is fine')}</div>`:''}
   <div class="sum" style="margin:22px 0 6px"><div><span>Rental, ${pl(n,'day')}</span><span>${peso(t)}</span></div><div><span>Downpayment now</span><span>${peso(-d)}</span></div>${r.how==='delivery'?'<div><span>Delivery</span><span class="m">To be confirmed</span></div>':''}<div class="tt"><span>Balance${r.how==='delivery'?', plus delivery':' on pickup'}</span><span>${peso(t-d)}</span></div></div>
   <p class="m">A refundable ${peso(c.rate>3000?5000:3000)} security deposit is also collected when you get the car.</p>
-  <button class="btn big3" style="margin-top:20px" data-act="sendreq" ${all?'':'disabled'}>Send request</button><p class="m" style="margin-top:14px">Your dates are booked once ${esc(db.brand.name)} confirms your documents and downpayment.</p>
+  <button class="btn big3" style="margin-top:20px" data-act="sendreq" ${all?'':'disabled'}>Send request</button><p class="m" style="margin-top:14px">Once you send this, the car is held for you on these dates. It is booked when ${esc(db.brand.name)} confirms.</p>
   <div class="note a" style="margin-top:26px"><b>This is a sample page.</b> Please don't add real IDs. Photos are not saved or sent.<br><button class="btn t" style="padding:0;margin-top:4px" data-act="samples">Use sample files</button></div></div>`;
 }
 const empty=(h,p,b)=>`<section class="card empty">${carSvg('sedan','#b9bdc5')}<h2>${h}</h2><p class="m" style="margin:6px 0 16px">${p}</p>${b}</section>`;
@@ -350,14 +350,13 @@ function checkForm(){
   const x=ok?clash(c.id,s,e):[];
   if(!ok)h='<div class="note b"><b>Return date must be after pickup.</b></div>';
   else if(x.length){const free=db.cars.filter(k=>k.id!==c.id&&!clash(k.id,s,e).length).sort((a,b)=>Math.abs(a.rate-c.rate)-Math.abs(b.rate-c.rate)).slice(0,3);
-    h=`<div class="note b" role="alert"><b class="neg">${esc(c.name)} is already booked</b><br>${x.map(b=>`${esc(b.renter)}, ${nice(b.start)} to ${nice(b.end)}${status(b)==='Late'?' (not back yet)':''}`).join('<br>')}<br>${free.length?'<span style="display:block;margin-top:10px">Free on these dates:</span>'+free.map(k=>`<button class="chip" data-pick="${k.id}">${esc(k.name)}, ${peso(k.rate)}</button>`).join(''):'No other car is free on these dates.'}</div>`}
+    h=`<div class="note b" role="alert"><b class="neg">${esc(c.name)} is ${x.every(b=>b.pending)?'on hold':'already booked'}</b><br>${x.map(b=>`${esc(b.renter)}, ${nice(b.start)} to ${nice(b.end)}${status(b)==='Late'?' (not back yet)':b.pending?' (on hold, downpayment sent)':''}`).join('<br>')}<br>${free.length?'<span style="display:block;margin-top:10px">Free on these dates:</span>'+free.map(k=>`<button class="chip" data-pick="${k.id}">${esc(k.name)}, ${peso(k.rate)}</button>`).join(''):'No other car is free on these dates.'}</div>`}
   else h=`<div class="note a"><b>${esc(c.name)} is free</b> for these dates.</div>`;
   $('#f_chk').innerHTML=h;
   const n=ok?diff(s,e):0,r=num('f_rate'),fee=ui.fhow==='delivery'?num('f_fee'):0,t=n*r,p=num('f_paid'),dn=downOf(t),docs=$('#f_docs').checked,w=[!docs&&'documents',p<dn&&'the downpayment'].filter(Boolean);
-  if(ok&&!x.length){const q=held(c.id,s,e)[0];if(q)$('#f_chk').innerHTML+=`<p class="m" style="margin:-6px 0 14px">${esc(q.renter)} has a request for this car on these dates.</p>`}
   $('#f_dn').textContent=docsFor($('#f_drv').checked).join(', ');
-  $('#f_sum').innerHTML=`<div><span>${pl(n,'day')} at ${peso(r)}</span><span>${peso(t)}</span></div>${fee?`<div><span>Delivery</span><span>${peso(fee)}</span></div>`:''}<div><span>Downpayment, ${peso(dn)} needed</span><span>${peso(-p)}</span></div><div class="tt"><span>Balance</span><span>${peso(t+fee-p)}</span></div>${w.length&&ok&&!x.length?`<p class="m" style="margin-top:8px">Still needs ${w.join(' and ')}, so this will be saved as waiting and stay off the calendar.</p>`:''}`;
-  $('#f_ok').disabled=!ok||x.length>0;$('#f_ok').textContent=w.length?'Save as waiting':'Book on the calendar';
+  $('#f_sum').innerHTML=`<div><span>${pl(n,'day')} at ${peso(r)}</span><span>${peso(t)}</span></div>${fee?`<div><span>Delivery</span><span>${peso(fee)}</span></div>`:''}<div><span>Downpayment, ${peso(dn)} needed</span><span>${peso(-p)}</span></div><div class="tt"><span>Balance</span><span>${peso(t+fee-p)}</span></div>${w.length&&ok&&!x.length?`<p class="m" style="margin-top:8px">Still needs ${w.join(' and ')}, ${p>=dn&&dn?'so the car will be on hold until then.':'so this will be saved as waiting. The car stays open to others.'}</p>`:''}`;
+  $('#f_ok').disabled=!ok||x.length>0;$('#f_ok').textContent=!w.length?'Book on the calendar':p>=dn&&dn?'Hold the car':'Save as waiting';
 }
 function saveBooking(){
   const er=!val('f_name')?"Enter the renter's name.":!num('f_rate')?'Enter the rate a day.':ui.fhow==='delivery'&&!val('f_addr')?'Enter where to deliver the car.':num('f_paid')>num('f_rate')*diff(val('f_start'),val('f_end'))+(ui.fhow==='delivery'?num('f_fee'):0)?'The downpayment is more than the total.':'';
@@ -365,16 +364,16 @@ function saveBooking(){
   const n=Math.max(100,...db.bookings.map(b=>+b.no.slice(3)))+1,drv=$('#f_drv').checked;
   const b={id:'b'+uid(),no:'CR-'+n,car:val('f_car'),renter:val('f_name'),phone:val('f_phone'),start:val('f_start'),end:val('f_end'),rate:num('f_rate'),driver:drv?1200:0,gas:num('f_gas'),how:ui.fhow,addr:ui.fhow==='delivery'?val('f_addr'):'',docs:docsFor(drv).map(n=>({n,ok:$('#f_docs').checked?1:0})),down:downOf(num('f_rate')*diff(val('f_start'),val('f_end'))),addons:ui.fhow==='delivery'&&num('f_fee')?[{k:'delivery',label:'Delivery to '+val('f_addr'),amt:num('f_fee'),date:val('f_start')}]:[],pays:num('f_paid')?[{amt:num('f_paid'),date:today(),how:'Cash'}]:[],dep:{amt:num('f_dep'),state:'none',less:0},released:false,returned:false,cancelled:false,paidOut:false};
   if(clash(b.car,b.start,b.end).length)return checkForm();
-  b.pending=need(b).length>0;change(b.pending?`Saved. Waiting for ${need(b).join(' and ')}`:`${car(b.car).name} booked for ${b.renter}`,()=>db.bookings.push(b));
+  b.pending=need(b).length>0;change(b.pending?`${holds(b)?'On hold. ':'Saved. '}Waiting for ${need(b).join(' and ')}`:`${car(b.car).name} booked for ${b.renter}`,()=>db.bookings.push(b));
 }
 function bookSheet(id){
   const b=bk(id),c=car(b.car),s=status(b),l=bal(b),live=!b.cancelled&&!b.returned&&!b.pending,ask=b.pending&&!b.cancelled;ui.form=null;
   sheet(b.no,`<div class="row">${`<div style="width:120px;flex:none">${carSvg(c.type,c.color)}</div>`}<div><h3 style="font-size:19px">${esc(b.renter)}</h3><small>${esc(b.phone)}</small><br>${pill(b)}</div></div>
   <div class="sum" style="margin:18px 0"><div><span>${esc(c.name)}, ${nice(b.start)} to ${nice(b.end)}</span></div><div><span>${pl(nights(b),'day')} at ${peso(b.rate)}${b.driver?', with driver':''}</span><span>${peso(nights(b)*b.rate)}</span></div>${b.addons.map(a=>`<div><span>${esc(a.label)}</span><span>${peso(a.amt)}</span></div>`).join('')}${b.pays.map(p=>`<div><span>Paid ${nice(p.date)}, ${esc(p.how)}</span><span>${peso(-p.amt)}</span></div>`).join('')}<div class="tt"><span>${l<0?'To refund':'Balance'}</span><span class="${l>0&&b.released?'neg':''}">${peso(Math.abs(l))}</span></div></div>
-  <div class="row" style="align-items:start;margin-bottom:8px"><span style="flex:none">${b.how==='delivery'?'Deliver to':'Pickup'}</span><b class="sp r" style="font-weight:500">${b.how==='delivery'?esc(b.addr):'At the office'}</b></div><div class="row"><span>Security deposit</span><b class="sp">${b.dep.amt?peso(b.dep.amt)+(b.dep.state==='held'?', held':b.dep.state==='settled'?(b.dep.less?`, ${peso(b.dep.less)} deducted`:', returned'):', due when the car goes out'):'None'}</b></div>
-  ${ask?`<h3 style="margin-top:22px">Before it goes on the calendar</h3><div style="margin-top:6px">${(b.docs||[]).map((d,i)=>`<button class="up ${d.ok?'ok':''}" data-doc="${id}|${i}"><i class="tick" style="font-style:normal">✓</i><span>${esc(d.n)}</span><b>${d.ok?'Received':'Mark received'}</b></button>`).join('')}${b.down?`<button class="up ${need(b).includes('downpayment')?'':'ok'}" data-dp="${id}" ${need(b).includes('downpayment')?'':'disabled'}><i class="tick" style="font-style:normal">✓</i><span>Downpayment, ${peso(b.down)}<small>${b.claim?'GCash receipt attached':paid(b)>=b.down?'Paid':paid(b)?peso(paid(b))+' paid so far':''}</small></span><b>${need(b).includes('downpayment')?'Mark received':'Received'}</b></button>`:''}</div>
+  <div class="row" style="align-items:start;margin-bottom:8px"><span style="flex:none">${b.how==='delivery'?'Deliver to':'Pickup'}</span><b class="sp r" style="font-weight:500">${b.how==='delivery'?esc(b.addr):'At the office'}</b></div><div class="row"><span>Security deposit</span><b class="sp">${b.dep.amt?peso(b.dep.amt)+(b.dep.state==='held'?', held':b.dep.state==='settled'?(b.dep.less?`, ${peso(b.dep.less)} deducted`:', returned'):', due at handover'):'None'}</b></div>
+  ${ask?`${holds(b)?'<div class="note a"><b>This car is on hold.</b> The downpayment was sent, so no one else can book it on these dates.</div>':''}<h3 style="margin-top:22px">${need(b).length?'Still needed to confirm':'Check before you confirm'}</h3><div style="margin-top:6px">${(b.docs||[]).map((d,i)=>`<button class="up ${d.ok?'ok':''}" data-doc="${id}|${i}"><i class="tick" style="font-style:normal">✓</i><span>${esc(d.n)}</span><b>${d.ok?'Received':'Mark received'}</b></button>`).join('')}${b.down?`<button class="up ${need(b).includes('downpayment')?'':'ok'}" data-dp="${id}" ${need(b).includes('downpayment')?'':'disabled'}><i class="tick" style="font-style:normal">✓</i><span>Downpayment, ${peso(b.down)}<small>${b.claim?b.claim.own?'':'GCash receipt attached':paid(b)>=b.down?'Paid':paid(b)?peso(paid(b))+' paid so far':''}</small></span><b>${need(b).includes('downpayment')?'Mark received':'Received'}</b></button>`:''}</div>
   ${b.how==='delivery'&&!deliv(b)?`<div class="f" style="margin-top:16px"><label class="w">Delivery fee to ${esc(b.addr)}<input id="q_fee" inputmode="numeric" placeholder="0"></label></div>`:''}
-  <div class="acts"><button class="btn" data-accept="${id}" ${need(b).length?'disabled':''}>Confirm booking</button>${need(b).length?`<button class="btn q" data-nudge="${id}">Copy follow-up</button>`:''}<button class="btn r" data-decline="${id}">Decline</button></div>${held(b.car,b.start,b.end,id).length?`<p class="m" style="margin-top:12px">${esc(held(b.car,b.start,b.end,id)[0].renter)} also has a complete request for this car on these dates.</p>`:''}`:''}
+  <div class="acts"><button class="btn" data-accept="${id}" ${need(b).length?'disabled':''}>Confirm booking</button>${need(b).length?`<button class="btn q" data-nudge="${id}">Copy follow-up</button>`:''}<button class="btn r" data-decline="${id}">Decline</button></div>${clash(b.car,b.start,b.end,id).length?`<p class="neg" style="margin-top:12px">${esc(clash(b.car,b.start,b.end,id)[0].renter)} already has this car on these dates.</p>`:''}`:''}
   ${live&&!b.released?`<div class="acts"><button class="btn" data-rel="${id}">Release car</button><button class="btn r" data-cancel="${id}">Cancel booking</button></div>`:''}
   ${live&&b.released?`<div class="acts"><button class="btn" data-ret="${id}">Car is back</button></div>`:''}
   ${l>0&&!ask?`<div class="note"><b>Collect payment</b><div class="f" style="margin-top:8px"><label>Amount<input id="p_amt" inputmode="numeric" value="${l}"></label><label>Paid by<select id="p_how"><option>GCash</option><option>Cash</option><option>Bank transfer</option><option>Maya</option></select></label></div><button class="btn" data-pay="${id}">Record payment</button> <button class="btn t" data-remind="${id}">Copy reminder</button></div>`:''}
@@ -413,9 +412,9 @@ const ACT={
  allact(){ui.allact=!ui.allact;draw()},
  sheet(){const{a,to}=span();textSheet('For your spreadsheet',sheetText(a,to),'Copy, then paste into your spreadsheet')},
  back(){go(ui.view==='ownerview'?'owners':'bookings')},
- seereq(){ui.filter='Requested';ui.q='';go('bookings')},
+ seereq(){ui.filter='On hold';ui.q='';go('bookings')},
  again(){ui.sent='';ui.req=defReq();draw();scrollTo(0,0)},
- sendreq(){const r=ui.req,c=car(r.car),n=diff(r.start,r.end),t=reqTotal(r,c,n),d=downOf(t),drv=r.drv||c.driverOnly;if(!free(r.start,r.end).includes(c)){r.step=2;draw();return toast('That car was just taken')}
+ sendreq(){const r=ui.req,c=car(r.car),n=diff(r.start,r.end),t=reqTotal(r,c,n),d=downOf(t),drv=r.drv||c.driverOnly;if(!free(r.start,r.end).includes(c)){r.step=2;draw();return toast('That car was just reserved. Please choose another')}
   const no=Math.max(100,...db.bookings.map(b=>+b.no.slice(3)))+1,b={id:'b'+uid(),no:'CR-'+no,car:c.id,renter:r.name,phone:r.phone,how:r.how,addr:r.how==='delivery'?r.addr:'',docs:reqDocs(r,c).map(n=>({n,ok:1})),down:d,claim:d?{amt:d,how:'GCash'}:null,start:r.start,end:r.end,rate:priceOf(c,r.drv),driver:drv?1200:0,gas:0,addons:[],pays:[],dep:{amt:c.rate>3000?5000:3000,state:'none',less:0},released:false,returned:false,cancelled:false,paidOut:false,pending:true};
   db.bookings.push(b);save();ui.sent=b.id;ui.req=defReq();close();draw();scrollTo(0,0)},
  all(){ui.all=!ui.all;draw()},
@@ -437,16 +436,16 @@ document.addEventListener('click',e=>{
   else if(d.how){keepReq();ui.req.how=d.how;const y=scrollY;draw();scrollTo(0,y)}
   else if(d.fhow){ui.fhow=d.fhow;document.querySelectorAll('[data-fhow]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.fhow===d.fhow));$('#f_dl').hidden=d.fhow!=='delivery';checkForm()}
   else if(d.doc){const[i,k]=d.doc.split('|'),x=bk(i);change(x.docs[k].ok?'Marked as missing':x.docs[k].n+' received',()=>{x.docs[k].ok=x.docs[k].ok?0:1},1);bookSheet(i)}
-  else if(d.dp){const x=bk(d.dp);change('Downpayment recorded',()=>{x.claim={amt:x.down-paid(x),how:'GCash'}},1);bookSheet(d.dp)}
+  else if(d.dp){const x=bk(d.dp),k=clash(x.car,x.start,x.end,x.id);if(k.length)return toast(`${car(x.car).name} is already ${k[0].pending?'on hold for':'booked by'} ${k[0].renter} on those dates`);change('Downpayment in. Car on hold',()=>{x.claim={amt:x.down-paid(x),how:'GCash',own:1}},1);bookSheet(d.dp)}
   else if(d.nudge){const x=bk(d.nudge),w=need(x),ms=x.docs.filter(k=>!k.ok).map(k=>k.n);textSheet('Follow-up message',`Hi ${x.renter}, thank you for choosing ${db.brand.name}. To book the ${car(x.car).name} for ${nice(x.start)} to ${nice(x.end)}, I still need:\n${ms.map(m=>'- '+m).join('\n')}${ms.length&&w.includes('downpayment')?'\n':''}${w.includes('downpayment')?`- Downpayment of ${peso(x.down-paid(x))}`:''}\n\nYour dates will be booked once these are complete. Thank you!`)}
   else if(d.open){const r=ui.req,n=diff(r.start,r.end);r.start=d.open;r.end=add(d.open,n);r.mon=d.open.slice(0,8)+'01';draw()}
   else if(d.cal){const r=ui.req;if(!r.start||r.end||d.cal<=r.start){r.start=d.cal;r.end=''}else r.end=d.cal;draw();$(`[data-cal="${d.cal}"]`)?.focus({preventScroll:true})}
   else if(d.mon){const r=ui.req,m=dt(r.mon);r.mon=iso(new Date(m.getFullYear(),m.getMonth()+ +d.mon,1));draw()}
   else if(d.drv){ui.req.drv=d.drv==='1';draw()}
-  else if(d.accept){const x=bk(d.accept),k=clash(x.car,x.start,x.end,x.id),fee=num('q_fee');if(k.length)return toast(`${car(x.car).name} is already booked by ${k[0].renter} on those dates`);if(need(x).length)return;
+  else if(d.accept){const x=bk(d.accept),k=clash(x.car,x.start,x.end,x.id),fee=num('q_fee');if(k.length)return toast(`${car(x.car).name} is already ${k[0].pending?'on hold for':'booked by'} ${k[0].renter} on those dates`);if(need(x).length)return;
     change('Booked on the calendar',()=>{x.pending=false;if(x.how==='delivery'&&fee)x.addons.push({k:'delivery',label:'Delivery to '+x.addr,amt:fee,date:x.start});if(x.claim){x.pays.push({amt:x.claim.amt,date:today(),how:x.claim.how});x.claim=null}},1);
     textSheet('Confirmation for the renter',`Hi ${x.renter}, your booking with ${db.brand.name} is confirmed.\n\n${car(x.car).name}, ${nice(x.start)} to ${nice(x.end)}\n${x.how==='delivery'?`Delivery to ${x.addr}${deliv(x)?`: ${peso(deliv(x))}`:''}`:`Pickup at our office: ${db.brand.office||'address to follow'}`}\nTotal: ${peso(total(x))}\nPaid: ${peso(paid(x))}\nBalance: ${peso(bal(x))}\nRefundable security deposit: ${peso(x.dep.amt)}\n\nThank you!`)}
-  else if(d.decline)change('Request declined',()=>{bk(d.decline).cancelled=true});
+  else if(d.decline)change((bk(d.decline).claim?.amt||paid(bk(d.decline)))?`Declined. Return the ${peso(bk(d.decline).claim?.amt||paid(bk(d.decline)))} downpayment`:'Request declined',()=>{bk(d.decline).cancelled=true});
   else if(d.per){ui.per=d.per;ui.allact=false;draw()}
   else if(d.step){const{a,b}=span();ui.at=+d.step<0?add(a,-1):add(b,1);if(ui.at>today())ui.at=today();draw()}
   else if(d.day){ui.per='day';ui.at=d.day;draw()}
@@ -462,7 +461,7 @@ document.addEventListener('click',e=>{
   else if(d.cancel){const x=bk(d.cancel),p=paid(x);change('Booking cancelled'+(p?`. ${peso(p)} was paid`:''),()=>{x.cancelled=true})}
   else if(d.pay){const x=bk(d.pay),a=Math.min(num('p_amt'),bal(x)),h=val('p_how');if(a>0){change(peso(a)+' recorded',()=>x.pays.push({amt:a,date:today(),how:h}),1);bookSheet(d.pay)}}
   else if(d.settle){const x=bk(d.settle),l=Math.min(num('d_less'),x.dep.amt),w=val('d_why');change(l?`${peso(x.dep.amt-l)} to give back`:'Deposit returned',()=>{x.dep.state='settled';x.dep.less=l;if(l){x.addons.push({label:w||'Deducted from deposit',amt:l,date:today()});x.pays.push({amt:l,date:today(),how:'Deposit'})}},1);bookSheet(d.settle)}
-  else if(d.ext){const x=bk(d.ext),n=val('x_end');if(!(n>x.end)){$('#x_err').textContent='Choose a date after '+nice(x.end)+'.';return}const k=clash(x.car,x.start,n,x.id);if(k.length){$('#x_err').textContent=`Can't extend. ${k[0].renter} has this car from ${nice(k[0].start)}.`;return}const g=diff(x.end,n);change(`Extended ${pl(g,'day')}, ${peso(g*x.rate)} added`,()=>{x.end=n},1);bookSheet(d.ext)}
+  else if(d.ext){const x=bk(d.ext),n=val('x_end');if(!(n>x.end)){$('#x_err').textContent='Choose a date after '+nice(x.end)+'.';return}const k=clash(x.car,x.start,n,x.id);if(k.length){$('#x_err').textContent=`Can't extend. ${k[0].renter} ${k[0].pending?'has a hold on':'has'} this car from ${nice(k[0].start)}.`;return}const g=diff(x.end,n);change(`Extended ${pl(g,'day')}, ${peso(g*x.rate)} added`,()=>{x.end=n},1);bookSheet(d.ext)}
   else if(d.addon){const a=num('a_amt'),l=val('a_lab');if(a){change(peso(a)+' charge added',()=>bk(d.addon).addons.push({label:l||'Extra charge',amt:a,date:today()}),1);bookSheet(d.addon)}}
   else if(d.remind){const x=bk(d.remind);textSheet('Payment reminder',`Hi ${x.renter}, this is a friendly reminder from ${db.brand.name}. Your balance for the ${car(x.car).name} (${nice(x.start)} to ${nice(x.end)}) is ${peso(bal(x))}. You can pay by GCash, Maya, bank transfer or cash. Thank you!`)}
   else if(d.delexp)change('Expense deleted',()=>{db.expenses=db.expenses.filter(x=>x.id!==d.delexp)});
