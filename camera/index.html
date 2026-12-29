@@ -130,7 +130,7 @@ const $=i=>document.getElementById(i),on=(e,t,f,o)=>e.addEventListener(t,f,o),in
 const pad=n=>String(n).padStart(2,'0'),iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,day=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 /* ---------- which event: a link with ?e=name opens the shared album. Without it this is the demo for visitors:
    the same camera, album and show, but every photo lives in memory only and is gone when they leave the page ---------- */
-const QS=new URLSearchParams(location.search),SLUG=inClaude?'':(QS.get('e')||'').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,60),SCREEN=!!SLUG&&QS.has('show'),TRY=!SLUG&&!inClaude,NS=SLUG?'.'+SLUG:'',HERE=location.origin+location.pathname;
+const QS=new URLSearchParams(location.search),SLUG=inClaude?'':(QS.get('e')||'').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,60),SCREEN=!!SLUG&&QS.has('show'),TRY=!SLUG&&!inClaude,NS=SLUG?'.'+SLUG:'',HERE=location.origin+location.pathname.replace(/camera\/(index\.html)?$/,'');
 let HKEY='';if(SLUG){const h=/[#&]h=([a-f0-9]{20,})/.exec(location.hash);try{if(h){localStorage.setItem('kislap.host'+NS,h[1]);history.replaceState(null,'',location.pathname+location.search)}HKEY=localStorage.getItem('kislap.host'+NS)||''}catch(e){HKEY=h?h[1]:''}}
 const GIFT=!!SLUG&&QS.has('gift'),GKEY=GIFT?(/[#&]m=([a-f0-9]{20,})/.exec(location.hash)||[])[1]||'':'';
 const cl=SLUG?new Cloud(SLUG,GIFT?GKEY:HKEY):null;
