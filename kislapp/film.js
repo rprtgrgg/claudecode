@@ -118,13 +118,24 @@ function develop(film, src, look, ev, w=1200, h=1600, opt={}) {
 }
 /* Printable table card, 1240 x 1860. Without a link the QR area says so instead of showing a fake code. */
 function tableCard(c, ev, url, shots, open) {
-  c.width = 1240; c.height = 1860; const x = c.getContext('2d'), F = 'Figtree, system-ui, sans-serif', S = 'Fredoka, Figtree, system-ui, sans-serif';
-  x.fillStyle = '#2a34dc'; x.fillRect(0,0,1240,1860); x.fillStyle = '#ff5f9e'; x.beginPath(); x.moveTo(0,1395); x.bezierCurveTo(320,1290,820,1500,1240,1350); x.lineTo(1240,1860); x.lineTo(0,1860); x.fill();
-  x.textAlign = 'center'; x.fillStyle = '#fff'; fit(x, ev.name, '700 $ '+F, 62, 1060); x.fillText(ev.name, 620, 132);
-  x.fillStyle = '#ffe94a'; x.font = '700 156px '+S; x.fillText('Scan. Shoot.', 620, 312); x.font = '700 108px '+S; x.fillText(open==='now' ? 'See it tonight.' : open==='host' ? 'See it together.' : 'See it tomorrow.', 620, 436);
-  const q = 830, qx = (1240-q)/2, qy = 510; x.fillStyle = '#fff'; x.beginPath(); x.roundRect(qx-32, qy-32, q+64, q+64, 56); x.fill();
-  if (url && window.qrcode) { const r = qrcode(0, 'M'); r.addData(url); r.make(); const n = r.getModuleCount(), k = q/n; x.fillStyle = '#0c0d22'; for (let i=0;i<n;i++) for (let j=0;j<n;j++) if (r.isDark(i,j)) x.fillRect(qx+j*k, qy+i*k, k+.6, k+.6); }
-  else { x.fillStyle = '#8a8fb8'; x.font = '600 52px '+F; x.fillText('QR code goes here', 620, qy+q/2+16); }
-  x.fillStyle = '#0c0d22'; x.font = '800 74px '+F; x.fillText(`${shots} shots each. Make them count.`, 620, 1560); x.font = '600 48px '+F; x.fillText('No app to download. Works in your browser.', 620, 1640);
-  if (ev.logo) { const k = Math.min(420/ev.logo.width, 110/ev.logo.height); x.drawImage(ev.logo, 620-ev.logo.width*k/2, 1700, ev.logo.width*k, ev.logo.height*k); } else if (ev.brand) { x.font = '700 44px '+F; x.fillText(ev.brand, 620, 1770); }
+  c.width = 1240; c.height = 1860; const x = c.getContext('2d'), F = 'Figtree, system-ui, sans-serif', INK = '#0c0d22', PINK = '#ff5a9c';
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 1240, 1860); x.textAlign = 'center'; x.lineCap = x.lineJoin = 'round'; if ('letterSpacing' in x) x.letterSpacing = '-4px';
+  /* the event's name, on one or two lines */
+  const nm = ev.name.trim() || 'Your event'; let L = [nm], z = 112; x.font = `600 ${z}px ${F}`;
+  if (x.measureText(nm).width > 1060 && nm.includes(' ')) { const w = nm.split(' '); let best = 1e9; for (let i = 1; i < w.length; i++) { const a = [w.slice(0, i).join(' '), w.slice(i).join(' ')], m = Math.max(...a.map(s => x.measureText(s).width)); if (m < best) { best = m; L = a; } } }
+  while (z > 44 && Math.max(...L.map(s => { x.font = `600 ${z}px ${F}`; return x.measureText(s).width; })) > 1060) z -= 2;
+  x.fillStyle = INK; const lh = z * 1.04, y0 = 212 - (L.length - 1) * lh / 2 + z * .35; L.forEach((s, i) => x.fillText(s, 620, y0 + i * lh));
+  /* the sparkler and the code */
+  const cx = 620, cy = 868, q = 520, h = q / 2 + 40; x.strokeStyle = PINK; x.lineWidth = 21;
+  for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12, s = Math.sin(a), k = Math.cos(a), m = h / Math.max(Math.abs(s), Math.abs(k)) * (i % 6 === 3 ? .93 : 1) + 34, e = m + (i % 2 ? 54 : 96); x.beginPath(); x.moveTo(cx + m * s, cy - m * k); x.lineTo(cx + e * s, cy - e * k); x.stroke(); }
+  if (url && window.qrcode) { const r = qrcode(0, 'M'); r.addData(url); r.make(); const n = r.getModuleCount(), k = q / n; x.fillStyle = INK; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (r.isDark(i, j)) x.fillRect(cx - q / 2 + j * k, cy - q / 2 + i * k, k + .6, k + .6); }
+  else { x.fillStyle = '#8a8fb8'; x.font = `600 46px ${F}`; x.fillText('QR code goes here', cx, cy + 14); }
+  if ('letterSpacing' in x) x.letterSpacing = '-3px'; x.fillStyle = INK; x.font = `600 88px ${F}`; x.fillText(open === 'now' ? 'Scan. Shoot. Share.' : open === 'host' ? 'Scan. Shoot. See it together.' : 'Scan. Shoot. See it tomorrow.', 620, 1444);
+  if ('letterSpacing' in x) x.letterSpacing = '-1px'; x.fillStyle = '#5a5c74'; x.font = `500 50px ${F}`; x.fillText(`${shots} shots each. No app to download.`, 620, 1528);
+  /* whose party camera it is, and Kislapp's own small mark */
+  const own = ev.logo || ev.brand, K = .2, kx = own ? 1240 - 90 - 833 * K : 620 - 407 * K, ky = 1768;
+  if (ev.logo) { const k = Math.min(380 / ev.logo.width, 104 / ev.logo.height); x.drawImage(ev.logo, 90, 1748 - ev.logo.height * k / 2, ev.logo.width * k, ev.logo.height * k); } else if (ev.brand) { x.textAlign = 'left'; x.fillStyle = INK; let b = 44; x.font = `600 ${b}px ${F}`; while (b > 24 && x.measureText(ev.brand).width > 780) x.font = `600 ${--b}px ${F}`; x.fillText(ev.brand, 90, 1768); }
+  if (own) { x.fillStyle = '#e4e5ee'; x.fillRect(90, 1652, 1060, 2); }
+  x.save(); x.translate(kx, ky); x.scale(K, K); x.strokeStyle = INK; x.lineWidth = 38; x.stroke(new Path2D('M0-172V0M68-102L0-44M27-67L72 0M130-96V0M254-84C248-97 235-104 217-104H213C193-104 180-94 180-78S193-54 217-51S257-42 257-25S241 2 219 2H214C195 2 180-6 174-20M313-172V-36C313-12 322 0 344 0M488-51A53 53 0 1 1 382-51A53 53 0 1 1 488-51M488-104V0M546-51A53 53 0 1 1 652-51A53 53 0 1 1 546-51M546-104V68M708-51A53 53 0 1 1 814-51A53 53 0 1 1 708-51M708-104V68'));
+  x.strokeStyle = PINK; x.lineWidth = 12; for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6, r = i % 2 ? 42 : 54; x.beginPath(); x.moveTo(130 + 27 * Math.sin(a), -186 - 27 * Math.cos(a)); x.lineTo(130 + r * Math.sin(a), -186 - r * Math.cos(a)); x.stroke(); } x.fillStyle = PINK; x.beginPath(); x.arc(130, -186, 10.5, 0, 7); x.fill(); x.restore();
 }
