@@ -1,0 +1,14 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=()
+/camera/*
+  X-Robots-Tag: noindex
+/camera/music/*
+  Cache-Control: public, max-age=2592000
+/i/*
+  Cache-Control: public, max-age=604800
+/f/*
+  Cache-Control: public, max-age=2592000
+/v/*
+  Cache-Control: public, max-age=604800
