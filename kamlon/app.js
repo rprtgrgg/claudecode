@@ -1,6 +1,6 @@
 // Car rental system demo. All state lives in `db`; every screen is redrawn from it.
 {
-const $=(s,r=document)=>r.querySelector(s), KEY='carrental-demo-v8'+(window.BOOK_ONLY?'-book':'');
+const $=(s,r=document)=>r.querySelector(s), KEY='carrental-demo-v9'+(window.BOOK_ONLY?'-book':'');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const peso=n=>(n<0?'−':'')+'₱'+Math.abs(Math.round(n)).toLocaleString('en-US');
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -39,8 +39,8 @@ function seed(){
   const cars=[
    {id:'avanza',name:'Avanza',year:'2026',type:'mpv',color:'#31564a',tone:'Metallic Green',plate:'NKA 1001',rate:2999,half:1999,area:AREA7,owner:'',photo:'cars/avanza-green.webp',due:[320,310,38]},
    {id:'xpander',name:'Xpander',year:'2024',type:'mpv',color:'#2c2e33',tone:'Jet Black Mica',plate:'NKA 1002',rate:2999,half:1999,area:AREA7,owner:'',photo:'cars/xpander-black.webp',due:[130,12,46]},
-   {id:'mirage',name:'Mirage',year:'2025',type:'sedan',color:'#6d747c',tone:'Titanium Gray',plate:'NKA 1003',rate:1700,half:850,tbc:true,owner:'o1',photo:'cars/mirage-g4.webp',due:[24,160,80]},
-   {id:'mg',name:'MG',year:'2025',type:'sedan',color:'#e9eaec',tone:'Pearl White',plate:'NKA 1004',rate:2000,half:1000,tbc:true,owner:'o2',photo:'',due:[220,200,-4]}
+   {id:'mirage',name:'Mirage',year:'2025',type:'sedan',color:'#6d747c',tone:'Titanium Gray',plate:'NKA 1003',rate:1999,half:1499,tbc:true,owner:'o1',photo:'cars/mirage-g4.webp',due:[24,160,80]},
+   {id:'mg',name:'MG',year:'2025',type:'sedan',color:'#e9eaec',tone:'Pearl White',plate:'NKA 1004',rate:1999,half:1499,tbc:true,owner:'o2',photo:'',due:[220,200,-4]}
   ].map(({due,...c})=>({...c,papers:{Registration:D(due[0]),Insurance:D(due[1]),'Next service':D(due[2])}}));
   const R=['Marco Villanueva','Aileen Castillo','Carlo Mendoza','Dennis Aquino','Ella Santos','Francis Ramos','Grace Bautista','Hannah Cruz','Ian Navarro','Joy Fernandez'].map((n,i)=>({name:n,phone:'0900 555 01'+[42,87,13,65,29,71,36,58,94,20][i]}));
   // car, start, days, renter, [driver, gas, unpaid, deposit state, extra]
@@ -57,8 +57,8 @@ function seed(){
     return{id:'b'+(++n),no:'CR-'+n,car,renter:R[r].name,phone:R[r].phone,...span2(o.late?iso(ago):D(s),o.late?hm(ago):o.today?(later.d===T?later.t:'23:30'):TM[(r*3+d-Math.min(s,0))%7],hrs),rate,half,driver:o.dr?1200:0,gas:o.gas||0,addons:car==='xpander'&&s===-19?[{k:'late',label:'Late return, 3 hours',amt:900}]:[],
       pays:car==='xpander'&&s===-3?[{amt:7495,date:D(-3),how:'Cash'},{amt:7500,date:D(0),how:'GCash'}]:paid?[{amt:paid+(car==='xpander'&&s===-19?900:0),date:D(rel?s:-1-(r+d)%6),how:r%2?'GCash':'Cash'}]:[],dep:{amt:rel||o.today?(c.rate>3000?5000:3000):0,state:ret&&!o.held?'settled':rel||o.today?'held':'none',less:0},released:rel,returned:ret,cancelled:false,paidOut:old&&ret&&!!c.owner};
   });
-  bookings.push({id:'b'+(++n),no:'CR-'+n,car:'mg',renter:'Karen Lopez',phone:'0900 555 0177',...span2(D(11),'09:00',72),rate:2000,half:1000,driver:0,gas:0,addons:[],pays:[],dep:{amt:3000,state:'none',less:0},released:false,returned:false,cancelled:false,paidOut:false,pending:true,place:'SM Lipa'});
-  const last=bookings.at(-1);delete last.place;Object.assign(last,{how:'delivery',addr:'SM Lipa',docs:[{n:"Driver's license",ok:1},{n:'Second valid ID',ok:1}],down:3000,claim:{amt:3000,how:'GCash'}});
+  bookings.push({id:'b'+(++n),no:'CR-'+n,car:'mg',renter:'Karen Lopez',phone:'0900 555 0177',...span2(D(11),'09:00',72),rate:1999,half:1499,driver:0,gas:0,addons:[],pays:[],dep:{amt:3000,state:'none',less:0},released:false,returned:false,cancelled:false,paidOut:false,pending:true,place:'SM Lipa'});
+  const last=bookings.at(-1);delete last.place;Object.assign(last,{how:'delivery',addr:'SM Lipa',docs:[{n:"Driver's license",ok:1},{n:'Second valid ID',ok:1}],down:2999,claim:{amt:2999,how:'GCash'}});
   bookings.push({...last,id:'b'+(++n),no:'CR-'+n,car:'avanza',renter:'Miguel Torres',phone:'0900 555 0139',...span2(D(9),'10:00',72),rate:2999,half:1999,down:4499,how:'office',addr:'',docs:[{n:"Driver's license",ok:1},{n:'Second valid ID',ok:0}],claim:null,addons:[],pays:[],dep:{...last.dep}});
   const gone=(car,s,h,renter,ph,cd,by,why,sent)=>{const c=cars.find(x=>x.id===car),t=cost(c.rate,c.half||c.rate/2,h),dp=Math.round(t/2);bookings.push({id:'b'+(++n),no:'CR-'+n,car,renter,phone:'0900 555 01'+ph,...span2(D(s),'09:00',h),rate:c.rate,half:c.half||c.rate/2,driver:0,gas:0,addons:[],down:dp,pays:[{amt:dp,date:D(cd-4),how:'GCash'}],dep:{amt:3000,state:'none',less:0},released:false,returned:false,cancelled:true,paidOut:false,cx:{by,why,date:D(cd),kept:by==='renter'?dp:0,refund:by==='renter'?0:dp,sent}})};
   gone('xpander',1,48,'Sofia Reyes','62',-1,'renter','Trip was moved','');gone('mirage',-8,48,'Paolo Garcia','27',-9,'us','The car needs a repair',D(-9));
