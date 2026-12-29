@@ -6,6 +6,8 @@ const SITE = {
 };
 {
 const $ = i => document.getElementById(i), calm = KSpark.calm, cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), inv = (a, b, t) => cl((t - a) / (b - a)), io = v => v * v * (3 - 2 * v), wide = matchMedia('(min-width:960px)');
+/* inside Facebook on Android the camera is blocked, so the real camera opens in Chrome */
+let APP = document.querySelector('a.demo').href; if (/Android/.test(navigator.userAgent) && /FBAN|FBAV|FB_IAB|Messenger/.test(navigator.userAgent)) { const u = new URL(APP); APP = `intent://${u.host}${u.pathname}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(u.href)};end`; document.querySelectorAll('a.demo').forEach(a => { a.href = APP; }); }
 /* ---------- the shutter: every shot burns one ray, and its photo slides out, lands on the table and develops there ---------- */
 const N = 12, ring = $('ring'), shut = $('shut'), rays = shut.querySelector('svg'), alb = $('alb'), fire = new KSpark.Fire($('fire'), {rate: 34, reach: .8, day: true}), prints = [], guests0 = []; let left = N, snd, W, H, w, S, touched = false, ended = false;
 KSpark.light(rays, N, N);
@@ -34,7 +36,7 @@ function eject(p, i) {
   const a = at(i), up = {x: 0, y: -S * .5, r: 0, s: 1.3}; p.classList.remove('dev'); p.style.zIndex = 16; set(p, a); void p.offsetWidth; p.classList.add('on'); if (calm) { p.style.zIndex = i + 1; return; } p.classList.add('dev');
   p.animate([{transform: T({x: 0, y: -S * .08, r: 0, s: .5}), easing: 'cubic-bezier(.2,.7,.3,1)'}, {transform: T(up), offset: .4, easing: 'linear'}, {transform: T({...up, y: up.y - 3}), offset: .52, easing: 'cubic-bezier(.4,0,.15,1)'}, {transform: T(a)}], {duration: 980}).onfinish = () => { p.style.zIndex = i + 1; };
 }
-function finish() { ended = true; ring.classList.add('end'); fire.stop(); prints.forEach((p, i) => { p.style.zIndex = i + 1; glide(p, page(i), 760, calm ? 0 : i * 45); }); $('tip').innerHTML = 'That was one guest. Now picture fifty.<button class="lnk" id="again">Take them again</button>'; $('again').onclick = again; if (document.activeElement === shut) $('again').focus({preventScroll: true}); }
+function finish() { ended = true; ring.classList.add('end'); fire.stop(); prints.forEach((p, i) => { p.style.zIndex = i + 1; glide(p, page(i), 760, calm ? 0 : i * 45); }); $('tip').innerHTML = 'That was one guest. Now picture fifty.<span class="two"><a class="lnk demo" href="' + APP + '">Try the real camera</a><button class="lnk" id="again">Take them again</button></span>'; $('again').onclick = again; if (document.activeElement === shut) $('again').focus({preventScroll: true}); }
 function again() { ended = false; left = N; ring.classList.remove('end'); prints.forEach(p => p.classList.remove('on', 'dev')); touched = false; place(); arrive(); show(); fire.start(); $('tip').textContent = 'Go on, take one.'; shut.focus({preventScroll: true}); }
 shut.onclick = () => {
   if (!left) return; if (!touched) { touched = true; guests0.forEach((p, i) => { const a = glide(p, away(i), 620, i * 30, 'cubic-bezier(.6,0,.8,.4)'); a ? a.onfinish = () => touched && p.classList.remove('on') : p.classList.remove('on'); }); }
@@ -43,20 +45,34 @@ shut.onclick = () => {
 };
 const see = (el, f, o) => 'IntersectionObserver' in window ? new IntersectionObserver(e => f(e[e.length - 1].isIntersecting), o).observe(el) : f(true);
 see(ring, on => on && !ended ? fire.start() : fire.stop()); document.addEventListener('visibilitychange', () => { if (!document.hidden && fire.on && !fire.live) fire.run(); });
-/* ---------- the album opens: 3, 2, 1, then night turns to day ---------- */
-const sec = $('open'), D = [...sec.querySelectorAll('.dk')], B = D.map(d => d.querySelector('b')), wall = sec.querySelector('.wall'), h2 = sec.querySelector('h2'), AT = [0, .2, .36, .52]; let tiles = [];
+/* ---------- the album opens: a real countdown, one second for each number, then night turns to day ---------- */
+const sec = $('open'), D = [...sec.querySelectorAll('.dk')], B = D.map(d => d.querySelector('b')), wall = sec.querySelector('.wall'), h2 = sec.querySelector('h2'); let tiles = [];
 function build() {
-  wall.textContent = ''; tiles = []; const W = innerWidth, H = sec.querySelector('.stage').clientHeight, w = wide.matches ? 158 : Math.max(84, W * .235), h = w / .75, gx = w * (wide.matches ? 1.2 : 1.12), gy = h * 1.1, band = Math.max(h2.offsetHeight / 2 + (wide.matches ? 46 : 26), 70), nc = Math.ceil(W / gx / 2) + 1; let n = 0;
-  for (let r = 0; band + r * gy < H / 2 + 10; r++) for (const s of [-1, 1]) for (let c = -nc; c <= nc; c++) { const x = (c + (r % 2 ? .5 : 0)) * gx, y = s * (band + h / 2 + r * gy); if (Math.abs(x) > W / 2 + w * .6) continue; const e = document.createElement('i'), k = (c * 5 + (s * (r + 1)) * 3 + 96) % 24; e.style.cssText = `width:${w}px;margin:${-h / 2}px 0 0 ${-w / 2}px`; e.dataset.u = k < 12 ? `i/w${k}.webp` : `i/p${k - 12}.webp`; wall.append(e); tiles.push({e, x, y, d: Math.hypot(x, y * 1.2) / Math.hypot(W / 2, H / 2), s, r}); n++; }
+  wall.textContent = ''; tiles = []; const W = innerWidth, H = sec.querySelector('.stage').clientHeight, w = wide.matches ? 158 : Math.max(84, W * .235), h = w / .75, gx = w * (wide.matches ? 1.2 : 1.12), gy = h * 1.1, band = Math.max(h2.offsetHeight / 2 + (wide.matches ? 46 : 26), 70), nc = Math.ceil(W / gx / 2) + 2; let n = 0;
+  for (let r = 0; band + r * gy < H / 2 + 10; r++) for (const s of [-1, 1]) for (let c = -nc; c <= nc; c++) { const x = (c + (r % 2 ? .5 : 0)) * gx, y = s * (band + h / 2 + r * gy); if (Math.abs(x) > W / 2 + w * 1.4) continue; const e = document.createElement('i'), k = (c * 5 + (s * (r + 1)) * 3 + 96) % 24; e.style.cssText = `width:${w}px;margin:${-h / 2}px 0 0 ${-w / 2}px`; e.dataset.u = k < 12 ? `i/w${k}.webp` : `i/p${k - 12}.webp`; wall.append(e); tiles.push({e, x, y, d: Math.hypot(x, y * 1.2) / Math.hypot(W / 2, H / 2), s, r}); n++; }
 }
 let ready = false; const fill = () => { if (ready) return; ready = true; tiles.forEach(t => t.e.style.backgroundImage = `url(${t.e.dataset.u})`); };
 build(); let lw = innerWidth; addEventListener('resize', () => { if (innerWidth !== lw) { lw = innerWidth; build(); if (ready) { ready = false; fill(); } tick(); } }); see(sec, on => on && fill(), {rootMargin: '120% 0px'});
-function scrub() {
-  const r = sec.getBoundingClientRect(), H = innerHeight; if (r.bottom < -50 || r.top > H + 50) return; const p = cl((H * .42 - r.top) / Math.max(1, r.height - H * .58));
-  D.forEach((d, i) => { const u = io(inv(AT[i], AT[i] + (i === 3 ? .13 : .075), p)); d.style.clipPath = u >= 1 ? 'none' : `circle(${(u * 76).toFixed(2)}% at 50% 50%)`; if (B[i]) { const g = inv(AT[i], AT[i] + .16, p); B[i].style.transform = `scale(${(.62 + .5 * (1 - (1 - g) ** 3)).toFixed(3)})`; } });
-  tiles.forEach(t => { const u = 1 - (1 - inv(.57 + t.d * .13, .72 + t.d * .14, p)) ** 3, dr = (p - .7) * 60 * (t.r % 2 ? 1 : -1); t.e.style.opacity = u > 0 ? cl(u * 3) : 0; t.e.style.transform = `translate(${(t.x * (.3 + .7 * u) + dr).toFixed(1)}px,${(t.y * (.8 + .2 * u) + (1 - u) * t.s * 26).toFixed(1)}px) scale(${(.5 + .5 * u).toFixed(3)})`; });
-  const q = inv(.6, .68, p); h2.style.opacity = q; h2.style.transform = `translateY(${((1 - q) * 26).toFixed(1)}px)`;
+/* The pink 3 grows as the page scrolls. Once it fills the screen, the clock takes over: 3, 2, 1, open. */
+let count = 'wait', t0 = 0, by = 0, jump = 0; const HOLD = 3150, back = v => 1 + 2.4 * (v - 1) ** 3 + 1.4 * (v - 1) ** 2;
+function paint(t, enter, q) {
+  D.forEach((d, i) => { const u = i ? io(inv(i, i + (i === 3 ? .62 : .4), t)) : enter; d.style.clipPath = u >= 1 ? 'none' : `circle(${(u * 76).toFixed(2)}% at 50% 50%)`; if (B[i]) { const g = t - i, w = i ? inv(0, .42, g) : 1; B[i].style.transform = `scale(${((i ? .6 + .4 * back(w) : .7 + .3 * enter) * (1 + .09 * cl(g))).toFixed(3)})`; } });
+  tiles.forEach(o => { const u = 1 - (1 - inv(3.2 + o.d * .4, 3.95 + o.d * .45, t)) ** 3, dr = q * (o.r % 2 ? 70 : -70); o.e.style.opacity = u > 0 ? cl(u * 3) : 0; o.e.style.transform = `translate(${(o.x * (.3 + .7 * u) + dr).toFixed(1)}px,${(o.y * (.8 + .2 * u) + (1 - u) * o.s * 26).toFixed(1)}px) scale(${(.5 + .5 * u).toFixed(3)})`; });
+  const v = inv(3.3, 3.8, t); h2.style.opacity = v; h2.style.transform = `translateY(${((1 - v) * 26).toFixed(1)}px)`;
 }
+const clock = () => count === 'wait' ? -1 : count === 'done' ? 99 : (performance.now() - t0) / 1000;
+function scrub() {
+  const r = sec.getBoundingClientRect(), H = innerHeight; if (r.top > H * .7 && count !== 'wait') count = 'wait';                     // scrolled back up: it counts again next time
+  if (count === 'wait' && r.bottom < H * 1.02 || count === 'run' && r.bottom < H * .4) count = 'done';                               // jumped past it: the album is simply open
+  if (r.bottom < -50 || r.top > H + 50) return;
+  if (count === 'wait' && r.top <= H * .05 && !(performance.now() < jump)) { count = 'run'; t0 = performance.now(); const f = () => { if (count !== 'run') return; if (clock() > 5) count = 'done'; scrub(); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+  /* the page waits these three seconds with everyone, so nobody scrolls past the countdown by accident */
+  const end = sec.offsetTop + r.height - H - 2; if (holding() && scrollY > end && performance.now() - by < 1600) scrollTo({top: end, behavior: 'instant'});
+  paint(clock(), io(inv(H * .6, H * .05, r.top)), cl(-r.top / Math.max(1, r.height - H)));
+}
+const holding = () => count === 'run' && performance.now() - t0 < HOLD; let ty = 0;
+if (!calm) { sec.addEventListener('touchstart', e => { ty = e.touches[0].clientY; }, {passive: true}); sec.addEventListener('touchmove', e => { by = performance.now(); if (holding() && e.cancelable && e.touches.length === 1 && e.touches[0].clientY < ty) e.preventDefault(); }, {passive: false}); sec.addEventListener('wheel', e => { by = performance.now(); if (holding() && e.cancelable && e.deltaY > 0 && !e.ctrlKey) e.preventDefault(); }, {passive: false});
+  addEventListener('touchmove', () => { by = performance.now(); }, {passive: true}); addEventListener('wheel', () => { by = performance.now(); }, {passive: true}); document.addEventListener('click', e => { if (e.target.closest('a[href^="#"]')) { jump = performance.now() + 1800; by = 0; if (count === 'run') count = 'done'; } }); }
 /* ---------- the small shutter that follows ---------- */
 const go = $('go'), gs = go.querySelector('svg'), gn = go.querySelector('b'); let bookOn = false, heroOn = true, gl = -1; see($('book'), on => { bookOn = on; bar(); }, {rootMargin: '-12% 0px -12% 0px'}); see(document.querySelector('.hero .do'), on => { heroOn = on; bar(); });
 let inStage = false, footOn = false; const bar = () => go.classList.toggle('on', !bookOn && !heroOn && !inStage && !footOn); see(document.querySelector('footer .do'), on => { footOn = on; bar(); });
@@ -65,8 +81,8 @@ let due = false; addEventListener('scroll', () => { if (!due) { due = true; requ
 /* ---------- a small party: 15 guests ---------- */
 const fif = $('fif'); for (let i = 0; i < 15; i++) { const e = document.createElement('i'); e.style.transform = `rotate(${((i * 29) % 11 - 5) * .55}deg)`; fif.append(e); } see(fif, on => on && [...fif.children].forEach((e, i) => { if (!e.style.backgroundImage) e.style.backgroundImage = `url(i/${[ 'w5', 'p8', 'p0', 'w7', 'w2', 'p3', 'w10', 'p2', 'w3', 'p6', 'w11', 'p5', 'w8', 'p1', 'w6'][i]}.webp)`; }), {rootMargin: '400px'});
 /* ---------- the video ---------- */
-const vid = $('vid'), pick = () => wide.matches ? 'wide' : 'tall'; const post = () => $('post') && ($('post').src = `v/${pick()}.webp?2`); post(); wide.addEventListener && wide.addEventListener('change', post);
-const play = () => { if (vid.querySelector('video')) return vid.querySelector('video').play(); const v = document.createElement('video'); v.src = `v/${pick()}.mp4?2`; v.controls = v.playsInline = v.autoplay = true; v.poster = `v/${pick()}.webp?2`; vid.replaceChildren(v); v.play().catch(() => {}); }; vid.querySelector('button').onclick = play;
+const vid = $('vid'), pick = () => wide.matches ? 'wide' : 'tall'; const post = () => $('post') && ($('post').src = `v/${pick()}.webp?3`); post(); wide.addEventListener && wide.addEventListener('change', post);
+const play = () => { if (vid.querySelector('video')) return vid.querySelector('video').play(); const v = document.createElement('video'); v.src = `v/${pick()}.mp4?3`; v.controls = v.playsInline = v.autoplay = true; v.poster = `v/${pick()}.webp?3`; vid.replaceChildren(v); v.play().catch(() => {}); }; vid.querySelector('button').onclick = play;
 document.querySelectorAll('[data-play]').forEach(a => a.onclick = () => setTimeout(play, calm ? 0 : 700));
 /* ---------- the price and the booking ---------- */
 const guests = () => +document.querySelector('[name=g]:checked').value, peso = n => '₱' + n.toLocaleString('en-US'); let was = '';
@@ -83,6 +99,4 @@ $('bf').onsubmit = async e => {
   if (!r.ok) { const [m, k] = {bad_date: ['Choose a date from today to two years from now.', 'date'], no_name: ['Type your name.', 'name'], no_contact: ['Type a mobile number or your Messenger name, so I can reply.', 'contact'], busy: ['Too many requests right now. Try again in an hour.']}[r.error] || ['It did not send. Check your internet, then try again.']; return err(m, k); }
   const [y, m, d] = set.date.split('-').map(Number); $('dh').textContent = `Got it, ${set.name.trim().split(' ')[0]}.`; $('dp').textContent = `I’ll message you about ${new Date(y, m - 1, d).toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'})}.`; if (SITE.messenger) { $('dm').href = SITE.messenger; $('dm').hidden = false; } $('bf').hidden = true; $('done').hidden = false; $('done').focus({preventScroll: true}); $('done').scrollIntoView({block: 'center'});
 };
-/* inside Facebook on Android the camera is blocked, so the real camera opens in Chrome */
-if (/Android/.test(navigator.userAgent) && /FBAN|FBAV|FB_IAB|Messenger/.test(navigator.userAgent)) { const u = new URL($('demo').href); $('demo').href = `intent://${u.host}${u.pathname}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(u.href)};end`; }
 }

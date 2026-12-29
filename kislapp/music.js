@@ -42,7 +42,8 @@ const KMusic = (() => {
   /* the host's own songs stay on this device */
   const NOFILE = 'kislap-songs'; let dbp; const db = () => dbp ??= new Promise((r, j) => { const q = indexedDB.open(NOFILE, 1); q.onupgradeneeded = () => q.result.createObjectStore('s'); q.onsuccess = () => r(q.result); q.onerror = () => j(q.error); });
   const tx = async (mode, f) => { const d = await db(); return new Promise((r, j) => { const t = d.transaction('s', mode), q = f(t.objectStore('s')); t.oncomplete = () => r(q?.result); t.onerror = t.onabort = () => j(t.error); }); };
-  const own = {get: ev => tx('readonly', o => o.get(ev || 'x')).then(r => r || []).catch(() => []), set: (ev, files) => tx('readwrite', o => files.length ? o.put(files.map(f => ({name: f.name, blob: f.slice(0, f.size, f.type)})), ev || 'x') : o.delete(ev || 'x')).catch(() => {})};
+  let demo = [];                                                                       // in the demo they are not kept at all
+  const own = {get: ev => ev === 'demo' ? Promise.resolve(demo) : tx('readonly', o => o.get(ev || 'x')).then(r => r || []).catch(() => []), set: (ev, files) => ev === 'demo' ? Promise.resolve(demo = files.map(f => ({name: f.name, blob: f}))) : tx('readwrite', o => files.length ? o.put(files.map(f => ({name: f.name, blob: f.slice(0, f.size, f.type)})), ev || 'x') : o.delete(ev || 'x')).catch(() => {})};
   const tidy = n => n.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/_/g, ' ');
   const plays = f => new Promise(r => { const a = document.createElement('audio'), u = URL.createObjectURL(f), end = v => { clearTimeout(t); a.removeAttribute('src'); URL.revokeObjectURL(u); r(v); }, t = setTimeout(() => end(false), 8000); a.preload = 'metadata'; a.onloadedmetadata = () => end(a.duration > 5); a.onerror = () => end(false); a.src = u; });
   /* seconds until the first bar that is at least "min" away */

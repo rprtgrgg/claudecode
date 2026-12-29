@@ -74,14 +74,13 @@ function form() {
   };
 }
 async function details(e) {
-  cur = e.slug; const g = `${HOME}?e=${e.slug}`, L = {guest: g, host: `${g}#h=${e.host_key}`, screen: `${g}&show`, gift: `${g}&gift#m=${e.gift_key}`, crew: e.crew_key ? `${new URL('add.html', location.href).href.split(/[?#]/)[0]}?e=${e.slug}#c=${e.crew_key}` : ''};
+  cur = e.slug; const g = `${HOME}?e=${e.slug}`, L = {guest: g, host: `${g}#h=${e.host_key}`, screen: `${g}&show`, gift: `${g}&gift#m=${e.gift_key}`};
   const box = (k, title, text, btn) => `<section class="lk"><h3>${title}</h3><p>${text}</p><div class="row">${btn || ''}<button class="btn two sm" data-copy="${k}">Copy link</button><button class="btn two sm" data-share="${k}" hidden>Share</button></div></section>`;
   M.innerHTML = `<button class="back" id="bk">${BACK}Your events</button><h1>${esc(e.name)}</h1><p class="soft" style="margin-top:10px">${long(day(e.date))}. ${e.photos ? `${n(e.photos, 'photo')} from ${n(e.guests, 'guest')}` : 'No photos yet'}${e.messages ? ` and ${n(e.messages, 'video message')}` : ''}.</p>
 <div class="sheet"><div class="cd"><canvas id="card" role="img" aria-label="Table card with the QR code"></canvas><button class="btn" id="sc">Save table card</button><button class="btn two" id="sq">Save QR code only</button></div><div>
 ${box('host', 'Host', 'Opens the album and runs the party. Private, so send it only to the host.', `<a class="btn sm" href="${esc(L.host)}" target="_blank" rel="noopener">Open as host</a>`)}
 ${box('screen', 'Big screen', 'For the laptop on the projector or TV. Click the screen once, so the browser allows sound.')}
 ${box('guest', 'Guests', 'The same as the QR code. Good for group chats.')}
-${L.crew ? box('crew', 'Photographer and photo booth', 'They add their own photos here, and everything lands in the same album.') : ''}
 ${e.msg_secs ? box('gift', 'Celebrant', `The recap${e.msg_for ? ` for ${esc(e.msg_for)}` : ''}. Private, so send it after the party.`) : ''}
 </div></div><div class="end"><p class="soft">Everything in this event is deleted on ${gone(e)}. The host can change that date.</p><button class="btn bad sm" id="dl">Delete this event now</button></div>`;
   $('bk').onclick = () => load(); top0();
