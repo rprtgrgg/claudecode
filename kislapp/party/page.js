@@ -6,28 +6,43 @@ const SITE = {
 };
 {
 const $ = i => document.getElementById(i), calm = KSpark.calm, cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), inv = (a, b, t) => cl((t - a) / (b - a)), io = v => v * v * (3 - 2 * v), wide = matchMedia('(min-width:960px)');
-/* ---------- the shutter: every shot burns one ray, and its photo lands where the ray was ---------- */
-const N = 12, ring = $('ring'), shut = $('shut'), rays = shut.querySelector('svg'), fire = new KSpark.Fire($('fire'), {rate: 34, reach: .8}), prints = []; let left = N, snd;
+/* ---------- the shutter: every shot burns one ray, and its photo slides out, lands on the table and develops there ---------- */
+const N = 12, ring = $('ring'), shut = $('shut'), rays = shut.querySelector('svg'), alb = $('alb'), fire = new KSpark.Fire($('fire'), {rate: 34, reach: .8, day: true}), prints = [], guests0 = []; let left = N, snd, W, H, w, S, touched = false, ended = false;
 KSpark.light(rays, N, N);
-for (let i = 0; i < N; i++) { const p = document.createElement('div'); p.className = 'pr'; ring.insertBefore(p, $('fire')); prints.push(p); }
-function place() {
-  const W = ring.clientWidth, H = ring.clientHeight, w = Math.min(wide.matches ? 128 : 92, W * .235), rx = W / 2 - w * .56, ry = H / 2 - w * .72, S = shut.clientWidth; ring.style.setProperty('--w', w + 'px');
-  prints.forEach((p, i) => { const k = N - 1 - i, a = k * Math.PI * 2 / N; p.style.setProperty('--x', Math.sin(a) * rx + 'px'); p.style.setProperty('--y', -Math.cos(a) * ry + 'px'); p.style.setProperty('--r', ((i * 37) % 17 - 8) + 'deg'); p.style.zIndex = i + 1; });
-  fire.from({x: W / 2, y: H / 2, r: S * .27});
-}
+const card = (u, i) => { const p = document.createElement('div'); p.className = 'pr'; p.innerHTML = '<i><b></b></i>'; p.u = u; p.style.setProperty('--t', 3.2 + (i * 7 % 5) * .5 + 's'); p.style.setProperty('--q', -(i * 1.3 % 4) + 's'); return p; };
+for (let i = 0; i < N; i++) { const p = card(`i/h${i}.webp`, i); ring.insertBefore(p, $('fire')); prints.push(p); }
+/* five photos that other guests already took, half off the edge of the table */
+const LAY = [[-1, -.66, -13, 5], [1.03, -.74, 12, 7], [-1.06, .3, 9, 1], [1.02, .34, -9, 11], [-.44, .83, -6, 2]];
+LAY.forEach(([,, , n], i) => { const p = card(`i/h${n}.webp`, i + 3); ring.insertBefore(p, prints[0]); guests0.push(p); });
+const load = p => { const b = p.querySelector('b'); if (!b.style.backgroundImage) b.style.backgroundImage = `url(${p.u})`; }, loadPrints = () => prints.forEach(load);
+const at = i => { const a = (N - 1 - i) * Math.PI * 2 / N; return {x: Math.sin(a) * (W / 2 - w * .56), y: -Math.cos(a) * (H / 2 - w * .74), r: (i * 37) % 17 - 8, s: 1}; }, lay = i => ({x: LAY[i][0] * (W / 2 - w * (wide.matches ? .66 : .12)), y: LAY[i][1] * (H / 2 - w * .5), r: LAY[i][2], s: wide.matches ? 1.16 : 1.22}), away = i => { const a = lay(i), q = 1 + 260 / Math.hypot(a.x, a.y); return {x: a.x * q, y: a.y * q, r: a.r * 3, s: a.s}; };
+/* the finished roll: twelve prints on one album page */
+const page = i => { const g = wide.matches ? 16 : 9, m = wide.matches ? 26 : 15, c = Math.min((Math.min(W - 32, 560) - 2 * m - 3 * g) / 4, ((H - 12 - 2 * m - 2 * g) / 3) / 1.36), aw = c * 4 + g * 3 + m * 2, ah = c * 1.36 * 3 + g * 2 + m * 2; alb.style.width = aw + 'px'; alb.style.height = ah + 'px'; return {x: -aw / 2 + m + c / 2 + (i % 4) * (c + g), y: -ah / 2 + m + c * .68 + (i / 4 | 0) * (c * 1.36 + g), r: ((i * 29) % 7 - 3) * .5, s: c / w}; };
+const T = a => `translate(${a.x.toFixed(1)}px,${a.y.toFixed(1)}px) rotate(${a.r}deg) scale(${a.s.toFixed(3)})`, set = (p, a) => { p.style.transform = T(a); }, glide = (p, a, ms, delay = 0, ease = 'cubic-bezier(.3,1.12,.36,1)') => { const from = p.style.transform; set(p, a); if (calm || !p.animate) return null; return p.animate([{transform: from}, {transform: T(a)}], {duration: ms, delay, easing: ease, fill: 'backwards'}); };
+function place() { W = ring.clientWidth; H = ring.clientHeight; w = Math.min(wide.matches ? 132 : 94, W * .24); S = shut.clientWidth; ring.style.setProperty('--w', w + 'px'); prints.forEach((p, i) => set(p, ended ? page(i) : at(i))); guests0.forEach((p, i) => set(p, touched ? away(i) : lay(i))); fire.from({x: W / 2, y: H / 2, r: S * .27}); }
 place(); addEventListener('resize', place);
-const loadPrints = () => prints.forEach((p, i) => { if (!p.style.backgroundImage) { new Image().src = `i/p${i}.webp`; p.style.backgroundImage = `url(i/p${i}.webp)`; } });
-(window.requestIdleCallback || (f => setTimeout(f, 900)))(loadPrints);
-function click() { try { snd ||= new (window.AudioContext || webkitAudioContext); snd.resume(); const n = snd.sampleRate * .09 | 0, b = snd.createBuffer(1, n, snd.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) { const t = i / snd.sampleRate; d[i] = (Math.random() * 2 - 1) * (Math.exp(-t * 210) + (t > .045 ? .7 * Math.exp(-(t - .045) * 170) : 0)); } const s = snd.createBufferSource(), g = snd.createGain(), f = snd.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = .7; g.gain.value = .5; s.buffer = b; s.connect(f).connect(g).connect(snd.destination); s.start(); } catch (e) {} }
+/* the table is not empty when you arrive */
+const arrive = () => guests0.forEach((p, i) => { load(p); set(p, away(i)); p.classList.remove('dev'); void p.offsetWidth; p.classList.add('on'); if (!calm) { p.querySelector('b').style.animationDelay = 420 + i * 260 + 'ms'; p.classList.add('dev'); } glide(p, lay(i), 900, 150 + i * 170, 'cubic-bezier(.16,.9,.3,1)'); });
+arrive(); (window.requestIdleCallback || (f => setTimeout(f, 900)))(loadPrints);
+/* a shutter click, then the small motor that pushes the print out */
+function click() { try { snd ||= new (window.AudioContext || webkitAudioContext); snd.resume(); const t0 = snd.currentTime, n = snd.sampleRate * .09 | 0, b = snd.createBuffer(1, n, snd.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) { const t = i / snd.sampleRate; d[i] = (Math.random() * 2 - 1) * (Math.exp(-t * 210) + (t > .045 ? .7 * Math.exp(-(t - .045) * 170) : 0)); } const s = snd.createBufferSource(), g = snd.createGain(), f = snd.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = .7; g.gain.value = .5; s.buffer = b; s.connect(f).connect(g).connect(snd.destination); s.start();
+    const o = snd.createOscillator(), l = snd.createBiquadFilter(), v = snd.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(128, t0 + .1); o.frequency.linearRampToValueAtTime(152, t0 + .42); l.type = 'lowpass'; l.frequency.value = 700; v.gain.setValueAtTime(0, t0 + .1); v.gain.linearRampToValueAtTime(.022, t0 + .14); v.gain.setValueAtTime(.022, t0 + .36); v.gain.linearRampToValueAtTime(0, t0 + .44); o.connect(l).connect(v).connect(snd.destination); o.start(t0 + .1); o.stop(t0 + .46); } catch (e) {} }
 const SAY = {11: 'One photo. 11 to go.', 9: 'You’re choosing your moments now.', 6: 'Halfway. Everyone gets the same 12.', 3: 'Three left. Make them count.', 1: 'Last one.'};
+function show() { KSpark.light(rays, N, left); $('n').textContent = left || N; $('nl').textContent = left ? (left === 1 ? 'shot left' : 'shots left') : 'taken'; shut.setAttribute('aria-label', left ? `${left} ${left === 1 ? 'shot' : 'shots'} left. Take a sample shot.` : 'All 12 taken.'); }
+let nudge = setInterval(() => { if (!touched && !calm && fire.on && !document.hidden) { shut.classList.remove('nudge'); void shut.offsetWidth; shut.classList.add('nudge'); setTimeout(() => !touched && fire.pop(14, 1.15), 260); } }, 5200);
+function eject(p, i) {
+  const a = at(i), up = {x: 0, y: -S * .5, r: 0, s: 1.3}; p.classList.remove('dev'); p.style.zIndex = 16; set(p, a); void p.offsetWidth; p.classList.add('on'); if (calm) { p.style.zIndex = i + 1; return; } p.classList.add('dev');
+  p.animate([{transform: T({x: 0, y: -S * .08, r: 0, s: .5}), easing: 'cubic-bezier(.2,.7,.3,1)'}, {transform: T(up), offset: .4, easing: 'linear'}, {transform: T({...up, y: up.y - 3}), offset: .52, easing: 'cubic-bezier(.4,0,.15,1)'}, {transform: T(a)}], {duration: 980}).onfinish = () => { p.style.zIndex = i + 1; };
+}
+function finish() { ended = true; ring.classList.add('end'); fire.stop(); prints.forEach((p, i) => { p.style.zIndex = i + 1; glide(p, page(i), 760, calm ? 0 : i * 45); }); $('tip').innerHTML = 'That was one guest. Now picture fifty.<button class="lnk" id="again">Take them again</button>'; $('again').onclick = again; if (document.activeElement === shut) $('again').focus({preventScroll: true}); }
+function again() { ended = false; left = N; ring.classList.remove('end'); prints.forEach(p => p.classList.remove('on', 'dev')); touched = false; place(); arrive(); show(); fire.start(); $('tip').textContent = 'Go on, take one.'; shut.focus({preventScroll: true}); }
 shut.onclick = () => {
-  if (!left) { left = N; prints.forEach(p => p.classList.remove('on')); $('tip').textContent = 'Go on, take one.'; }
-  else { loadPrints(); prints[N - left].classList.add('on'); left--; click(); if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {} if (!calm) { $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go'); fire.pop(left ? 16 : 90, left ? 1.2 : 1.9); }
-    if (SAY[left]) $('tip').textContent = SAY[left]; if (!left) $('tip').innerHTML = 'That was one guest. Now picture fifty.'; }
-  KSpark.light(rays, N, left); $('n').textContent = left || N; $('nl').textContent = left ? (left === 1 ? 'shot left' : 'shots left') : 'taken'; shut.setAttribute('aria-label', left ? `${left} ${left === 1 ? 'shot' : 'shots'} left. Take a sample shot.` : '12 taken. Start again.');
+  if (!left) return; if (!touched) { touched = true; guests0.forEach((p, i) => { const a = glide(p, away(i), 620, i * 30, 'cubic-bezier(.6,0,.8,.4)'); a ? a.onfinish = () => touched && p.classList.remove('on') : p.classList.remove('on'); }); }
+  const i = N - left; loadPrints(); eject(prints[i], i); left--; click(); if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {} if (!calm) { $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go'); fire.pop(left ? 26 : 110, left ? 1.35 : 2); }
+  if (SAY[left]) $('tip').textContent = SAY[left]; show(); if (!left) setTimeout(finish, calm ? 300 : 1900);
 };
 const see = (el, f, o) => 'IntersectionObserver' in window ? new IntersectionObserver(e => f(e[e.length - 1].isIntersecting), o).observe(el) : f(true);
-see(ring, on => on ? fire.start() : fire.stop()); document.addEventListener('visibilitychange', () => { if (!document.hidden && fire.on && !fire.live) fire.run(); });
+see(ring, on => on && !ended ? fire.start() : fire.stop()); document.addEventListener('visibilitychange', () => { if (!document.hidden && fire.on && !fire.live) fire.run(); });
 /* ---------- the album opens: 3, 2, 1, then night turns to day ---------- */
 const sec = $('open'), D = [...sec.querySelectorAll('.dk')], B = D.map(d => d.querySelector('b')), wall = sec.querySelector('.wall'), h2 = sec.querySelector('h2'), AT = [0, .2, .36, .52]; let tiles = [];
 function build() {
