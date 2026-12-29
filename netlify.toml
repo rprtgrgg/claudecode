@@ -1,0 +1,9 @@
+# Kislapp is plain files: nothing to build
+[build]
+  publish = "."
+  command = ""
+[[redirects]]
+  from = "https://www.kislapp.com/*"
+  to = "https://kislapp.com/:splat"
+  status = 301
+  force = true
