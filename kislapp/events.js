@@ -29,11 +29,20 @@ async function load(open) {
 }
 function events() {
   cur = ''; const today = new Date; today.setHours(0, 0, 0, 0);
-  M.innerHTML = `<div class="head"><h1>Your events</h1><button class="btn" id="new">New event</button></div>` + (list.length ? '<div class="list"></div>' : '<div class="empty"><h2>No events yet</h2><p class="soft">Make one and you get its QR code and links right away.</p></div>') + '<div class="end"><button class="btn bad sm" id="out">Forget me on this device</button></div>';
+  M.innerHTML = `<section id="req" hidden></section><div class="head"><h1>Your events</h1><button class="btn" id="new">New event</button></div>` + (list.length ? '<div class="list"></div>' : '<div class="empty"><h2>No events yet</h2><p class="soft">Make one and you get its QR code and links right away.</p></div>') + '<div class="end"><button class="btn bad sm" id="out">Forget me on this device</button></div>';
   $('new').onclick = form; $('out').onclick = () => { mem.set('kislap.org', ''); KEY = ''; locked('This device has forgotten your organizer link. Paste it here to open your events again.'); };
   const up = list.filter(e => day(e.date) >= today), past = list.filter(e => day(e.date) < today).reverse(), L = M.querySelector('.list');
   for (const e of [...up, ...past]) { const d = day(e.date), b = document.createElement('button'); b.className = 'ev'; b.innerHTML = `<span class="d">${d.toLocaleDateString('en-US', {month: 'short'})}<b>${d.getDate()}</b></span><span><strong>${esc(e.name)}</strong>${e.photos ? `${n(e.photos, 'photo')} from ${n(e.guests, 'guest')}` : 'No photos yet'}${e.messages ? `, ${n(e.messages, 'video message')}` : ''}. ${e.is_open ? 'Album open.' : 'Album locked.'}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>`; b.onclick = () => details(e); L.append(b); }
-  top0();
+  top0(); requests();
+}
+/* people who asked for a date on the website */
+async function requests() {
+  let r; try { r = await api('k_bookings', {p_org: KEY}); } catch (e) { return; } const box = $('req'); if (!box || cur || !Array.isArray(r) || !r.length) return;
+  const fresh = r.filter(b => b.status === 'new'), old = r.filter(b => b.status !== 'new'), tel = c => /^[+\d][\d\s().-]{6,}$/.test(c) ? c.replace(/[^+\d]/g, '') : '', ago = t => { const m = (Date.now() - new Date(t)) / 6e4; return m < 2 ? 'just now' : m < 60 ? `${m | 0} minutes ago` : m < 1440 ? `${n(m / 60 | 0, 'hour')} ago` : `${n(m / 1440 | 0, 'day')} ago`; };
+  const row = b => `<li data-id="${b.id}"><h3>${esc(b.name)}</h3><p>${esc(b.kind === 'Supplier' ? 'Supplier' : b.kind || 'Party')}, ${long(day(b.event_date))}. Up to ${b.guests} guests${b.price ? `, \u20b1${Number(b.price).toLocaleString('en-US')}` : ''}. Asked ${ago(b.created_at)}.</p><div class="row">${tel(b.contact) ? `<a class="btn sm" href="tel:${tel(b.contact)}">Call ${esc(b.contact)}</a>` : ''}<button class="btn two sm" data-c>${tel(b.contact) ? 'Copy number' : `Copy \u201c${esc(b.contact)}\u201d`}</button><button class="btn two sm" data-d="${b.status === 'new' ? 'done' : 'new'}">${b.status === 'new' ? 'Mark as answered' : 'Move back'}</button>${b.status === 'new' ? '' : '<button class="btn bad sm" data-d="delete">Delete</button>'}</div></li>`;
+  box.innerHTML = `<h2>${fresh.length ? n(fresh.length, 'booking request') : 'No new booking requests'}</h2>${fresh.length ? `<ul>${fresh.map(row).join('')}</ul>` : ''}${old.length ? `<details class="more"><summary>Answered (${old.length})</summary><div><ul>${old.map(row).join('')}</ul></div></details>` : ''}`; box.hidden = false;
+  box.querySelectorAll('li').forEach(li => { const b = r.find(x => x.id === li.dataset.id); li.querySelector('[data-c]').onclick = async () => { try { await navigator.clipboard.writeText(b.contact); toast('Copied'); } catch (x) { prompt('Copy this', b.contact); } };
+    li.querySelectorAll('[data-d]').forEach(k => k.onclick = async () => { k.disabled = true; try { const q = await api('k_booking', {p_org: KEY, p_id: b.id, p_do: k.dataset.d}); if (q.error) throw 0; toast({done: 'Marked as answered', new: 'Moved back', delete: 'Deleted'}[k.dataset.d]); box.hidden = true; requests(); } catch (x) { k.disabled = false; toast('No connection. Try again.'); } }); });
 }
 function form() {
   const t = new Date, iso = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; let logo = mem.get('kislap.org.logo');
