@@ -66,14 +66,23 @@ void main(){vec2 e=v-.5;float r=length(e*vec2(asp,1.))/length(vec2(asp,1.)*.5);v
  if(G.x>0.){float y=dot(c,vec3(.3,.59,.11)),k=G.x*(.38+1.5*y*(1.-y)*(1.35-.7*y))*(1.-.75*smoothstep(.72,1.,y));float tk=floor(T*12.);vec2 q=v*res+vec2(h(vec2(tk,3.)),h(vec2(tk,7.)))*97.,z=mat2(.8,.6,-.6,.8)*q;
   float m=n(q*.62)*.9+n(z*.34+11.)*.8+n(q*.17+z*.05+29.)*.35;c+=k*1.5*(m+.28*vec3(n(z*.55+3.),n(q*.55+47.),n(z*.55+83.)));}
  gl_FragColor=vec4(mix(o,clamp(c,0.,1.),mixv),1.);}`;
+/* a simpler version with the same colours, for a phone that cannot run the full one */
+const LITE = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 v;uniform sampler2D t;` + SRC + `uniform sampler2D lut;uniform float mixv;
+vec3 look(vec3 c){float b=c.b*31.,i=floor(b);vec2 u=vec2((c.r*31.+.5)/1024.,(c.g*31.+.5)/32.);return mix(texture2D(lut,u+vec2(i/32.,0)).rgb,texture2D(lut,u+vec2(min(i+1.,31.)/32.,0)).rgb,b-i);}
+void main(){vec3 o=g(v);gl_FragColor=vec4(mix(o,look(o),mixv),1.);}`;
 class Film {
   constructor(canvas) {
-    const g = this.g = canvas.getContext('webgl', {preserveDrawingBuffer: true, antialias: false, alpha: false}); if (!g) throw new Error('no-webgl'); this.c = canvas; this.luts = new Map;
+    const g = this.g = canvas.getContext('webgl', {preserveDrawingBuffer: true, antialias: false, alpha: false}); if (!g) throw new Error('no-webgl'); this.c = canvas; this.luts = new Map; this.small = null;
     g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0);
     const sh = (k, s) => { const o = g.createShader(k); g.shaderSource(o, s); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(o)); return o; };
     const make = (frag, names) => { const p = g.createProgram(); g.attachShader(p, sh(g.VERTEX_SHADER, VERT)); g.attachShader(p, sh(g.FRAGMENT_SHADER, frag)); g.bindAttribLocation(p, 0, 'a'); g.linkProgram(p); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0); const u = {p}; for (const n of names.split(' ')) u[n] = g.getUniformLocation(p, n); return u; };
-    this.bright = make(BRIGHT, 't sc off mir px'); this.blur = make(BLUR, 't px'); this.main = make(FRAG, 't sc off mir lut hal wid T asp mixv F H G res');
-    this.tex = g.createTexture(); this.set(this.tex); this.small = null;
+    try { this.bright = make(BRIGHT, 't sc off mir px'); this.blur = make(BLUR, 't px'); this.main = make(FRAG, 't sc off mir lut hal wid T asp mixv F H G res'); if (!g.getProgramParameter(this.main.p, g.LINK_STATUS) || g.getParameter(g.MAX_TEXTURE_IMAGE_UNITS) < 4) throw 0; this.room(.75); g.bindFramebuffer(g.FRAMEBUFFER, this.small.f[0].b); if (g.checkFramebufferStatus(g.FRAMEBUFFER) !== g.FRAMEBUFFER_COMPLETE) throw 0; } catch (e) { this.lite = true; this.main = make(LITE, 't sc off mir lut mixv'); } g.bindFramebuffer(g.FRAMEBUFFER, null);
+    this.tex = this.set(g.createTexture());
   }
   set(t, f = this.g.LINEAR) { const g = this.g; g.bindTexture(g.TEXTURE_2D, t); for (const [k, x] of [[g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE], [g.TEXTURE_MIN_FILTER, f], [g.TEXTURE_MAG_FILTER, f]]) g.texParameteri(g.TEXTURE_2D, k, x); return t; }
   /* small pictures for the light around bright spots: two at a quarter size, two much smaller */
@@ -85,12 +94,12 @@ class Film {
   /* src: image, canvas or video. Covers the canvas, centred. */
   draw(src, look, {time = 0, mirror = false, mix = 1, zoom = 1, x = 0, y = 0, upload = true} = {}) {
     const g = this.g, w = this.c.width, h = this.c.height, sw = src.videoWidth || src.naturalWidth || src.width, sh = src.videoHeight || src.naturalHeight || src.height; if (!sw || !sh) return false;
-    g.activeTexture(g.TEXTURE0); const L = this.lut(look), R = this.room(w / h).f; g.bindTexture(g.TEXTURE_2D, this.tex);
+    g.activeTexture(g.TEXTURE0); const L = this.lut(look), R = this.lite ? null : this.room(w / h).f; g.bindTexture(g.TEXTURE_2D, this.tex);
     if (upload || this.src !== src) { g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true); g.texImage2D(g.TEXTURE_2D, 0, g.RGB, g.RGB, g.UNSIGNED_BYTE, src); } this.src = src;
     const a = sw / sh, b = w / h, cover = u => { g.uniform2f(u.sc, (a > b ? b / a : 1) / zoom, (a > b ? 1 : a / b) / zoom); g.uniform2f(u.off, x, y); g.uniform1f(u.mir, mirror ? 1 : 0); }, pass = (u, from, to, px, py) => { g.useProgram(u.p); g.bindFramebuffer(g.FRAMEBUFFER, to.b); g.viewport(0, 0, to.w, to.h); g.bindTexture(g.TEXTURE_2D, from); g.uniform1i(u.t, 0); if (u.sc) cover(u); g.uniform2f(u.px, px, py); g.drawArrays(g.TRIANGLES, 0, 3); };
-    pass(this.bright, this.tex, R[0], 1 / R[0].w, 1 / R[0].h); pass(this.blur, R[0].t, R[1], 1.1 / R[0].w, 0); pass(this.blur, R[1].t, R[0], 0, 1.1 / R[0].h); pass(this.blur, R[0].t, R[2], 1.5 / R[2].w, 0); pass(this.blur, R[2].t, R[3], 0, 1.5 / R[2].h);
-    const u = this.main; g.bindFramebuffer(g.FRAMEBUFFER, null); g.useProgram(u.p); g.viewport(0, 0, w, h); [[this.tex, u.t], [L, u.lut], [R[0].t, u.hal], [R[3].t, u.wid]].forEach(([t, l], i) => { g.activeTexture(g.TEXTURE0 + i); g.bindTexture(g.TEXTURE_2D, t); g.uniform1i(l, i); }); g.activeTexture(g.TEXTURE0); cover(u);
-    g.uniform1f(u.T, time); g.uniform1f(u.asp, b); g.uniform1f(u.mixv, mix); g.uniform4f(u.F, 0, look.soft, look.vig, look.flash); g.uniform4f(u.H, ...look.halo[1], look.halo[0]); g.uniform2f(u.G, look.grain, look.glow); const s = Math.min(1, 1100 / h); g.uniform2f(u.res, w * s, h * s);
+    if (R) { pass(this.bright, this.tex, R[0], 1 / R[0].w, 1 / R[0].h); pass(this.blur, R[0].t, R[1], 1.1 / R[0].w, 0); pass(this.blur, R[1].t, R[0], 0, 1.1 / R[0].h); pass(this.blur, R[0].t, R[2], 1.5 / R[2].w, 0); pass(this.blur, R[2].t, R[3], 0, 1.5 / R[2].h); }
+    const u = this.main; g.bindFramebuffer(g.FRAMEBUFFER, null); g.useProgram(u.p); g.viewport(0, 0, w, h); [[this.tex, u.t], [L, u.lut], ...(R ? [[R[0].t, u.hal], [R[3].t, u.wid]] : [])].forEach(([t, l], i) => { g.activeTexture(g.TEXTURE0 + i); g.bindTexture(g.TEXTURE_2D, t); g.uniform1i(l, i); }); g.activeTexture(g.TEXTURE0); cover(u);
+    g.uniform1f(u.mixv, mix); if (R) { g.uniform1f(u.T, time); g.uniform1f(u.asp, b); g.uniform4f(u.F, 0, look.soft, look.vig, look.flash); g.uniform4f(u.H, ...look.halo[1], look.halo[0]); g.uniform2f(u.G, look.grain, look.glow); const s = Math.min(1, 1100 / h); g.uniform2f(u.res, w * s, h * s); }
     g.drawArrays(g.TRIANGLES, 0, 3); return true;
   }
 }
