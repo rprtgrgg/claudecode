@@ -33,7 +33,7 @@ dialog{border:0;border-radius:30px;background:var(--card);color:var(--fg);paddin
 </style></head><body>
 <header><div class="bar"><svg class="logo" role="img" aria-label="Kislapp" viewBox="-19 -248 852 335"><g class="w" fill="none" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -172V0M68 -102L0 -44M27 -67L72 0"/><path d="M130 -96V0"/><path d="M254 -84C248 -97 235 -104 217 -104H213C193 -104 180 -94 180 -78S193 -54 217 -51S257 -42 257 -25S241 2 219 2H214C195 2 180 -6 174 -20"/><path d="M313 -172V-36C313 -12 322 0 344 0"/><path d="M488 -51A53 53 0 1 1 382 -51A53 53 0 1 1 488 -51M488 -104V0"/><path d="M546 -51A53 53 0 1 1 652 -51A53 53 0 1 1 546 -51M546 -104V68"/><path d="M708 -51A53 53 0 1 1 814 -51A53 53 0 1 1 708 -51M708 -104V68"/></g><path d="M130 -213L130 -240M143.5 -209.38L151.15 -222.63M153.38 -199.5L176.76 -213M157 -186L172.3 -186M153.38 -172.5L176.76 -159M143.5 -162.61L151.15 -149.36M130 -159L130 -132M116.5 -162.61L108.85 -149.36M106.61 -172.5L83.23 -158.99M103 -186L87.7 -186M106.61 -199.5L83.23 -213M116.49 -209.38L108.84 -222.63" class="s"/><circle cx="130" cy="-186" r="10.5"/></svg><p class="who" id="who"></p></div></header>
 <main class="wrap2" id="main"><p class="soft">Opening the album…</p></main><div id="toast" role="status"></div>
-<script src="cloud.js?v=1230a"></script><script>
+<script src="cloud.js?v=1230b"></script><script>
 /* For the photographer and the photo booth: their own photos, into the same album as the guests' photos. Opened with a private link (?e=event#c=key). */
 (async () => {
 const $ = i => document.getElementById(i), M = $('main'), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
