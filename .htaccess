@@ -1,0 +1,24 @@
+# Hostinger (LiteSpeed) version of the rules in _headers
+ErrorDocument 404 /404.html
+Options -Indexes
+RewriteEngine On
+RewriteRule (^|/)\.git - [R=404,L]
+RewriteRule ^(netlify\.toml|_headers)$ - [R=404,L]
+RewriteCond %{HTTP_HOST} ^www\.kislapp\.com$ [NC]
+RewriteRule ^(.*)$ https://kislapp.com/$1 [R=301,L]
+<IfModule mod_headers.c>
+Header set X-Content-Type-Options "nosniff"
+Header set Referrer-Policy "strict-origin-when-cross-origin"
+Header set Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+<If "%{REQUEST_URI} =~ m#^/camera/#">
+Header set X-Robots-Tag "noindex"
+</If>
+<FilesMatch "\.(woff2|mp3)$">
+Header set Cache-Control "public, max-age=2592000"
+</FilesMatch>
+<FilesMatch "\.(webp|mp4)$">
+Header set Cache-Control "public, max-age=604800"
+</FilesMatch>
+</IfModule>
+AddType image/webp .webp
+AddType font/woff2 .woff2
