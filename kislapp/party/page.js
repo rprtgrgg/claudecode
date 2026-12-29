@@ -12,10 +12,10 @@ let APP = document.querySelector('a.demo').href; if (/Android/.test(navigator.us
 const N = 12, ring = $('ring'), shut = $('shut'), rays = shut.querySelector('svg'), alb = $('alb'), fire = new KSpark.Fire($('fire'), {rate: 34, reach: .8, day: true}), prints = [], guests0 = []; let left = N, snd, W, H, w, S, touched = false, ended = false;
 KSpark.light(rays, N, N);
 const card = (u, i) => { const p = document.createElement('div'); p.className = 'pr'; p.innerHTML = '<i><b></b></i>'; p.u = u; p.style.setProperty('--t', 3.2 + (i * 7 % 5) * .5 + 's'); p.style.setProperty('--q', -(i * 1.3 % 4) + 's'); return p; };
-for (let i = 0; i < N; i++) { const p = card(`i/h${i}.webp`, i); ring.insertBefore(p, $('fire')); prints.push(p); }
+for (let i = 0; i < N; i++) { const p = card(`i/h${i}.webp?2`, i); ring.insertBefore(p, $('fire')); prints.push(p); }
 /* five photos that other guests already took, half off the edge of the table */
 const LAY = [[-1, -.66, -13, 5], [1.03, -.74, 12, 7], [-1.06, .3, 9, 1], [1.02, .34, -9, 11], [-.44, .83, -6, 2]];
-LAY.forEach(([,, , n], i) => { const p = card(`i/h${n}.webp`, i + 3); ring.insertBefore(p, prints[0]); guests0.push(p); });
+LAY.forEach(([,, , n], i) => { const p = card(`i/h${n}.webp?2`, i + 3); ring.insertBefore(p, prints[0]); guests0.push(p); });
 const load = p => { const b = p.querySelector('b'); if (!b.style.backgroundImage) b.style.backgroundImage = `url(${p.u})`; }, loadPrints = () => prints.forEach(load);
 const at = i => { const a = (N - 1 - i) * Math.PI * 2 / N; return {x: Math.sin(a) * (W / 2 - w * .56), y: -Math.cos(a) * (H / 2 - w * .74), r: (i * 37) % 17 - 8, s: 1}; }, lay = i => ({x: LAY[i][0] * (W / 2 - w * (wide.matches ? .66 : .12)), y: LAY[i][1] * (H / 2 - w * .5), r: LAY[i][2], s: wide.matches ? 1.16 : 1.22}), away = i => { const a = lay(i), q = 1 + 260 / Math.hypot(a.x, a.y); return {x: a.x * q, y: a.y * q, r: a.r * 3, s: a.s}; };
 /* the finished roll: twelve prints on one album page */
@@ -49,7 +49,7 @@ see(ring, on => on && !ended ? fire.start() : fire.stop()); document.addEventLis
 const sec = $('open'), D = [...sec.querySelectorAll('.dk')], B = D.map(d => d.querySelector('b')), wall = sec.querySelector('.wall'), h2 = sec.querySelector('h2'); let tiles = [];
 function build() {
   wall.textContent = ''; tiles = []; const W = innerWidth, H = sec.querySelector('.stage').clientHeight, w = wide.matches ? 158 : Math.max(84, W * .235), h = w / .75, gx = w * (wide.matches ? 1.2 : 1.12), gy = h * 1.1, band = Math.max(h2.offsetHeight / 2 + (wide.matches ? 46 : 26), 70), nc = Math.ceil(W / gx / 2) + 2; let n = 0;
-  for (let r = 0; band + r * gy < H / 2 + 10; r++) for (const s of [-1, 1]) for (let c = -nc; c <= nc; c++) { const x = (c + (r % 2 ? .5 : 0)) * gx, y = s * (band + h / 2 + r * gy); if (Math.abs(x) > W / 2 + w * 1.4) continue; const e = document.createElement('i'), k = (c * 5 + (s * (r + 1)) * 3 + 96) % 24; e.style.cssText = `width:${w}px;margin:${-h / 2}px 0 0 ${-w / 2}px`; e.dataset.u = k < 12 ? `i/w${k}.webp` : `i/p${k - 12}.webp`; wall.append(e); tiles.push({e, x, y, d: Math.hypot(x, y * 1.2) / Math.hypot(W / 2, H / 2), s, r}); n++; }
+  for (let r = 0; band + r * gy < H / 2 + 10; r++) for (const s of [-1, 1]) for (let c = -nc; c <= nc; c++) { const x = (c + (r % 2 ? .5 : 0)) * gx, y = s * (band + h / 2 + r * gy); if (Math.abs(x) > W / 2 + w * 1.4) continue; const e = document.createElement('i'), k = (c * 5 + (s * (r + 1)) * 3 + 96) % 24; e.style.cssText = `width:${w}px;margin:${-h / 2}px 0 0 ${-w / 2}px`; e.dataset.u = k < 12 ? `i/w${k}.webp?2` : `i/p${k - 12}.webp?2`; wall.append(e); tiles.push({e, x, y, d: Math.hypot(x, y * 1.2) / Math.hypot(W / 2, H / 2), s, r}); n++; }
 }
 let ready = false; const fill = () => { if (ready) return; ready = true; tiles.forEach(t => t.e.style.backgroundImage = `url(${t.e.dataset.u})`); };
 build(); let lw = innerWidth; addEventListener('resize', () => { if (innerWidth !== lw) { lw = innerWidth; build(); if (ready) { ready = false; fill(); } tick(); } }); see(sec, on => on && fill(), {rootMargin: '120% 0px'});
