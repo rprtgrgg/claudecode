@@ -65,8 +65,8 @@ let due = false; addEventListener('scroll', () => { if (!due) { due = true; requ
 /* ---------- a small party: 15 guests ---------- */
 const fif = $('fif'); for (let i = 0; i < 15; i++) { const e = document.createElement('i'); e.style.transform = `rotate(${((i * 29) % 11 - 5) * .55}deg)`; fif.append(e); } see(fif, on => on && [...fif.children].forEach((e, i) => { if (!e.style.backgroundImage) e.style.backgroundImage = `url(i/${[ 'w5', 'p8', 'p0', 'w7', 'w2', 'p3', 'w10', 'p2', 'w3', 'p6', 'w11', 'p5', 'w8', 'p1', 'w6'][i]}.webp)`; }), {rootMargin: '400px'});
 /* ---------- the video ---------- */
-const vid = $('vid'), pick = () => wide.matches ? 'wide' : 'tall'; const post = () => $('post') && ($('post').src = `v/${pick()}.webp`); post(); wide.addEventListener && wide.addEventListener('change', post);
-const play = () => { if (vid.querySelector('video')) return vid.querySelector('video').play(); const v = document.createElement('video'); v.src = `v/${pick()}.mp4`; v.controls = v.playsInline = v.autoplay = true; v.poster = `v/${pick()}.webp`; vid.replaceChildren(v); v.play().catch(() => {}); }; vid.querySelector('button').onclick = play;
+const vid = $('vid'), pick = () => wide.matches ? 'wide' : 'tall'; const post = () => $('post') && ($('post').src = `v/${pick()}.webp?2`); post(); wide.addEventListener && wide.addEventListener('change', post);
+const play = () => { if (vid.querySelector('video')) return vid.querySelector('video').play(); const v = document.createElement('video'); v.src = `v/${pick()}.mp4?2`; v.controls = v.playsInline = v.autoplay = true; v.poster = `v/${pick()}.webp?2`; vid.replaceChildren(v); v.play().catch(() => {}); }; vid.querySelector('button').onclick = play;
 document.querySelectorAll('[data-play]').forEach(a => a.onclick = () => setTimeout(play, calm ? 0 : 700));
 /* ---------- the price and the booking ---------- */
 const guests = () => +document.querySelector('[name=g]:checked').value, peso = n => '₱' + n.toLocaleString('en-US'); let was = '';
