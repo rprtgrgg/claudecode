@@ -1,6 +1,6 @@
 /* The organizer's page: make an event, get its QR code and links, delete it. Opened with a private link (#o=...). */
 {
-const $ = i => document.getElementById(i), M = $('main'), HOME = new URL('../', location.href).href.split(/[?#]/)[0] + (/^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? 'index.html' : '');
+const $ = i => document.getElementById(i), M = $('main'), HOME = new URL('../', document.baseURI).href.split(/[?#]/)[0] + (/^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? 'index.html' : '');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]), pad = n => String(n).padStart(2, '0');
 const day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }, long = d => d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'}), n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
 const what = e => [e.photos && n(e.photos, 'photo'), e.messages && n(e.messages, 'video message')].filter(Boolean).join(' and ');
@@ -100,7 +100,7 @@ async function wipe(e) {
 }
 $('dn').onclick = () => $('del').close();
 /* ---------- start ---------- */
-const h = readKey(location.hash); if (h) { KEY = h; history.replaceState(null, '', location.pathname); } else KEY = mem.get('kislap.org');
+const h = readKey(location.hash); if (h) { KEY = h; history.replaceState(null, '', location.origin + location.pathname); } else KEY = mem.get('kislap.org');
 KEY ? load() : locked();
-addEventListener('hashchange', () => { const k = readKey(location.hash); if (k) { KEY = k; history.replaceState(null, '', location.pathname); load(); } });
+addEventListener('hashchange', () => { const k = readKey(location.hash); if (k) { KEY = k; history.replaceState(null, '', location.origin + location.pathname); load(); } });
 }
