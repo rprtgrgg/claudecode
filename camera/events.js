@@ -7,7 +7,7 @@ const what = e => [e.photos && n(e.photos, 'photo'), e.messages && n(e.messages,
 const gone = e => new Date(new Date(e.until) - 864e5).toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'});
 const mem = {get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }};
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>';
-let KEY = '', list = [], cur = '', tt;
+let KEY = '', list = [], cur = '', tt, ST = {}, later = false, byLink = false;
 const readKey = s => (/(?:^|[#&?]o=)([a-f0-9]{40,})/.exec(s.trim()) || [])[1] || '';
 const toast = m => { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 2800); };
 async function api(fn, args) {
@@ -16,21 +16,50 @@ async function api(fn, args) {
 }
 const top0 = () => scrollTo(0, 0);
 /* ---------- screens ---------- */
+const PW = (id, label, auto, hint) => `<label>${label}<span class="mus"><input id="${id}" type="password" autocomplete="${auto}" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="72"><button type="button" class="btn two" data-see="${id}" aria-label="Show ${label.toLowerCase()}">Show</button></span>${hint ? `<small>${hint}</small>` : ''}</label>`;
+const NAME = v => `<label>Username<input id="un" name="username" value="${esc(v || '')}" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30"></label>`;
+const see = () => M.querySelectorAll('[data-see]').forEach(b => b.onclick = () => { const i = $(b.dataset.see), on = i.type === 'password'; i.type = on ? 'text' : 'password'; b.textContent = on ? 'Hide' : 'Show'; });
+const bad = (m, id) => { $('er').textContent = m; $('er').hidden = !m; M.querySelectorAll('[aria-invalid]').forEach(i => i.removeAttribute('aria-invalid')); if (id) { $(id).setAttribute('aria-invalid', 'true'); $(id).focus(); } };
+const WAIT = 'Too many wrong tries. Wait 15 minutes, then try again.', NET = 'It did not go through. Check your internet, then try again.';
+M.addEventListener('input', () => { if ($('er') && !$('er').hidden) bad(''); });
+/* sign in with a username and password; the private link is the spare key */
 function locked(msg) {
-  $('who').textContent = ''; M.innerHTML = `<h1>This page is for organizers</h1><p class="soft" style="margin:10px 0 22px;max-width:34em">${esc(msg || 'Open it with your private organizer link. If you have the link, you can also paste it here.')}</p><form id="kf"><label>Organizer link<input id="ki" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></label><div><button class="btn">Open my events</button></div></form>`;
-  $('kf').onsubmit = e => { e.preventDefault(); const k = readKey($('ki').value); if (!k) return toast('That link is not complete. Copy it again.'); KEY = k; load(); };
+  $('who').textContent = ''; KEY = ''; ST = {};
+  M.innerHTML = `<h1>Sign in</h1><p class="soft" style="margin:10px 0 24px;max-width:34em">${esc(msg || 'Your events and booking requests are in here.')}</p><form id="lf" novalidate>${NAME(mem.get('kislap.user'))}${PW('pw', 'Password', 'current-password')}<p id="er" class="er" role="alert" hidden></p><div><button class="btn">Sign in</button></div></form><details class="more" style="margin-top:36px;max-width:640px"><summary>No password yet, or forgot it?</summary><form id="kf" style="padding:2px 0 24px"><p class="soft">Open your private organizer link, or paste it here. Then you can make a new password.</p><label>Private organizer link<input id="ki" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></label><div><button class="btn two">Open with my link</button></div></form></details>`;
+  see(); top0();
+  $('lf').onsubmit = async e => {
+    e.preventDefault(); const u = $('un').value.trim(), w = $('pw').value, b = M.querySelector('#lf .btn:not(.two)'); if (!u) return bad('Type your username.', 'un'); if (!w) return bad('Type your password.', 'pw');
+    bad(''); b.disabled = true; b.textContent = 'Signing in…'; let r; try { r = await api('k_login', {p_login: u, p_pass: w}); } catch (x) { r = {error: 'net'}; }
+    if (r.ok) { KEY = r.key; mem.set('kislap.user', u.toLowerCase()); return load(); }
+    b.disabled = false; b.textContent = 'Sign in'; r.error === 'wrong' ? bad('Wrong username or password.', 'pw') : bad(r.error === 'slow' ? WAIT : NET);
+  };
+  $('kf').onsubmit = e => { e.preventDefault(); const k = readKey($('ki').value); if (!k) return toast('That link is not complete. Copy it again.'); KEY = byLink = k; load(); };
+}
+/* make a password, or change it */
+function setup() {
+  cur = 'setup'; const ask = ST.has && !ST.link;
+  M.innerHTML = `${ST.has ? `<button class="back" id="bk">${BACK}Your events</button>` : ''}<h1>${ST.has ? 'Change your password' : 'Make your password'}</h1><p class="soft" style="margin:10px 0 24px;max-width:34em">${ST.has ? 'Your other phones and computers will be signed out.' : 'Next time, just open events.kislapp.com and sign in. Keep your private link somewhere safe. It is your spare key if you forget the password.'}</p><form id="pf" novalidate>${NAME(ST.login || ST.name)}${ask ? PW('po', 'Current password', 'current-password') : ''}${PW('pw', 'New password', 'new-password', 'At least 8 characters. Do not use one from another account.')}<p id="er" class="er" role="alert" hidden></p><div class="row"><button class="btn">Save password</button>${ST.has ? '' : '<button type="button" class="btn two" id="nn">Not now</button>'}</div></form>`;
+  see(); top0(); if ($('bk')) $('bk').onclick = events; if ($('nn')) $('nn').onclick = () => { later = true; events(); };
+  $('pf').onsubmit = async e => {
+    e.preventDefault(); const u = $('un').value.trim(), w = $('pw').value, o = ask ? $('po').value : null, b = M.querySelector('#pf .btn:not(.two)');
+    if (!/^[a-z0-9][a-z0-9._-]{2,29}$/i.test(u)) return bad('Use 3 to 30 letters or numbers for the username, with no spaces.', 'un'); if (ask && !o) return bad('Type your current password.', 'po'); if (w.length < 8) return bad('Use at least 8 characters.', 'pw');
+    bad(''); b.disabled = true; b.textContent = 'Saving…'; let r; try { r = await api('k_set_login', {p_org: KEY, p_login: u, p_pass: w, p_old: o}); } catch (x) { r = {error: 'net'}; }
+    if (r.ok) { KEY = r.key; mem.set('kislap.user', r.login); await load(); return toast('Password saved'); }
+    b.disabled = false; b.textContent = 'Save password'; const [m, id] = {wrong: ['That is not your current password.', 'po'], taken: ['Someone already uses that username. Choose another.', 'un'], bad_name: ['Use 3 to 30 letters or numbers for the username, with no spaces.', 'un'], short: ['Use at least 8 characters.', 'pw'], long: ['That password is too long.', 'pw'], easy: ['That one is too easy to guess. Choose another.', 'pw'], slow: [WAIT]}[r.error] || [NET]; bad(m, id);
+  };
 }
 function offline() { M.innerHTML = '<h1>No connection</h1><p class="soft" style="margin:10px 0 20px">Your events are safe. Check your internet, then try again.</p><button class="btn" id="re">Try again</button>'; $('re').onclick = () => load(); }
 async function load(open) {
-  let r; try { r = await api('k_my_events', {p_org: KEY}); } catch (e) { return offline(); }
-  if (r.error) { mem.set('kislap.org', ''); return locked('That organizer link does not work. Copy it again and paste it here.'); }
-  mem.set('kislap.org', KEY); list = r.events; $('who').textContent = r.name;
+  let r, t; try { [r, t] = await Promise.all([api('k_my_events', {p_org: KEY}), api('k_login_state', {p_org: KEY})]); } catch (e) { return offline(); }
+  if (r.error) { mem.set('kislap.org', ''); return locked(KEY === byLink ? 'That private link does not work. Copy it again and paste it below.' : 'You were signed out. Sign in again.'); }
+  mem.set('kislap.org', KEY); list = r.events; $('who').textContent = r.name; ST = {...t, name: r.name.toLowerCase().replace(/[^a-z0-9._-]+/g, '')};
+  if (ST.link && !ST.has && !later && !open) return setup();
   const e = open && list.find(x => x.slug === open); e ? details(e) : events();
 }
 function events() {
   cur = ''; const today = new Date; today.setHours(0, 0, 0, 0);
-  M.innerHTML = `<section id="req" hidden></section><div class="head"><h1>Your events</h1><button class="btn" id="new">New event</button></div>` + (list.length ? '<div class="list"></div>' : '<div class="empty"><h2>No events yet</h2><p class="soft">Make one and you get its QR code and links right away.</p></div>') + '<div class="end"><button class="btn bad sm" id="out">Forget me on this device</button></div>';
-  $('new').onclick = form; $('out').onclick = () => { mem.set('kislap.org', ''); KEY = ''; locked('This device has forgotten your organizer link. Paste it here to open your events again.'); };
+  M.innerHTML = `<section id="req" hidden></section><div class="head"><h1>Your events</h1><button class="btn" id="new">New event</button></div>` + (list.length ? '<div class="list"></div>' : '<div class="empty"><h2>No events yet</h2><p class="soft">Make one and you get its QR code and links right away.</p></div>') + `<div class="end"><div class="row"><button class="btn two sm" id="cp">${ST.has ? 'Change password' : 'Make a password'}</button><button class="btn two sm" id="out">Sign out</button></div></div>`;
+  $('new').onclick = form; $('cp').onclick = setup; $('out').onclick = () => { api('k_logout', {p_org: KEY}).catch(() => {}); mem.set('kislap.org', ''); locked('You are signed out on this device.'); };
   const up = list.filter(e => day(e.date) >= today), past = list.filter(e => day(e.date) < today).reverse(), L = M.querySelector('.list');
   for (const e of [...up, ...past]) { const d = day(e.date), b = document.createElement('button'); b.className = 'ev'; b.innerHTML = `<span class="d">${d.toLocaleDateString('en-US', {month: 'short'})}<b>${d.getDate()}</b></span><span><strong>${esc(e.name)}</strong>${e.photos ? `${n(e.photos, 'photo')} from ${n(e.guests, 'guest')}` : 'No photos yet'}${e.messages ? `, ${n(e.messages, 'video message')}` : ''}. ${e.is_open ? 'Album open.' : 'Album locked.'}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>`; b.onclick = () => details(e); L.append(b); }
   top0(); requests();
@@ -100,7 +129,7 @@ async function wipe(e) {
 }
 $('dn').onclick = () => $('del').close();
 /* ---------- start ---------- */
-const h = readKey(location.hash); if (h) { KEY = h; history.replaceState(null, '', location.origin + location.pathname); } else KEY = mem.get('kislap.org');
+const h = readKey(location.hash); if (h) { KEY = byLink = h; history.replaceState(null, '', location.origin + location.pathname); } else KEY = mem.get('kislap.org');
 KEY ? load() : locked();
-addEventListener('hashchange', () => { const k = readKey(location.hash); if (k) { KEY = k; history.replaceState(null, '', location.origin + location.pathname); load(); } });
+addEventListener('hashchange', () => { const k = readKey(location.hash); if (k) { KEY = byLink = k; later = false; history.replaceState(null, '', location.origin + location.pathname); load(); } });
 }
