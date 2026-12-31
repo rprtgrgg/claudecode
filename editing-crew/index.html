@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Editing crew</title>
+<meta name="claude:search" content="A working video editor for talking-head clips. Drop a video and several named cursors edit it at the same time: cuts, framing, captions, titles, cards, sounds and music. Every block on the timeline can be moved, trimmed, retyped or deleted, with a live preview and MP4 export. Aluminium look with an orange playhead; similar to CapCut or Descript.">
+<meta name="description" content="Drop a talking-head video. A crew of cursors cuts it, captions it, adds titles, sounds and music, and you can change everything. Free, in your browser.">
+<meta property="og:title" content="Editing crew"><meta property="og:description" content="Drop a video and watch a crew of cursors edit it. Free, in your browser."><meta property="og:image" content="https://rprtgrgg.github.io/claudecode/editing-crew/preview.jpg"><meta name="twitter:card" content="summary_large_image">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+@font-face{font-family:"Bricolage Grotesque";src:url(assets/fonts/BricolageGrotesque.woff2) format("woff2");font-weight:200 800}
+@font-face{font-family:"Hanken Grotesk";src:url(assets/fonts/HankenGrotesk.woff2) format("woff2");font-weight:100 900}
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#0c0d0e,#f0f1f2);--mut:light-dark(#55595f,#a2a7ae);--line:light-dark(#c9ccd0,#34373b);--pan:light-dark(#f7f8f8,#1d1f22);--lane:light-dark(#dddfe2,#24272a);--hot:#ff4f00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Geist,system-ui,sans-serif;overflow-x:clip}
+h1,h2,p{margin:0}h1{font-size:24px;font-weight:500;line-height:1.1;letter-spacing:-.02em}h2{font-size:16px;font-weight:600}
+button,input,select{font:inherit;color:inherit}button,.btn{min-height:40px;padding:0 13px;border:1px solid var(--line);border-radius:8px;background:var(--pan);cursor:pointer;white-space:nowrap}
+button.go{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled{opacity:.4;cursor:default}button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+input:not([type=range],[type=checkbox],[type=color]),select{width:100%;min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}
+input[type=range]{width:100%;accent-color:var(--hot);min-height:28px}input[type=checkbox]{width:20px;height:20px;accent-color:var(--hot)}input[type=color]{width:52px;height:36px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--pan)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:1px}[hidden]{display:none!important}.m{color:var(--mut)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{max-width:1500px;margin:auto;padding:12px clamp(12px,2vw,24px) 32px;position:relative}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:12px}.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#sub{font-size:14px}
+.drop{display:grid;place-items:center;align-content:center;text-align:center;gap:12px;min-height:60vh;border:2px dashed var(--line);border-radius:14px;padding:28px;background:var(--pan)}.drop.on{border-color:var(--hot)}.drop h2{font-size:26px;font-weight:500}
+#err{color:light-dark(#b4282d,#ff8a7a);max-width:60ch}
+</style>
+<main id="main">
+<header>
+  <div><h1>Editing crew</h1><p class="m" id="sub" aria-live="polite">Drop a video and the crew edits it</p></div>
+  <div class="bar" id="ctl" hidden>
+    <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
+    <button class="share">Share</button><button id="new">New video</button><button id="again">Redo the edit</button><button class="go" id="save">Export MP4</button>
+  </div>
+</header>
+<section class="drop" id="drop">
+  <h2>Drop your talking-head video here</h2>
+  <p class="m">MP4 or MOV, up to 10 minutes. The video stays on this device.</p>
+  <input id="file" type="file" accept="video/*,.mp4,.mov,.m4v,.webm" hidden>
+  <div class="bar"><button class="go" id="pick">Choose a video</button><button id="last" hidden>Open my last edit</button><button id="demo" hidden>Open the sample</button></div>
+  <div class="bar"><button id="set">Settings</button><button class="share">Share this editor</button></div>
+  <p id="err" role="alert"></p>
+</section>
+<style>
+#room{display:grid;grid-template-columns:minmax(200px,270px) minmax(0,1fr) minmax(240px,300px);gap:12px}
+.pan{background:var(--pan);border-radius:12px;padding:12px}
+#stage{display:grid;gap:8px;align-content:start}#view{max-width:100%;height:auto;max-height:max(300px,calc(100vh - 452px));display:block;margin:auto;border-radius:12px;background:#15120f;cursor:pointer}
+.play{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
+#mid{display:grid;gap:12px;align-content:start}
+.crew{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.crew div{display:grid;grid-template-columns:11px 1fr;gap:0 7px;align-content:start;padding:7px 9px;background:var(--pan);border-radius:8px;font-size:13px;line-height:1.3}.crew i{width:11px;height:11px;border-radius:50%;margin-top:3px;box-shadow:0 0 0 1px #0004}.crew b{font-weight:600}.crew span{grid-column:2;color:var(--mut);height:1.3em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.words{line-height:1.9;max-height:max(220px,calc(100vh - 536px));overflow-y:auto}.words p.hint{line-height:1.4;font-size:13px;margin-bottom:6px}
+.w{display:inline;min-height:0;border:0;background:none;padding:2px;border-radius:4px;white-space:normal}.w.cut{text-decoration:line-through 2px #e5484d;color:var(--mut)}.w.now{background:var(--hot);color:#0c0d0e}.w.sel{box-shadow:0 0 0 2px var(--hot)}
+#insp{display:grid;gap:10px;align-content:start;max-height:max(350px,calc(100vh - 402px));overflow-y:auto}#insp label{display:grid;gap:4px;font-size:13px;color:var(--mut)}#insp label.row{grid-template-columns:auto 1fr;align-items:center;gap:10px;color:var(--ink);font-size:14px}.tabs{display:flex;gap:4px;flex-wrap:wrap}.tabs button{min-height:34px;padding:0 10px}.two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+</style>
+<section id="room" hidden>
+  <div id="stage"><canvas id="view" width="540" height="960" aria-label="Preview of the edited video"></canvas><div class="play"><button class="go" id="play">Play</button><span id="time">0:00.0 / 0:00.0</span></div></div>
+  <div id="mid"><div class="crew" id="crew"></div>
+    <div class="pan words"><p class="m hint" id="hint">Tap a word to jump to it, fix it or cut it. Crossed-out words are not in the video.</p><div id="txt"></div></div></div>
+  <div class="pan" id="insp"></div>
+<style>
+#tl{grid-column:1/-1}.tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}.tools button{min-height:36px}.tools .sp{flex:1}
+.tlg{display:grid;grid-template-columns:74px minmax(0,1fr);gap:8px}.nm span{display:flex;align-items:center;height:34px;margin-top:4px;font-size:13px}.nm span:first-child{height:22px;margin:0}.nm .big{height:44px}
+#sc{overflow-x:auto;overflow-y:hidden;position:relative;border-radius:6px}#in{position:relative;min-width:100%}
+#rul{height:22px;position:relative;cursor:ew-resize;touch-action:none;font-size:12px;color:var(--mut)}#rul i{position:absolute;top:0;bottom:0;border-left:1px solid var(--line);padding-left:4px;font-style:normal}
+.tr{position:relative;height:34px;margin-top:4px;background:var(--lane);border-radius:5px;overflow:hidden}.tr.big{height:44px}
+.b{position:absolute;top:3px;bottom:3px;min-width:5px;border-radius:4px;overflow:hidden;white-space:nowrap;font-size:13px;line-height:28px;padding:0 6px;color:#0c0d0e;cursor:grab;touch-action:none;box-shadow:inset 0 0 0 1px #0004;user-select:none;-webkit-user-select:none}
+.b.big{line-height:38px;background:#d5d9dd}.b svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.b.sel{box-shadow:inset 0 0 0 2.5px var(--hot);z-index:2}.b.sel::before,.b.sel::after{content:"";position:absolute;top:0;bottom:0;width:7px;background:var(--hot);cursor:ew-resize}.b.sel::before{left:0}.b.sel::after{right:0}
+.b.dot{width:14px!important;margin-left:-7px;padding:0;border-radius:7px}.b.dot.sel::before,.b.dot.sel::after,.b.mus::before,.b.mus::after{display:none}.b.mus{cursor:pointer}
+.b.in{animation:in .3s}@keyframes in{from{transform:scaleY(.1);opacity:0}}.b.bye{background:repeating-linear-gradient(135deg,#e5484d 0 5px,#b4282d 5px 10px);z-index:3;pointer-events:none}
+#ph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--hot);z-index:4;pointer-events:none}#ph::before{content:"";position:absolute;top:0;left:-5px;border:6px solid transparent;border-top:9px solid var(--hot)}
+.cur{position:absolute;left:0;top:0;z-index:20;pointer-events:none;opacity:0;transition:transform .34s cubic-bezier(.3,.7,.2,1),opacity .3s}.cur svg{display:block;width:20px;height:22px}.cur b{position:absolute;left:14px;top:17px;padding:2px 7px;border-radius:4px 9px 9px 9px;font-size:13px;font-weight:600;line-height:1.35;white-space:nowrap;color:#0c0d0e}.cur.hit svg{animation:hit .22s}@keyframes hit{50%{transform:scale(.7)}}
+dialog{border:0;border-radius:14px;background:var(--pan);color:var(--ink);padding:20px;width:min(520px,calc(100vw - 24px))}dialog::backdrop{background:#0009}dialog form{display:grid;gap:12px}dialog label{display:grid;gap:4px}dialog a{color:inherit}.prog{height:8px;border-radius:4px;background:var(--lane);overflow:hidden}.prog i{display:block;height:100%;width:0;background:var(--hot)}
+@media(max-width:1080px){#room{grid-template-columns:minmax(180px,250px) minmax(0,1fr)}#insp{grid-column:1/-1;order:3;max-height:none}#tl{order:2}.crew{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){#room{grid-template-columns:minmax(0,1fr)}#stage{grid-template-columns:minmax(0,150px) minmax(0,1fr);align-items:end}.play{grid-template-columns:1fr}#tl{order:1}#insp{order:2}#mid{order:3}.words{max-height:none}.tlg{grid-template-columns:58px minmax(0,1fr)}.tools button{min-height:40px}}
+</style>
+  <div class="pan" id="tl">
+    <div class="tools"><button id="split" title="Split the clip at the orange line (S)">Split</button><button id="del" title="Delete (Del)" disabled>Delete</button><button data-add="cap">Add caption</button><button data-add="ttl">Add title</button><button data-add="gfx">Add card</button><button data-add="sfx">Add sound</button><span class="sp"></span><button id="zo" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="zi" aria-label="Zoom in">+</button></div>
+    <div class="tlg"><div class="nm"><span></span><span class="big">Video</span><span>Captions</span><span>Titles</span><span>Cards</span><span>Sounds</span><span>Music</span></div>
+      <div id="sc"><div id="in"><div id="rul"></div><div class="tr big" data-l="vid"></div><div class="tr" data-l="cap"></div><div class="tr" data-l="ttl"></div><div class="tr" data-l="gfx"></div><div class="tr" data-l="sfx"></div><div class="tr" data-l="mus"></div><div id="ph"></div></div></div></div>
+  </div>
+</section>
+<dialog id="dset"><form method="dialog"><h2>Settings</h2>
+  <label for="mname">Your name, for the name tag<input id="mname" autocomplete="off"></label><label for="mrole">Under your name<input id="mrole" autocomplete="off"></label>
+  <label for="mlang">You speak<select id="mlang"><option value="tl">Taglish or Tagalog</option><option value="en">English</option><option value="">Let it guess</option></select></label>
+  <label for="mkey">Groq key, for listening in seconds<input id="mkey" type="password" autocomplete="off" placeholder="gsk_…"></label>
+  <div class="m" style="font-size:13px"><b>Free, about a minute to get:</b> open <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>, sign in, choose Create API Key, copy it, paste it above. It stays in this browser. Only your voice is sent to Groq, never the picture.<br><b>No key?</b> Leave it empty. A slower free listener runs on this device after a one-time download of 250 to 760 MB, so use Wi-Fi.</div>
+  <label for="mfix">Spellings it has learned (heard = right, separated by commas)<input id="mfix" autocomplete="off"></label><div class="bar"><button class="go" id="mok">Save</button><button id="mno" value="no">Cancel</button></div></form></dialog>
+<dialog id="dshare"><form method="dialog"><h2>Share</h2><label for="su">The editor. Each person gets their own settings and videos.<input id="su" readonly></label><button type="button" class="go" id="suc">Copy link</button><label for="ss">The editor with my style: look, colors, captions and spellings. Not my name or key.<input id="ss" readonly></label><button type="button" class="go" id="ssc">Copy link with my style</button><p id="sm" class="m" aria-live="polite"></p><button>Close</button></form></dialog>
+<dialog id="dexp"><form method="dialog"><h2 id="xt">Making your video</h2><div class="prog"><i id="xb"></i></div><p class="m" id="xs">Keep this tab open.</p><div class="bar"><button type="button" class="go" id="xsave" hidden>Save the video</button><button id="xno">Cancel</button></div></form></dialog>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
