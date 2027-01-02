@@ -1,0 +1,137 @@
+[
+ {
+  "id": "uwi",
+  "bpm": 76,
+  "bars": 24,
+  "parts": {
+   "A": [
+    0,
+    4
+   ],
+   "B": [
+    4,
+    12
+   ],
+   "C": [
+    12,
+    20
+   ],
+   "D": [
+    20,
+    24
+   ]
+  },
+  "name": "Uwi",
+  "mood": "heartfelt",
+  "about": "soft piano that opens into strings",
+  "lift": 1.35
+ },
+ {
+  "id": "biyahe",
+  "bpm": 104,
+  "bars": 24,
+  "parts": {
+   "A": [
+    0,
+    4
+   ],
+   "B": [
+    4,
+    12
+   ],
+   "C": [
+    12,
+    20
+   ],
+   "D": [
+    20,
+    24
+   ]
+  },
+  "name": "Biyahe",
+  "mood": "travel",
+  "about": "bright acoustic guitar, made for the road",
+  "lift": 1.6
+ },
+ {
+  "id": "tawa",
+  "bpm": 116,
+  "bars": 24,
+  "parts": {
+   "A": [
+    0,
+    4
+   ],
+   "B": [
+    4,
+    12
+   ],
+   "C": [
+    12,
+    20
+   ],
+   "D": [
+    20,
+    24
+   ]
+  },
+  "name": "Tawa",
+  "mood": "funny",
+  "about": "plucky strings and marimba for silly moments",
+  "lift": 1.15
+ },
+ {
+  "id": "gabi",
+  "bpm": 80,
+  "bars": 24,
+  "parts": {
+   "A": [
+    0,
+    4
+   ],
+   "B": [
+    4,
+    12
+   ],
+   "C": [
+    12,
+    20
+   ],
+   "D": [
+    20,
+    24
+   ]
+  },
+  "name": "Gabi",
+  "mood": "chill",
+  "about": "warm lo-fi keys for night drives",
+  "lift": 1.15
+ },
+ {
+  "id": "tanaw",
+  "bpm": 92,
+  "bars": 24,
+  "parts": {
+   "A": [
+    0,
+    4
+   ],
+   "B": [
+    4,
+    12
+   ],
+   "C": [
+    12,
+    20
+   ],
+   "D": [
+    20,
+    24
+   ]
+  },
+  "name": "Tanaw",
+  "mood": "epic",
+  "about": "strings and drums that build to a big view",
+  "lift": 2.6
+ }
+]
