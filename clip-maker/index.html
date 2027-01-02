@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clip maker</title>
+<meta name="description" content="Drop a long video. It finds the best moments and turns them into tall clips with captions. Free, in your browser.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23175847'/%3E%3Cpath d='M3 12h7v12H3zM22 12h7v12h-7z' fill='%23f6f8f4'/%3E%3Cpath d='M12 6h8v12h-8z' fill='%23ffd84d'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Clip maker</h1><p id="say" aria-live="polite"></p><div class="bar"><button id="new" hidden>New video</button><button id="set">Settings</button></div></header>
+
+<section id="stripbox" aria-label="The whole video"><div id="strip"><canvas id="wave"></canvas><div id="picks"></div><i id="head" hidden></i></div><div id="ruler"></div><div class="bar" id="stripbar" hidden><span id="stripsay"></span><button id="addclip" hidden></button></div></section>
+
+<main>
+<section id="start">
+  <h2>Drop a long video. Get short clips.</h2>
+  <p>It listens to the video, picks the moments people will watch, makes them tall and adds captions. You choose which ones to keep.</p>
+  <input id="file" type="file" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" hidden>
+  <div class="bar"><button class="go big" id="pick">Choose a video</button></div>
+  <p class="m">MP4, MOV or WebM. The video stays on this device. Use videos you own or have permission to clip.</p>
+  <p class="err" id="err" role="alert"></p>
+</section>
+
+<form id="setup" class="paper" hidden>
+  <h2 id="fname"></h2>
+  <div class="cols">
+    <label for="olen">Clip length<select id="olen"><option value="short">12 to 30 seconds</option><option value="mid" selected>20 to 60 seconds</option><option value="long">45 to 90 seconds</option></select></label>
+    <label for="olang">They speak<select id="olang"><option value="en">English</option><option value="tl">Taglish or Tagalog</option><option value="">Another language</option></select></label>
+  </div>
+  <div id="part" hidden><p>Use only this part of the video</p><div class="row"><label for="ofrom">From minute<input id="ofrom" type="number" min="0" step="1" inputmode="numeric"></label><label for="oto">To minute<input id="oto" type="number" min="1" step="1" inputmode="numeric"></label></div><p class="m" id="partnote"></p></div>
+  <label for="otopic">What should the clips be about? You can paste the campaign rules here. Optional.<textarea id="otopic" rows="3"></textarea></label>
+  <label class="check" for="opaid"><input type="checkbox" id="opaid">I am paid to post these clips</label>
+  <label for="obrand" id="brandbox" hidden>Who is paying?<input id="obrand" autocomplete="off"><span class="m">Each clip will show “Paid partnership with” this name for the first 5 seconds. Campaigns and ad rules ask for this.</span></label>
+  <p id="how" class="m"></p>
+  <div class="bar"><button class="go big" id="find">Find the clips</button><button type="button" id="resume" hidden>Open the clips from last time</button></div>
+</form>
+
+<section id="work" class="paper" hidden><h2>Finding your clips</h2><ol id="steps"></ol><div class="bar"><button id="stop">Stop</button></div></section>
+
+<section id="room" hidden>
+  <div id="list" aria-label="Clips"></div>
+  <div id="stage"><canvas id="view" width="540" height="960" aria-label="Clip preview"></canvas><div class="play"><button class="go" id="play">Play</button><input type="range" id="seek" min="0" max="1" step="0.001" value="0" aria-label="Position in the clip"><span id="time"></span></div></div>
+  <div id="panel" class="paper"><div class="tabs" role="tablist"><button role="tab" id="t-one" aria-selected="true" aria-controls="p-one">This clip</button><button role="tab" id="t-all" aria-selected="false" aria-controls="p-all">Look of all clips</button></div>
+    <div id="p-one" role="tabpanel" aria-labelledby="t-one">
+      <label for="chook">Text on screen at the start<input id="chook" autocomplete="off" maxlength="90"></label>
+      <div><p class="lab">What is said. Tap a word to move the start or end, or fix it.</p><div id="words"></div><div class="bar" id="wbar" hidden><button id="wstart">Start here</button><button id="wend">End here</button><button id="wfix">Fix this word</button></div></div>
+      <label for="cframe">Picture<select id="cframe"><option value="auto">Choose for me</option><option value="one">Follow one person</option><option value="two">Two people, one above the other</option><option value="whole">Show the whole picture</option></select></label>
+      <label for="cpost">Words for your post<textarea id="cpost" rows="3"></textarea></label>
+      <div class="bar"><button class="go" id="save">Download this clip</button><button id="copy">Copy post words</button><button id="drop1">Remove clip</button></div>
+      <p class="m" id="paidnote" hidden>Campaigns usually want your link soon after you post, often within 30 minutes. Check the campaign’s page.</p>
+    </div>
+    <div id="p-all" role="tabpanel" aria-labelledby="t-all" hidden>
+      <label class="check" for="lcaps"><input type="checkbox" id="lcaps">Show captions</label>
+      <label for="lstyle">Caption style<select id="lstyle"><option value="word">Color the word being said</option><option value="box">Box behind the word being said</option><option value="plain">Plain white</option></select></label>
+      <label class="check" for="lcolor"><input type="color" id="lcolor">Highlight color</label>
+      <label class="check" for="lupper"><input type="checkbox" id="lupper">Capital letters</label>
+      <label for="lsize">Caption size<input type="range" id="lsize" min="0.6" max="1.4" step="0.02"></label>
+      <label for="ly">Caption height on screen<input type="range" id="ly" min="0.3" max="0.7" step="0.01"></label>
+      <label for="lhook">Text on screen at the start<select id="lhook"><option value="start">First 5 seconds</option><option value="all">The whole clip</option><option value="off">Do not show</option></select></label>
+      <label class="check" for="ltight"><input type="checkbox" id="ltight">Cut long pauses</label>
+      <label class="check" for="lpaid"><input type="checkbox" id="lpaid">Show “Paid partnership”</label>
+      <label for="lbrand" id="lbrandbox">Who is paying?<input id="lbrand" autocomplete="off"></label>
+    </div>
+  </div>
+</section>
+</main>
+
+<dialog id="dset"><form method="dialog"><h2>Settings</h2>
+  <label for="mkey">Groq key<input id="mkey" type="password" autocomplete="off" placeholder="gsk_…"></label>
+  <p class="m">The key makes listening fast and lets the AI pick the moments. It is free and takes about a minute:</p>
+  <ol class="m"><li>Open <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> and sign in.</li><li>Click Create API Key and copy it.</li><li>Paste it above and click Save.</li></ol>
+  <p class="m">It stays in this browser. Only the sound and its words are sent to Groq, never the picture. Without a key, a slower listener runs on this device after one download of 250 to 760 MB, and simple rules pick the moments.</p>
+  <div class="bar"><button class="go" id="mok">Save</button><button value="no">Cancel</button></div></form></dialog>
+<dialog id="dmake"><form method="dialog"><h2 id="xt">Making your clip</h2><div class="prog"><i id="xb"></i></div><p id="xs" aria-live="polite">Keep this tab open.</p><div class="bar"><button id="xno">Cancel</button></div></form></dialog>
+<video id="v" playsinline preload="auto"></video>
+<script type="module" src="app.js"></script>
+</body>
+</html>
