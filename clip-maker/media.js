@@ -1,6 +1,8 @@
 // Reading the video, listening, and talking to Groq. The picture never leaves this browser.
 import { splits, tidy, loudness, SCHEMA } from './find.js';
 const base = new URL('.', import.meta.url).href, sleep = ms => new Promise(r => setTimeout(r, ms));
+// a short rest so the page stays alive; unlike a timer, this is not slowed down when the tab is in the background
+export const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r() }; c.port2.postMessage(0) });
 let MB; export const mb = () => MB ||= import('./vendor/mediabunny.mjs');
 
 export async function openFile(file) {
@@ -16,7 +18,7 @@ export async function sound(src, from, to, tick, stopped) {
   const m = await mb(), out = new Float32Array(Math.ceil((to - from) * 16000)), sink = new m.AudioBufferSink(src.a); let last = 0;
   for await (const { buffer: b, timestamp: t } of sink.buffers(from, to)) { if (stopped()) throw 'stop'; const k = b.sampleRate / 16000, C = Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), i0 = Math.max(0, Math.ceil((t - from) * 16000)), i1 = Math.min(out.length, Math.ceil((t - from + b.duration) * 16000));
     for (let i = i0; i < i1; i++) { const p = (i / 16000 + from - t) * b.sampleRate; let x = Math.max(0, Math.floor(p)), y = Math.min(b.length, Math.max(x + 1, Math.floor(p + k))), s = 0; for (let j = x; j < y; j++) for (const c of C) s += c[j]; out[i] = y > x ? s / (y - x) / C.length : 0 }
-    if (performance.now() - last > 120) { last = performance.now(); tick((t - from) / (to - from)); await sleep(0) } }
+    if (performance.now() - last > 120) { last = performance.now(); tick((t - from) / (to - from)); await breathe() } }
   return out;
 }
 function wav(pcm) { let pk = .01; for (const v of pcm) if (Math.abs(v) > pk) pk = Math.abs(v); const g = Math.min(12, .9 / pk), b = new DataView(new ArrayBuffer(44 + pcm.length * 2)), t = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt())); t(0, 'RIFF'); b.setUint32(4, 36 + pcm.length * 2, true); t(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 16000, true); b.setUint32(28, 32000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); t(36, 'data'); b.setUint32(40, pcm.length * 2, true); for (let i = 0; i < pcm.length; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i] * g)) * 32767, true); return new Blob([b], { type: 'audio/wav' }) }
@@ -30,9 +32,9 @@ async function groq(path, key, body, json, wait, stopped) {     // waits by itse
     throw Object.assign(Error(`Groq could not finish this (error ${r.status}).`), { status: r.status, text: t }) }
 }
 export async function listen(pcm, from, o, say, stopped) {      // -> words, in the video's own time
-  const dur = pcm.length / 16000, L = loudness(pcm, 16000, from), P = splits(dur, L.sil.map(([a, b]) => [a - from, b - from])), words = [];
+  const dur = pcm.length / 16000, L = loudness(pcm, 16000, from), P = splits(dur, L.sil.map(([a, b]) => [a - from, b - from])), words = []; if (L.mute) return { words, loud: L };
   for (let i = 0; i < P.length; i++) { const [a, b] = P[i], cut = pcm.subarray(Math.round(a * 16000), Math.round(b * 16000)), part = P.length > 1 ? `, part ${i + 1} of ${P.length}` : ''; let h; say('Listening' + part, i / P.length);
-    if (o.key) { const f = new FormData(); f.append('file', wav(cut), 'voice.wav'); f.append('model', 'whisper-large-v3-turbo'); f.append('response_format', 'verbose_json'); f.append('timestamp_granularities[]', 'word'); f.append('timestamp_granularities[]', 'segment'); f.append('temperature', '0'); if (o.lang) f.append('language', o.lang); const j = await groq('audio/transcriptions', o.key, f, false, s => say(`Groq needs a short break: ${s} seconds`, i / P.length), stopped); h = { words: j.words || [], text: (j.segments || []).map(s => s.text).join(' ') || j.text || '' } }
+    if (o.key) { const f = new FormData(); f.append('file', wav(cut), 'voice.wav'); f.append('model', 'whisper-large-v3-turbo'); f.append('response_format', 'verbose_json'); f.append('timestamp_granularities[]', 'word'); f.append('timestamp_granularities[]', 'segment'); f.append('temperature', '0'); if (o.lang) f.append('language', o.lang); const j = await groq('audio/transcriptions', o.key, f, false, s => say(`Groq needs a short break: ${s} seconds`, i / P.length), stopped); const no = (j.segments || []).filter(s => s.no_speech_prob > .6 && s.avg_logprob < -.7); h = { words: (j.words || []).filter(w => !no.some(s => w.start >= s.start - .05 && w.end <= s.end + .05)), text: (j.segments || []).filter(s => !no.includes(s)).map(s => s.text).join(' ') || j.text || '' } }   // parts that Groq itself marks as not speech are left out
     else h = await hearHere(cut.slice(), o.lang, t => say(t + part, i / P.length));
     if (stopped()) throw 'stop'; words.push(...tidy(h.words, h.text, L.sil, from + a)) }
   return { words, loud: L };
@@ -57,7 +59,7 @@ const med = A => [...A].sort((a, b) => a - b)[Math.floor(A.length / 2)];
 export async function watch(src, s, e, tick, stopped) {
   const m = await mb(), W = Math.min(640, src.w), H = Math.round(W * src.h / src.w / 2) * 2, sink = new m.CanvasSink(src.v, { width: W, height: H, fit: 'fill', poolSize: 2 }), tiny = new OffscreenCanvas(32, 18), tx = tiny.getContext('2d', { willReadFrequently: true }), cuts = [s], seen = []; let prev = null, hist = [], next = s, lastY = performance.now();
   for await (const { canvas, timestamp: t } of sink.canvases(s, e)) { if (stopped()) throw 'stop'; tx.drawImage(canvas, 0, 0, 32, 18); const d = tx.getImageData(0, 0, 32, 18).data; if (prev) { let q = 0; for (let i = 0; i < d.length; i += 4) q += Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1]) + Math.abs(d[i + 2] - prev[i + 2]); q /= 32 * 18 * 3; const base = hist.length ? med(hist) : 0; if (q > 12 && q > base * 4 + 4 && t - cuts.at(-1) > .2) { cuts.push(t); next = t } hist.push(q); if (hist.length > 24) hist.shift() } prev = d;
-    if (t >= next) { seen.push({ t, f: (await faces(canvas, W, H)).filter(f => f.h > .05) }); next = t + .6 } if (performance.now() - lastY > 80) { lastY = performance.now(); tick((t - s) / (e - s)); await sleep(0) } }
+    if (t >= next) { seen.push({ t, f: (await faces(canvas, W, H)).filter(f => f.h > .05) }); next = t + .6 } if (performance.now() - lastY > 80) { lastY = performance.now(); tick((t - s) / (e - s)); await breathe() } }
   return cuts.map((a, i) => shot(src, a, cuts[i + 1] ?? e + 1, seen.filter(q => q.t >= a && q.t < (cuts[i + 1] ?? 1e9))));
 }
 export function shot(src, s, e, seen) {

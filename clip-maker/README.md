@@ -11,7 +11,9 @@ Use only videos you own or have permission to clip.
 Copy this folder, change `config.js`, and upload it to any web host. It must be opened from a web address; double-clicking `index.html` will not work. Never put a Groq key in these files.
 
 ## Files
-`find.js` picks moments, `media.js` reads, listens and finds faces, `draw.js` draws a frame, `make.js` saves the MP4, `app.js` runs the page.
+`find.js` picks moments, `media.js` reads, listens and finds faces, `draw.js` draws a frame, `make.js` saves the MP4, `zip.js` packs several clips, `app.js` runs the page.
+
+Tests: `node clip-maker/tests/find.test.mjs`
 
 ## Parts and licenses
 Mediabunny (MPL-2.0), ONNX Runtime Web (MIT), Transformers.js (Apache-2.0, loaded only by the free listener), YuNet face finder (MIT), Archivo (OFL). See `licenses/`.

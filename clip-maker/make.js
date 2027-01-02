@@ -1,5 +1,5 @@
 // Turning one clip into a tall MP4, on this device.
-import { mb } from './media.js';
+import { mb, breathe } from './media.js';
 import { length, toSrc } from './find.js';
 import { draw, W, H } from './draw.js';
 export async function make(src, job, level, tick, stopped) {
@@ -11,6 +11,6 @@ export async function make(src, job, level, tick, stopped) {
   const snd = await oc.startRendering(); let codec = 'aac'; if (!await m.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000 })) { try { (await import('./vendor/aac.mjs')).registerAacEncoder() } catch { codec = 'opus' } }
   const out = new m.Output({ format: new m.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new m.BufferTarget() }), vs = new m.CanvasSource(c, { codec: 'avc', bitrate: 8e6, keyFrameInterval: 2 }), as = new m.AudioBufferSource({ codec, bitrate: 192e3 }), FPS = 30, N = Math.floor(len * FPS); out.addVideoTrack(vs, { frameRate: FPS }); out.addAudioTrack(as); await out.start(); await as.add(snd);
   const times = Array.from({ length: N }, (_, i) => toSrc(P, (i + .5) / FPS)), it = new m.VideoSampleSink(src.v).samplesAtTimestamps(times); let last = null, pause = performance.now();
-  try { for (let i = 0; i < N; i++) { if (stopped()) { await out.cancel(); return null } const s = (await it.next()).value; if (s) { last?.close(); last = s } draw(x, { ...job, len }, i / FPS, last ? last.timestamp + 1e-4 : times[i], last && ((g, a, b, w, h) => last.draw(g, a, b, w, h))); await vs.add(i / FPS, 1 / FPS); if (performance.now() - pause > 100) { pause = performance.now(); tick(i / N); await new Promise(r => setTimeout(r)) } } } finally { last?.close(); it.return?.() }
+  try { for (let i = 0; i < N; i++) { if (stopped()) { await out.cancel(); return null } const s = (await it.next()).value; if (s) { last?.close(); last = s } draw(x, { ...job, len }, i / FPS, last ? last.timestamp + 1e-4 : times[i], last && ((g, a, b, w, h) => last.draw(g, a, b, w, h))); await vs.add(i / FPS, 1 / FPS); if (performance.now() - pause > 100) { pause = performance.now(); tick(i / N); await breathe() } } } finally { last?.close(); it.return?.() }
   await out.finalize(); tick(1); return new Blob([out.target.buffer], { type: 'video/mp4' });
 }
