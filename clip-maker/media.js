@@ -39,8 +39,9 @@ export async function listen(pcm, from, o, say, stopped) {      // -> words, in 
 }
 let W; function hearHere(pcm, lang, say) { return new Promise((ok, no) => { W ||= new Worker(base + 'listen.js', { type: 'module' }); W.onmessage = e => { const m = e.data; m.say ? say(m.say) : m.error ? no(Error('The free listener could not run on this device. Add a free Groq key in Settings.')) : ok(m) }; W.onerror = () => { W = null; no(Error('The free listener could not start. Add a free Groq key in Settings.')) }; W.postMessage({ pcm, lang }, [pcm.buffer]) }) }
 
-export async function choose(messages, key, wait, stopped) {    // the AI reads one page of the transcript
-  const j = await groq('chat/completions', key, JSON.stringify({ model: 'openai/gpt-oss-120b', messages, temperature: .4, reasoning_effort: 'low', max_completion_tokens: 2600, response_format: { type: 'json_schema', json_schema: { name: 'clips', strict: true, schema: SCHEMA } } }), true, wait, stopped); return JSON.parse(j.choices[0].message.content).clips || [];
+export async function choose(messages, key, wait, stopped, model = 'openai/gpt-oss-120b', again = true) {    // the AI reads one page of the transcript
+  try { const j = await groq('chat/completions', key, JSON.stringify({ model, messages, temperature: .4, reasoning_effort: 'low', include_reasoning: false, max_completion_tokens: 2600, response_format: { type: 'json_schema', json_schema: { name: 'clips', strict: true, schema: SCHEMA } } }), true, wait, stopped); return JSON.parse(j.choices[0].message.content).clips || [] }
+  catch (e) { if (e === 'stop' || e.limit || !again || /key|internet/.test(e.message)) throw e; console.warn('Second try', e, e.text); return choose(messages, key, wait, stopped, 'openai/gpt-oss-20b', false) }   // a broken answer, or the big model is busy
 }
 
 // ---- faces ----
